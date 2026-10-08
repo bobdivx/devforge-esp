@@ -20,11 +20,23 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     const params = new URLSearchParams(location.search);
     const message = params.get("erreur");
     if (message) setError(message.replace(/[\u0000-\u001F]/g, "").slice(0, 200));
-    void apiJson<SessionPayload>("/api/session")
-      .then((session) => {
+    void (async () => {
+      try {
+        const setup = await apiJson<{ needed: boolean }>("/api/setup");
+        if (setup.needed) {
+          location.replace("/demarrage");
+          return;
+        }
+      } catch {
+        /* continue */
+      }
+      try {
+        const session = await apiJson<SessionPayload>("/api/session");
         if (session.user) goNext("/accueil");
-      })
-      .catch(() => undefined);
+      } catch {
+        /* ignore */
+      }
+    })();
   }, []);
 
   async function submit(event: Event) {

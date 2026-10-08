@@ -20,7 +20,9 @@ const TILE_ICONS: Record<string, typeof Cpu> = {
   Flotte: Cpu,
   Appareils: Cpu,
   "Flash USB": Usb,
+  "Nouvel ESP": Usb,
   Cartes: Cpu,
+  Composants: Cpu,
   Projets: FolderKanban,
   Nouveau: FolderKanban,
   Admin: Shield,
@@ -35,7 +37,9 @@ const ACCENTS: Record<string, Accent> = {
   Flotte: "teal",
   Appareils: "teal",
   "Flash USB": "sky",
+  "Nouvel ESP": "sky",
   Cartes: "sky",
+  Composants: "lime",
   Projets: "amber",
   Nouveau: "lime",
   Admin: "slate",
@@ -249,8 +253,25 @@ export function HomeSpaces() {
       <Banner message={error} />
       <p class="text-sm text-base-content/65">
         {roleLabel(role)}
-        {session?.user ? ` · ${session.user.name}` : " — connectez-vous pour la flotte."}
+        {session?.user ? ` · ${session.user.name}` : " — connectez-vous pour démarrer."}
       </p>
+
+      {session?.user && canEnter(role, "flotte") ? (
+        <a
+          href="/flotte/flash"
+          class="surface flex items-center justify-between gap-4 p-5 transition hover:border-primary/40"
+        >
+          <div>
+            <p class="page-kicker">Action principale</p>
+            <p class="font-display text-2xl font-bold">Ajouter un ESP</p>
+            <p class="mt-1 text-sm text-base-content/65">
+              Wizard guidé : carte → usage → câblage → flash USB.
+            </p>
+          </div>
+          <span class="btn btn-primary min-h-12 shrink-0 rounded-2xl px-5">Commencer</span>
+        </a>
+      ) : null}
+
       <div class="tile-grid">
         {SPACE_TILES.map((tile) => {
           const state = statusOf(tile);
@@ -270,8 +291,8 @@ export function HomeSpaces() {
           <a class="btn btn-primary min-h-12 rounded-2xl px-5" href="/connexion">
             Se connecter
           </a>
-          <a class="btn btn-ghost min-h-12 rounded-2xl" href="/inscription">
-            Créer un compte
+          <a class="btn btn-ghost min-h-12 rounded-2xl" href="/demarrage">
+            Premier démarrage
           </a>
         </div>
       ) : null}

@@ -591,6 +591,16 @@
     }
   }
 
+  .esp-wizard {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .wizard-panel {
+    animation: flash-wizard-enter 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
   .flash-wizard {
     display: flex;
     flex-direction: column;

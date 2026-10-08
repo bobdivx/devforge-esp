@@ -7,6 +7,8 @@ function tursoPath(url = "") {
   const path = url.split("?", 1)[0];
   return (
     path === "/api/health" ||
+    path === "/api/setup" ||
+    path === "/api/setup/admin" ||
     path === "/api/session" ||
     path === "/api/auth/login" ||
     path === "/api/auth/logout" ||

@@ -1,12 +1,12 @@
 ---
 import BaseLayout from "../../layouts/BaseLayout.astro";
-import { FlashPage } from "../../islands/FlashPage";
+import { EspCreateWizard } from "../../islands/EspCreateWizard";
 ---
 
 <BaseLayout
-  title="Flash USB"
+  title="Nouvel ESP"
   kicker="Flotte"
-  lede="Guide pas à pas : carte → composants → schéma de câblage → Wi‑Fi → flash USB."
+  lede="Wizard guidé : nom → carte → usage → câblage → Wi‑Fi → flash."
 >
-  <FlashPage client:load />
+  <EspCreateWizard client:load />
 </BaseLayout>

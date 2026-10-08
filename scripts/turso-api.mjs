@@ -1,5 +1,6 @@
 import { forgetMqttStatus } from "./mqtt-probe.mjs";
 import {
+  createFirstAdmin,
   createUser,
   isAdmin,
   isStaffPlus,
@@ -10,6 +11,7 @@ import {
   requireSession,
   sessionCookie,
   sessionForCookie,
+  setupNeeded,
   signup,
   updateUser,
 } from "./turso-identity.mjs";
@@ -105,6 +107,8 @@ async function requireFleetSession(req) {
 function isApiPath(path) {
   return (
     path === "/api/health" ||
+    path === "/api/setup" ||
+    path === "/api/setup/admin" ||
     path === "/api/session" ||
     path === "/api/auth/login" ||
     path === "/api/auth/logout" ||
@@ -143,6 +147,19 @@ async function routeTurso(req, res, next) {
 
   try {
     const method = (req.method || "GET").toUpperCase();
+
+    if (path === "/api/setup" && method === "GET") {
+      json(res, 200, { needed: await setupNeeded() });
+      return;
+    }
+
+    if (path === "/api/setup/admin" && method === "POST") {
+      const body = await readJson(req);
+      const token = await createFirstAdmin(body);
+      const nextSession = await sessionForCookie(cookieHeader(token));
+      json(res, 200, nextSession, { "set-cookie": sessionCookie(token, 60 * 60 * 24 * 30) });
+      return;
+    }
 
     if (path === "/api/health" && method === "GET") {
       let host = "127.0.0.1";
@@ -197,6 +214,22 @@ async function routeTurso(req, res, next) {
       const url = new URL(req.url || "/", "http://local");
       const projectId = url.searchParams.get("projectId") || "";
       json(res, 200, await listDevices(projectId || undefined));
+      return;
+    }
+
+    if (path === "/api/devices" && method === "POST") {
+      await requireFleetSession(req);
+      const body = await readJson(req);
+      json(
+        res,
+        200,
+        await addDevice({
+          name: body.name,
+          profile: body.profile,
+          chip: body.chip,
+          projectId: body.projectId,
+        }),
+      );
       return;
     }
 

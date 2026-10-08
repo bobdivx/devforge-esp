@@ -111,9 +111,6 @@ export function Fleet() {
   const [telemetry, setTelemetry] = useState<TelemetryRow[]>([]);
   const [actionBusy, setActionBusy] = useState("");
   const [actionMsg, setActionMsg] = useState<string | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [createName, setCreateName] = useState("");
-  const [createPending, setCreatePending] = useState(false);
 
   async function reload() {
     const url = new URL(location.href);
@@ -218,24 +215,6 @@ export function Fleet() {
     }
   }
 
-  async function createDevice(event: Event) {
-    event.preventDefault();
-    setCreatePending(true);
-    setError(null);
-    try {
-      const created = await apiJson<Device>("/api/admin/devices", {
-        method: "POST",
-        body: JSON.stringify({ name: createName || "Nouvel ESP", profile: "generic" }),
-      });
-      setCreateOpen(false);
-      setCreateName("");
-      location.assign(`/flotte/flash?device=${encodeURIComponent(created.id)}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Création impossible.");
-      setCreatePending(false);
-    }
-  }
-
   if (guard.loading || (!ready && !guard.denied)) return <Loading label="Lecture de la flotte…" />;
   if (guard.denied) return <Locked space="flotte" />;
 
@@ -281,13 +260,18 @@ export function Fleet() {
       </div>
 
       {filtered.length === 0 ? (
-        <p class="text-sm text-base-content/60">Aucun appareil pour ce filtre.</p>
+        <div class="surface flex flex-col items-start gap-3 p-5">
+          <p class="text-sm text-base-content/70">Aucun appareil pour ce filtre.</p>
+          <a class="btn btn-primary min-h-11 rounded-2xl" href="/flotte/flash">
+            Ajouter un ESP (wizard)
+          </a>
+        </div>
       ) : null}
 
-      <button class="fab-manual no-print" type="button" onClick={() => setCreateOpen(true)}>
+      <a class="fab-manual no-print" href="/flotte/flash">
         <Plus size={18} aria-hidden="true" />
-        Nouveau device
-      </button>
+        Nouvel ESP
+      </a>
 
       <nav class="mobile-dock no-print lg:hidden" aria-label="Raccourcis flotte">
         <div class="mobile-dock-inner">
@@ -313,25 +297,6 @@ export function Fleet() {
           </a>
         </div>
       </nav>
-
-      {createOpen ? (
-        <DetailSheet title="Nouvel appareil" hint="Puis flash USB" onClose={() => setCreateOpen(false)}>
-          <form class="flex flex-col gap-3" onSubmit={createDevice}>
-            <label class="flex flex-col gap-1.5 text-sm">
-              <span class="font-medium">Nom</span>
-              <input
-                class="input input-bordered min-h-11 w-full rounded-2xl"
-                value={createName}
-                placeholder="ESP atelier"
-                onInput={(e) => setCreateName((e.currentTarget as HTMLInputElement).value)}
-              />
-            </label>
-            <button class="quick-btn quick-btn-primary" type="submit" disabled={createPending}>
-              {createPending ? "…" : "Créer et flasher"}
-            </button>
-          </form>
-        </DetailSheet>
-      ) : null}
 
       {selected ? (
         <DetailSheet

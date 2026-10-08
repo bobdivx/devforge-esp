@@ -116,23 +116,36 @@ export async function ensureIdentity(connection) {
   await seedIdentity(connection);
 }
 
-async function seedIdentity(connection) {
+/** Plus de compte seed : le premier admin se crée via /demarrage. */
+async function seedIdentity(_connection) {
+  /* no-op */
+}
+
+export async function setupNeeded() {
+  const connection = await database();
   const count = await connection.execute("SELECT COUNT(*) AS n FROM users");
-  if (Number(count.rows[0].n) > 0) return;
+  return Number(count.rows[0].n) === 0;
+}
+
+/** Premier compte plateforme — uniquement si la base n’a aucun utilisateur. */
+export async function createFirstAdmin(input) {
+  const connection = await database();
+  const count = await connection.execute("SELECT COUNT(*) AS n FROM users");
+  if (Number(count.rows[0].n) > 0) {
+    throw fail(409, "Un administrateur existe déjà. Connectez-vous.");
+  }
+  const name = required(input?.name, "Le nom", 80);
+  const email = cleanEmail(input?.email);
+  const password = cleanPassword(input?.password);
+  const userId = "usr-admin";
   const now = new Date().toISOString();
-  await connection.batch(
-    [
-      {
-        sql: "INSERT INTO users (id, email, name, password_hash, role, disabled, created_at) VALUES (?, ?, ?, ?, 'admin', 0, ?)",
-        args: ["usr-admin", "admin@devforge.local", "Administrateur", hashPassword("Admin123!"), now],
-      },
-      {
-        sql: "INSERT INTO users (id, email, name, password_hash, role, disabled, created_at) VALUES (?, ?, ?, ?, 'guest', 0, ?)",
-        args: ["usr-guest", "guest@devforge.local", "Invité démo", hashPassword("Guest123!"), now],
-      },
-    ],
-    "write",
-  );
+  await connection.execute({
+    sql: "INSERT INTO users (id, email, name, password_hash, role, disabled, created_at) VALUES (?, ?, ?, ?, 'admin', 0, ?)",
+    args: [userId, email, name, hashPassword(password), now],
+  });
+  const token = newToken();
+  await storeSession(connection, userId, token);
+  return token;
 }
 
 async function database() {
@@ -261,6 +274,9 @@ export async function logout(cookieHeader) {
 }
 
 export async function signup(input) {
+  if (await setupNeeded()) {
+    throw fail(400, "Créez d’abord le compte administrateur sur /demarrage.");
+  }
   const connection = await database();
   const name = required(input?.name, "Le nom", 80);
   const email = cleanEmail(input?.email);
