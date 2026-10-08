@@ -11,21 +11,180 @@ import {
   wiringTips,
   type ComponentCategory,
   type EspComponent,
+  type WirePin,
+  type WireRole,
 } from "../lib/esp-components";
+import {
+  WIRE_COLORS,
+  findGpioPad,
+  layoutMetrics,
+  padCenter,
+  padsForBoard,
+  resolvePadForRole,
+  resolvePowerPad,
+  type BoardPad,
+} from "../lib/esp-pinout";
 import { pinLabel, type BoardKind } from "../lib/esp-wiring";
 
-const ROLE_COLOR: Record<string, string> = {
-  vcc: "#c2410c",
-  gnd: "#0f172a",
-  data: "#0d6e63",
-  sda: "#0369a1",
-  scl: "#7c3aed",
-  tx: "#b45309",
-  rx: "#0f766e",
-  signal: "#0d6e63",
-  pwm: "#be123c",
-  cs: "#475569",
-};
+const ROLE_COLOR = WIRE_COLORS;
+
+interface RoutedWire {
+  key: string;
+  role: WireRole;
+  color: string;
+  label: string;
+  silk: string;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  padId: string;
+  componentName: string;
+}
+
+function gpioOf(wire: WirePin, board: BoardKind): number | undefined {
+  return board === "ESP8266" ? wire.gpioEsp8266 : wire.gpioEsp32;
+}
+
+function resolveWirePad(board: BoardKind, wire: WirePin): BoardPad | undefined {
+  if (wire.role === "vcc") return resolvePowerPad(board, wire.label);
+  if (wire.role === "gnd") return resolvePadForRole(board, "gnd");
+  const gpio = gpioOf(wire, board);
+  if (gpio != null) return findGpioPad(board, gpio) ?? resolvePadForRole(board, wire.role, gpio);
+  return resolvePadForRole(board, wire.role, gpio);
+}
+
+function buildRoutes(board: BoardKind, components: EspComponent[]): RoutedWire[] {
+  const wired = components.filter((c) => c.wires.length > 0);
+  const routes: RoutedWire[] = [];
+  let moduleIndex = 0;
+
+  for (const component of wired) {
+    const moduleX = 390;
+    const moduleY = 48 + moduleIndex * (56 + component.wires.length * 18);
+    component.wires.forEach((wire, wi) => {
+      const pad = resolveWirePad(board, wire);
+      if (!pad) return;
+      const from = padCenter(board, pad);
+      const to = { x: moduleX, y: moduleY + 36 + wi * 16 };
+      const gpio = gpioOf(wire, board);
+      routes.push({
+        key: `${component.id}-${wire.role}-${wi}`,
+        role: wire.role,
+        color: WIRE_COLORS[wire.role],
+        label: wire.label,
+        silk: pad.silk + (gpio != null ? ` · ${pinLabel(board, gpio)}` : ""),
+        from,
+        to,
+        padId: pad.id,
+        componentName: component.name,
+      });
+    });
+    moduleIndex += 1;
+  }
+  return routes;
+}
+
+function BoardSvg({ board, highlightIds }: { board: BoardKind; highlightIds: Set<string> }) {
+  const m = layoutMetrics(board);
+  const pads = padsForBoard(board);
+  const is8266 = board === "ESP8266";
+
+  return (
+    <g>
+      <rect x={m.boardX} y={m.boardY} width={m.boardW} height={m.boardH} rx="10" fill="#1e293b" />
+      <rect
+        x={m.boardX + 8}
+        y={m.boardY + 8}
+        width={m.boardW - 16}
+        height={m.boardH - 16}
+        rx="7"
+        fill="#334155"
+      />
+      <text
+        x={m.boardX + 16}
+        y={m.boardY + 22}
+        fill="#e2e8f0"
+        font-size="12"
+        font-family="Syne, sans-serif"
+        font-weight="700"
+      >
+        {is8266 ? "NodeMCU" : "ESP32 DevKit"}
+      </text>
+      <text
+        x={m.boardX + 16}
+        y={m.boardY + 36}
+        fill="#94a3b8"
+        font-size="9"
+        font-family="DM Sans, sans-serif"
+      >
+        {is8266 ? "ESP8266 · silkscreen D0–D8" : "DevKit V1 · USB bas"}
+      </text>
+
+      {pads.map((pad) => {
+        const c = padCenter(board, pad);
+        const hot = highlightIds.has(pad.id);
+        const x = pad.side === "left" ? m.leftPadX : m.rightPadX;
+        const y = c.y - m.padH / 2;
+        const fill =
+          pad.rail === "3v3"
+            ? "#c2410c"
+            : pad.rail === "5v"
+              ? "#ea580c"
+              : pad.rail === "gnd"
+                ? "#0f172a"
+                : hot
+                  ? "#0d6e63"
+                  : "#cbd5e1";
+        return (
+          <g key={pad.id}>
+            <rect
+              x={x}
+              y={y}
+              width={m.padW}
+              height={m.padH}
+              rx="2"
+              fill={fill}
+              stroke={hot ? "#5eead4" : "none"}
+              stroke-width={hot ? 2 : 0}
+            />
+            <text
+              x={pad.side === "left" ? x + m.padW + 4 : x - 4}
+              y={c.y + 3}
+              text-anchor={pad.side === "left" ? "start" : "end"}
+              fill={hot ? "#5eead4" : "#94a3b8"}
+              font-size="8"
+              font-family="DM Sans, sans-serif"
+              font-weight={hot ? "700" : "500"}
+            >
+              {pad.silk}
+            </text>
+          </g>
+        );
+      })}
+
+      <g class="flash-usb">
+        <rect
+          x={m.boardX + (m.boardW - m.usbW) / 2}
+          y={m.boardY + m.boardH - 4}
+          width={m.usbW}
+          height={m.usbH}
+          rx="3"
+          fill="#0ea5e9"
+        />
+        <text
+          x={m.boardX + m.boardW / 2}
+          y={m.boardY + m.boardH + 8}
+          text-anchor="middle"
+          fill="#f0f9ff"
+          font-size="9"
+          font-family="DM Sans, sans-serif"
+          font-weight="600"
+        >
+          USB
+        </text>
+      </g>
+    </g>
+  );
+}
 
 export function ComponentWiringSchema({
   board,
@@ -35,88 +194,98 @@ export function ComponentWiringSchema({
   componentIds: string[];
 }) {
   const components = componentIds.map(componentById).filter(Boolean) as EspComponent[];
-  const primary = components.find((c) => c.wires.length > 0) || components[0];
-  const is8266 = board === "ESP8266";
+  const wired = components.filter((c) => c.wires.length > 0);
+  const m = layoutMetrics(board);
+  const routes = buildRoutes(board, wired);
+  const highlightIds = new Set(routes.map((r) => r.padId));
+  const viewH = Math.max(m.boardY + m.boardH + 40, 48 + wired.reduce((acc, c) => acc + 56 + c.wires.length * 18, 0) + 40);
 
-  if (!primary || primary.wires.length === 0) {
+  if (!wired.length) {
     return (
-      <div class="flash-wizard__schema" aria-hidden="true">
-        <svg viewBox="0 0 520 200" role="img">
-          <rect x="36" y="36" width={is8266 ? 168 : 178} height="128" rx="14" fill="#1e293b" />
-          <rect x="46" y="46" width={is8266 ? 148 : 158} height="108" rx="10" fill="#334155" />
-          <text x="58" y="72" fill="#e2e8f0" font-size="13" font-family="Syne, sans-serif" font-weight="700">
-            {board}
+      <div class="flash-wizard__schema">
+        <svg viewBox={`0 0 560 ${m.boardY + m.boardH + 36}`} role="img" aria-label={`Carte ${board} sans périphérique`}>
+          <BoardSvg board={board} highlightIds={new Set()} />
+          <text x="280" y={m.boardY + 80} fill="#64748b" font-size="12" font-family="DM Sans, sans-serif">
+            Aucun module GPIO — USB seul pour flasher.
           </text>
-          <text x="58" y="98" fill="#94a3b8" font-size="12" font-family="DM Sans, sans-serif">
-            USB uniquement — aucun périphérique
-          </text>
-          <g class="flash-usb">
-            <rect x={is8266 ? 92 : 98} y="148" width="56" height="18" rx="4" fill="#0ea5e9" />
-            <text x={is8266 ? 104 : 110} y="161" fill="#f0f9ff" font-size="10" font-family="DM Sans, sans-serif" font-weight="600">
-              USB
-            </text>
-          </g>
         </svg>
       </div>
     );
   }
 
-  const wires = primary.wires;
-  const height = 220 + wires.length * 8;
+  let moduleOffset = 0;
 
   return (
-    <div class="flash-wizard__schema" aria-hidden="true">
-      <svg viewBox={`0 0 520 ${height}`} role="img">
-        <rect x="36" y="36" width={is8266 ? 168 : 178} height="150" rx="14" fill="#1e293b" />
-        <rect x="46" y="46" width={is8266 ? 148 : 158} height="130" rx="10" fill="#334155" />
-        <text x="58" y="72" fill="#e2e8f0" font-size="13" font-family="Syne, sans-serif" font-weight="700">
-          {board}
-        </text>
-        <text x="58" y="92" fill="#94a3b8" font-size="11" font-family="DM Sans, sans-serif">
-          {components.map((c) => c.name).join(" · ")}
-        </text>
+    <div class="flash-wizard__schema">
+      <svg viewBox={`0 0 560 ${viewH}`} role="img" aria-label={`Câblage ${board}`}>
+        <BoardSvg board={board} highlightIds={highlightIds} />
 
-        {wires.map((wire, index) => {
-          const gpio = is8266 ? wire.gpioEsp8266 : wire.gpioEsp32;
-          const y = 70 + index * 22;
-          const color = ROLE_COLOR[wire.role] || "#0d6e63";
+        {routes.map((route, index) => {
+          const midX = (route.from.x + route.to.x) / 2 + (index % 3) * 6;
+          const d = `M ${route.from.x} ${route.from.y} C ${midX} ${route.from.y}, ${midX} ${route.to.y}, ${route.to.x} ${route.to.y}`;
           return (
-            <g key={wire.role + index}>
-              <circle class="flash-pulse" cx={is8266 ? 205 : 215} cy={y} r="6" fill={color} />
+            <g key={route.key}>
               <path
-                class="flash-wire"
-                d={`M${is8266 ? 205 : 215} ${y} C 280 ${y}, 310 ${100 + index * 18}, 360 ${100 + index * 18}`}
-                stroke={color}
-                stroke-width="3"
+                d={d}
                 fill="none"
+                stroke={route.color}
+                stroke-width="2.8"
+                stroke-linecap="round"
+                class={route.role === "data" || route.role === "sda" || route.role === "signal" ? "flash-wire flash-wire--data" : "flash-wire"}
+                style={
+                  route.role === "data" || route.role === "sda" || route.role === "signal"
+                    ? undefined
+                    : { strokeDasharray: "none", animation: "none" }
+                }
               />
-              <text x={is8266 ? 224 : 234} y={y + 4} fill={color} font-size="11" font-family="DM Sans, sans-serif" font-weight="600">
-                {gpio != null ? pinLabel(board, gpio) : wire.role.toUpperCase()}
-              </text>
+              <circle cx={route.from.x} cy={route.from.y} r="3.5" fill={route.color} class="flash-pulse" />
             </g>
           );
         })}
 
-        <g>
-          <rect x="360" y="70" width="130" height={Math.max(90, 40 + wires.length * 18)} rx="12" fill="#fff" stroke="#d5dee8" />
-          <text x="374" y="96" fill="#0f172a" font-size="13" font-family="Syne, sans-serif" font-weight="700">
-            {primary.name}
-          </text>
-          {wires.map((wire, index) => (
-            <text
-              key={`w${index}`}
-              x="374"
-              y={118 + index * 16}
-              fill={ROLE_COLOR[wire.role] || "#334155"}
-              font-size="11"
-              font-family="DM Sans, sans-serif"
-              font-weight="600"
-            >
-              {wire.label}
-            </text>
-          ))}
-        </g>
+        {wired.map((component) => {
+          const moduleX = 390;
+          const moduleY = 48 + moduleOffset;
+          const boxH = 40 + component.wires.length * 16;
+          moduleOffset += boxH + 16;
+          const needsPullup = component.id === "ds18b20" || component.id === "onewire_bus" || component.id === "dht22";
+          return (
+            <g key={component.id}>
+              <rect x={moduleX} y={moduleY} width="150" height={boxH} rx="10" fill="#fff" stroke="#d5dee8" />
+              <text x={moduleX + 12} y={moduleY + 18} fill="#0f172a" font-size="12" font-family="Syne, sans-serif" font-weight="700">
+                {component.name}
+              </text>
+              {component.wires.map((wire, wi) => {
+                const pad = resolveWirePad(board, wire);
+                const gpio = gpioOf(wire, board);
+                return (
+                  <text
+                    key={wire.role + wi}
+                    x={moduleX + 12}
+                    y={moduleY + 36 + wi * 16}
+                    fill={WIRE_COLORS[wire.role]}
+                    font-size="10"
+                    font-family="DM Sans, sans-serif"
+                    font-weight="600"
+                  >
+                    {wire.label}
+                    {pad ? ` ← ${pad.silk}` : ""}
+                    {gpio != null && pad?.silk !== String(gpio) ? ` (${pinLabel(board, gpio)})` : ""}
+                  </text>
+                );
+              })}
+              {needsPullup ? (
+                <text x={moduleX + 12} y={moduleY + boxH - 6} fill="#64748b" font-size="9" font-family="DM Sans, sans-serif">
+                  + pull-up 4,7 kΩ DATA↔3V3
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
       </svg>
+      <p class="mt-2 px-1 text-xs text-base-content/55">
+        Schéma fidèle au silkscreen {board === "ESP8266" ? "NodeMCU (D0–D8)" : "ESP32-DevKit V1"} — broches alimentations et GPIO réelles.
+      </p>
     </div>
   );
 }

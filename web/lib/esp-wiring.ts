@@ -75,6 +75,7 @@ export function pinOptions(board: BoardKind): PinOption[] {
 export function pinLabel(board: BoardKind, gpio: number): string {
   const found = pinOptions(board).find((item) => item.gpio === gpio);
   if (found) return found.label;
+  if (board === "ESP8266" && gpio === 17) return "A0 · ADC";
   return board === "ESP8266" ? `GPIO ${gpio}` : `GPIO ${gpio}`;
 }
 
