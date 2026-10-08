@@ -1,5 +1,5 @@
 import mqtt from "mqtt";
-import { brokerTransport, brokerUrl } from "./mqtt-url.mjs";
+import { brokerConnectOptions, brokerTransport, brokerUrl } from "./mqtt-url.mjs";
 
 const CACHE_MS = 12000;
 
@@ -12,18 +12,26 @@ let generation = 0;
 
 export function probeMqtt(host, port, timeoutMs = 2500) {
   return new Promise((resolve) => {
-    const client = mqtt.connect(brokerUrl(host, port), {
-      connectTimeout: timeoutMs,
-      reconnectPeriod: 0,
-      clientId: "dfesp-probe",
-      protocolVersion: 4,
-    });
+    const url = brokerUrl(host, port);
+    const client = mqtt.connect(
+      url,
+      brokerConnectOptions(host, port, {
+        connectTimeout: timeoutMs,
+        reconnectPeriod: 0,
+        clientId: `dfesp-probe-${Math.random().toString(16).slice(2, 8)}`,
+      }),
+    );
     let settled = false;
     const finish = (up, state) => {
       if (settled) return;
       settled = true;
       client.end(true);
-      resolve({ mqtt: up, state, transport: brokerTransport(host) });
+      resolve({
+        mqtt: up,
+        state,
+        transport: brokerTransport(host, port),
+        url,
+      });
     };
     const timer = setTimeout(() => finish(false, "unreachable"), timeoutMs + 400);
     client.on("connect", () => {

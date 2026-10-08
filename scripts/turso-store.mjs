@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@libsql/client";
 import mqtt from "mqtt";
 import { loadDotEnv } from "./load-dotenv.mjs";
-import { brokerUrl } from "./mqtt-url.mjs";
+import { brokerConnectOptions, brokerUrl } from "./mqtt-url.mjs";
 import { mqttStatus as probeMqttStatus } from "./mqtt-probe.mjs";
 import { ensureIdentity } from "./turso-identity.mjs";
 
@@ -285,11 +285,14 @@ async function syncRemoteBroker() {
   if (target === remoteTarget && remoteBroker) return;
   if (remoteBroker) remoteBroker.end(true);
   remoteTarget = target;
-  remoteBroker = mqtt.connect(target, {
-    reconnectPeriod: 8000,
-    connectTimeout: 5000,
-    clientId: `dfesp-${Math.random().toString(16).slice(2, 10)}`,
-  });
+  remoteBroker = mqtt.connect(
+    target,
+    brokerConnectOptions(host, settings.mqttPort, {
+      reconnectPeriod: 8000,
+      connectTimeout: 5000,
+      clientId: `dfesp-${Math.random().toString(16).slice(2, 10)}`,
+    }),
+  );
   attachIngest(remoteBroker);
 }
 

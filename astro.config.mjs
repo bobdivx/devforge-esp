@@ -36,6 +36,12 @@ const apiProxy = {
       if (tursoPath(req.url)) return req.url;
     },
   },
+  // MQTT over WebSocket (lab Rust) — ESP32 / mqtt.js
+  "/mqtt": {
+    target: "http://127.0.0.1:8787",
+    ws: true,
+    changeOrigin: true,
+  },
 };
 
 function ignoreWatch(path) {

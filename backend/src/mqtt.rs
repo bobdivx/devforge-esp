@@ -1,9 +1,11 @@
-//! Minimal MQTT 3.1.1 broker: CONNECT, PUBLISH (QoS 0/1), SUBSCRIBE, PING, DISCONNECT.
-//! Enough for an ESP32 PubSubClient and the in-process simulator.
+//! Broker MQTT 3.1.1 minimal : TCP :1883 + WebSocket (sous-protocole `mqtt`).
+//! Compatible ESP8266 (TCP) et ESP32 (WSS via MqttTunnel → GET /).
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use axum::extract::ws::{Message, WebSocket};
+use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{self, UnboundedSender};
@@ -19,6 +21,62 @@ struct Sub {
 struct Hub {
     subs: Vec<Sub>,
     next_id: u64,
+}
+
+/// État partagé TCP + WebSocket.
+#[derive(Clone)]
+pub struct Broker {
+    hub: Arc<Mutex<Hub>>,
+    ingest: UnboundedSender<(String, Vec<u8>)>,
+    clients: Arc<AtomicUsize>,
+    up: Arc<AtomicBool>,
+}
+
+impl Broker {
+    pub fn new(
+        ingest: UnboundedSender<(String, Vec<u8>)>,
+        clients: Arc<AtomicUsize>,
+        up: Arc<AtomicBool>,
+    ) -> Self {
+        Self {
+            hub: Arc::new(Mutex::new(Hub {
+                subs: Vec::new(),
+                next_id: 1,
+            })),
+            ingest,
+            clients,
+            up,
+        }
+    }
+
+    pub fn spawn_tcp(&self, port: u16) {
+        let broker = self.clone();
+        tokio::spawn(async move {
+            let listener = match TcpListener::bind(("0.0.0.0", port)).await {
+                Ok(l) => l,
+                Err(err) => {
+                    warn!("broker MQTT TCP indisponible sur {port}: {err}");
+                    broker.up.store(false, Ordering::Relaxed);
+                    return;
+                }
+            };
+            broker.up.store(true, Ordering::Relaxed);
+            info!("broker MQTT TCP sur 0.0.0.0:{port}");
+            loop {
+                match listener.accept().await {
+                    Ok((stream, _)) => {
+                        let broker = broker.clone();
+                        tokio::spawn(async move {
+                            if let Err(err) = handle_tcp(stream, broker).await {
+                                tracing::debug!("client MQTT TCP: {err}");
+                            }
+                        });
+                    }
+                    Err(err) => warn!("accept MQTT: {err}"),
+                }
+            }
+        });
+    }
 }
 
 pub fn encode_remaining(mut n: usize) -> Vec<u8> {
@@ -118,57 +176,119 @@ fn read_str(buf: &[u8], i: usize) -> Option<(String, usize)> {
     Some((s, end))
 }
 
-fn encode_publish(topic: &str, payload: &[u8]) -> Vec<u8> {
-    publish_packet(topic, payload)
-}
-
-pub fn spawn(
-    port: u16,
-    ingest: UnboundedSender<(String, Vec<u8>)>,
-    clients: Arc<AtomicUsize>,
-    up: Arc<AtomicBool>,
-) {
-    tokio::spawn(async move {
-        let listener = match TcpListener::bind(("0.0.0.0", port)).await {
-            Ok(l) => l,
-            Err(err) => {
-                warn!("broker MQTT indisponible sur {port}: {err}");
-                up.store(false, Ordering::Relaxed);
-                return;
-            }
+/// Traite un flux d'octets MQTT ; renvoie false si le client doit se déconnecter.
+fn feed_packets(
+    buf: &mut Vec<u8>,
+    broker: &Broker,
+    tx: &UnboundedSender<Vec<u8>>,
+    client_id: &mut u64,
+    counted: &mut bool,
+) -> bool {
+    loop {
+        let (rem, header_end) = match decode_remaining(buf) {
+            Len::NeedMore => return true,
+            Len::Bad => return false,
+            Len::Ready { rem, header_end } => (rem, header_end),
         };
-        up.store(true, Ordering::Relaxed);
-        info!("broker MQTT sur 0.0.0.0:{port}");
-        let hub = Arc::new(Mutex::new(Hub {
-            subs: Vec::new(),
-            next_id: 1,
-        }));
-        loop {
-            match listener.accept().await {
-                Ok((stream, _)) => {
-                    let hub = hub.clone();
-                    let ingest = ingest.clone();
-                    let clients = clients.clone();
-                    tokio::spawn(async move {
-                        if let Err(err) = handle_client(stream, hub, ingest, clients).await {
-                            tracing::debug!("client MQTT: {err}");
-                        }
-                    });
-                }
-                Err(err) => {
-                    warn!("accept MQTT: {err}");
+        let total = header_end + rem;
+        if buf.len() < total {
+            return true;
+        }
+        let packet: Vec<u8> = buf.drain(..total).collect();
+        let kind = packet[0] >> 4;
+        let body = &packet[header_end..];
+        match kind {
+            1 => {
+                let _ = tx.send(vec![0x20, 0x02, 0x00, 0x00]);
+                if !*counted {
+                    *counted = true;
+                    broker.clients.fetch_add(1, Ordering::Relaxed);
+                    let mut hub = broker.hub.lock().unwrap_or_else(|e| e.into_inner());
+                    *client_id = hub.next_id;
+                    hub.next_id += 1;
                 }
             }
+            3 => {
+                if let Some((topic, next)) = read_str(body, 0) {
+                    let qos = (packet[0] & 0x06) >> 1;
+                    let mut offset = next;
+                    if qos > 0 {
+                        if offset + 2 > body.len() {
+                            continue;
+                        }
+                        let pid = [body[offset], body[offset + 1]];
+                        offset += 2;
+                        let _ = tx.send(vec![0x40, 0x02, pid[0], pid[1]]);
+                    }
+                    let payload = body.get(offset..).unwrap_or_default().to_vec();
+                    let _ = broker.ingest.send((topic.clone(), payload.clone()));
+                    let encoded = publish_packet(&topic, &payload);
+                    let targets: Vec<_> = {
+                        let hub = broker.hub.lock().unwrap_or_else(|e| e.into_inner());
+                        hub.subs
+                            .iter()
+                            .filter(|s| topic_matches(&s.filter, &topic))
+                            .map(|s| s.tx.clone())
+                            .collect()
+                    };
+                    for target in targets {
+                        let _ = target.send(encoded.clone());
+                    }
+                }
+            }
+            8 => {
+                if body.len() >= 2 {
+                    let pid = [body[0], body[1]];
+                    let mut i = 2;
+                    let mut codes = Vec::new();
+                    let mut hub = broker.hub.lock().unwrap_or_else(|e| e.into_inner());
+                    if *client_id == 0 {
+                        *client_id = hub.next_id;
+                        hub.next_id += 1;
+                    }
+                    while i < body.len() {
+                        let Some((filter, next)) = read_str(body, i) else {
+                            break;
+                        };
+                        i = next;
+                        if i < body.len() {
+                            i += 1;
+                        }
+                        hub.subs.push(Sub {
+                            client: *client_id,
+                            filter,
+                            tx: tx.clone(),
+                        });
+                        codes.push(0u8);
+                    }
+                    let mut ack = vec![0x90];
+                    let mut rest = vec![pid[0], pid[1]];
+                    rest.extend(codes);
+                    ack.extend(encode_remaining(rest.len()));
+                    ack.extend(rest);
+                    let _ = tx.send(ack);
+                }
+            }
+            12 => {
+                let _ = tx.send(vec![0xD0, 0x00]);
+            }
+            14 => return false,
+            _ => {}
         }
-    });
+    }
 }
 
-async fn handle_client(
-    stream: TcpStream,
-    hub: Arc<Mutex<Hub>>,
-    ingest: UnboundedSender<(String, Vec<u8>)>,
-    clients: Arc<AtomicUsize>,
-) -> std::io::Result<()> {
+fn cleanup_client(broker: &Broker, client_id: u64, counted: bool) {
+    if counted {
+        broker.clients.fetch_sub(1, Ordering::Relaxed);
+    }
+    if client_id != 0 {
+        let mut hub = broker.hub.lock().unwrap_or_else(|e| e.into_inner());
+        hub.subs.retain(|s| s.client != client_id);
+    }
+}
+
+async fn handle_tcp(stream: TcpStream, broker: Broker) -> std::io::Result<()> {
     stream.set_nodelay(true).ok();
     let (mut read, mut write) = stream.into_split();
     let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
@@ -194,111 +314,56 @@ async fn handle_client(
             if buf.len() > 1_000_000 {
                 break;
             }
-            loop {
-                let (rem, header_end) = match decode_remaining(&buf) {
-                    Len::NeedMore => break,
-                    Len::Bad => return Ok(()),
-                    Len::Ready { rem, header_end } => (rem, header_end),
-                };
-                let total = header_end + rem;
-                if buf.len() < total {
-                    break;
-                }
-                let packet: Vec<u8> = buf.drain(..total).collect();
-                let kind = packet[0] >> 4;
-                let body = &packet[header_end..];
-                match kind {
-                    1 => {
-                        let _ = tx.send(vec![0x20, 0x02, 0x00, 0x00]);
-                        if !counted {
-                            counted = true;
-                            clients.fetch_add(1, Ordering::Relaxed);
-                            let mut hub = hub.lock().unwrap_or_else(|e| e.into_inner());
-                            client_id = hub.next_id;
-                            hub.next_id += 1;
-                        }
-                    }
-                    3 => {
-                        if let Some((topic, next)) = read_str(body, 0) {
-                            let qos = (packet[0] & 0x06) >> 1;
-                            let mut offset = next;
-                            if qos > 0 {
-                                if offset + 2 > body.len() {
-                                    continue;
-                                }
-                                let pid = [body[offset], body[offset + 1]];
-                                offset += 2;
-                                let _ = tx.send(vec![0x40, 0x02, pid[0], pid[1]]);
-                            }
-                            let payload = body.get(offset..).unwrap_or_default().to_vec();
-                            let _ = ingest.send((topic.clone(), payload.clone()));
-                            let encoded = encode_publish(&topic, &payload);
-                            let targets: Vec<_> = {
-                                let hub = hub.lock().unwrap_or_else(|e| e.into_inner());
-                                hub.subs
-                                    .iter()
-                                    .filter(|s| topic_matches(&s.filter, &topic))
-                                    .map(|s| s.tx.clone())
-                                    .collect()
-                            };
-                            for target in targets {
-                                let _ = target.send(encoded.clone());
-                            }
-                        }
-                    }
-                    8 => {
-                        if body.len() >= 2 {
-                            let pid = [body[0], body[1]];
-                            let mut i = 2;
-                            let mut codes = Vec::new();
-                            let mut hub = hub.lock().unwrap_or_else(|e| e.into_inner());
-                            if client_id == 0 {
-                                client_id = hub.next_id;
-                                hub.next_id += 1;
-                            }
-                            while i < body.len() {
-                                let Some((filter, next)) = read_str(body, i) else {
-                                    break;
-                                };
-                                i = next;
-                                if i < body.len() {
-                                    i += 1; // requested qos
-                                }
-                                hub.subs.push(Sub {
-                                    client: client_id,
-                                    filter,
-                                    tx: tx.clone(),
-                                });
-                                codes.push(0u8);
-                            }
-                            let mut ack = vec![0x90];
-                            let mut rest = vec![pid[0], pid[1]];
-                            rest.extend(codes);
-                            ack.extend(encode_remaining(rest.len()));
-                            ack.extend(rest);
-                            let _ = tx.send(ack);
-                        }
-                    }
-                    12 => {
-                        let _ = tx.send(vec![0xD0, 0x00]);
-                    }
-                    14 => return Ok(()),
-                    _ => {}
-                }
+            if !feed_packets(&mut buf, &broker, &tx, &mut client_id, &mut counted) {
+                break;
             }
         }
         Ok(())
     }
     .await;
 
-    if counted {
-        clients.fetch_sub(1, Ordering::Relaxed);
-    }
-    if client_id != 0 {
-        let mut hub = hub.lock().unwrap_or_else(|e| e.into_inner());
-        hub.subs.retain(|s| s.client != client_id);
-    }
+    cleanup_client(&broker, client_id, counted);
     result
+}
+
+/// Session MQTT over WebSocket (trames binaires = paquets MQTT).
+pub async fn accept_websocket(socket: WebSocket, broker: Broker) {
+    info!("client MQTT WebSocket connecté");
+    let (mut sink, mut stream) = socket.split();
+    let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
+
+    let writer = tokio::spawn(async move {
+        while let Some(buf) = rx.recv().await {
+            if sink.send(Message::Binary(buf.into())).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    let mut client_id = 0u64;
+    let mut counted = false;
+    let mut buf = Vec::new();
+
+    while let Some(msg) = stream.next().await {
+        let Ok(msg) = msg else { break };
+        match msg {
+            Message::Binary(data) => {
+                buf.extend_from_slice(&data);
+                if buf.len() > 1_000_000 {
+                    break;
+                }
+                if !feed_packets(&mut buf, &broker, &tx, &mut client_id, &mut counted) {
+                    break;
+                }
+            }
+            Message::Ping(_) | Message::Pong(_) => {}
+            Message::Close(_) | Message::Text(_) => break,
+        }
+    }
+
+    cleanup_client(&broker, client_id, counted);
+    drop(tx);
+    let _ = writer.await;
 }
 
 #[cfg(test)]
@@ -320,8 +385,14 @@ mod tests {
 
     #[test]
     fn filters() {
-        assert!(topic_matches("dfesp/device/+/telemetry", "dfesp/device/a/telemetry"));
-        assert!(!topic_matches("dfesp/device/+/telemetry", "dfesp/device/a/b"));
+        assert!(topic_matches(
+            "dfesp/device/+/telemetry",
+            "dfesp/device/a/telemetry"
+        ));
+        assert!(!topic_matches(
+            "dfesp/device/+/telemetry",
+            "dfesp/device/a/b"
+        ));
         assert!(topic_matches("dfesp/#", "dfesp/device/a/telemetry"));
         assert!(!topic_matches("dfesp/device/a", "dfesp/device/b"));
     }

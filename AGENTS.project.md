@@ -21,7 +21,8 @@
 |---------|------|
 | Web Astro / Docker | **8080** |
 | API lab Rust | **8787** (interne) |
-| MQTT lab | **1883** |
+| MQTT lab TCP | **1883** |
+| MQTT lab WebSocket | **`/`** et **`/mqtt`** (sous-protocole `mqtt`, proxifié sur 8080) |
 
 ## Compte seed
 

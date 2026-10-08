@@ -151,7 +151,10 @@ export function MqttAdmin() {
       <section class="surface flex flex-col gap-4 p-4">
         <h2 class="font-display text-2xl font-medium">Courtier</h2>
         <p class="text-sm text-base-content/65">
-          Le test ouvre une vraie connexion, sans rien publier. Un courtier sur 127.0.0.1 reste en MQTT direct.
+          Le test ouvre une vraie connexion, sans rien publier. Local (127.0.0.1) = MQTT TCP. Distant =
+          WebSocket (<code class="rounded bg-base-200 px-1">wss://</code> sur 443/1883, ou{" "}
+          <code class="rounded bg-base-200 px-1">ws://…/mqtt</code> en lab). ESP32 utilise WSS ; ESP8266
+          reste en TCP 1883.
         </p>
         <div class="grid gap-3 sm:grid-cols-2">
           <Field label="Adresse">
@@ -201,6 +204,7 @@ export function MqttAdmin() {
         <ul class="flex flex-col gap-2 font-mono text-sm">
           <li class="rounded-xl bg-base-200/80 px-3 py-2">dfesp/device/{"{id}"}/telemetry</li>
           <li class="rounded-xl bg-base-200/80 px-3 py-2">dfesp/device/{"{id}"}/cmd</li>
+          <li class="rounded-xl bg-base-200/80 px-3 py-2">WS MQTT · / ou /mqtt (protocole mqtt)</li>
         </ul>
       </section>
     </div>

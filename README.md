@@ -9,10 +9,20 @@ Stack : **Astro + Preact**, Tailwind + DaisyUI, Chart.js, lucide-preact, **Turso
 ```bash
 cp .env.example .env   # renseigner TURSO_AUTH_TOKEN
 npm install
-npm run dev            # http://0.0.0.0:8080 — MQTT lab :1883
+npm run dev            # http://0.0.0.0:8080 — MQTT TCP :1883 + WS /mqtt
 ```
 
 Compte admin seed : `admin@devforge.local` / `Admin123!`
+
+### MQTT (TCP + WebSocket)
+
+| Client | Transport |
+|--------|-----------|
+| ESP8266 / lab local | TCP `1883` |
+| ESP32 distant | WSS `443` (ou port 1883 → tunnel TLS vers `/`) |
+| Navigateur / mqtt.js / lab HTTP | `ws://host:8080/mqtt` (sous-protocole `mqtt`) |
+
+Le broker lab Rust accepte les deux ; Docker proxifie les upgrades WebSocket.
 
 ## Parcours démo
 

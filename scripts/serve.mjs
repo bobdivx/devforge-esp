@@ -83,6 +83,36 @@ function proxy(req, res) {
   req.pipe(upstream);
 }
 
+/** Proxy WebSocket (MQTT over WS inclus) vers le broker lab Rust. */
+function proxyUpgrade(req, socket, head) {
+  if (!rust) {
+    socket.destroy();
+    return;
+  }
+  const upstream = http.request({
+    hostname: "127.0.0.1",
+    port: internalPort,
+    path: req.url,
+    method: req.method,
+    headers: req.headers,
+  });
+  upstream.on("upgrade", (incoming, proxySocket, proxyHead) => {
+    let raw = `HTTP/1.1 ${incoming.statusCode} ${incoming.statusMessage}\r\n`;
+    for (const [name, value] of Object.entries(incoming.headers)) {
+      if (Array.isArray(value)) {
+        for (const item of value) raw += `${name}: ${item}\r\n`;
+      } else if (value != null) raw += `${name}: ${value}\r\n`;
+    }
+    socket.write(`${raw}\r\n`);
+    if (proxyHead.length) socket.write(proxyHead);
+    if (head.length) proxySocket.write(head);
+    proxySocket.pipe(socket);
+    socket.pipe(proxySocket);
+  });
+  upstream.on("error", () => socket.destroy());
+  upstream.end();
+}
+
 await waitForRust();
 
 const server = http.createServer(async (req, res) => {
@@ -97,6 +127,10 @@ const server = http.createServer(async (req, res) => {
   proxy(req, res);
 });
 
+server.on("upgrade", (req, socket, head) => {
+  proxyUpgrade(req, socket, head);
+});
+
 server.listen(port, "0.0.0.0", () => {
-  console.log(`DevForgeESP sur 0.0.0.0:${port}`);
+  console.log(`DevForgeESP sur 0.0.0.0:${port} (MQTT WS proxifié vers lab)`);
 });
