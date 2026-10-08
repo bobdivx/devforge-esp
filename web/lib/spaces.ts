@@ -43,8 +43,8 @@ export const SPACE_TILES: Tile[] = [
 
 export const FLOTTE_TILES: Tile[] = [
   { href: "/flotte", title: "Appareils", hint: "État de la flotte" },
-  { href: "/flotte/flash", title: "Flash USB", hint: "Programmer une carte" },
-  { href: "/flotte/cartes", title: "Cartes", hint: "Inventaire" },
+  { href: "/flotte/flash", title: "Flash USB", hint: "Guide + programmer" },
+  { href: "/flotte/composants", title: "Composants", hint: "Catalogue & câblage" },
 ];
 
 export const PROJETS_TILES: Tile[] = [

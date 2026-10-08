@@ -14,6 +14,11 @@ import {
 import { detectEspChip, flashEsp32 } from "../lib/esp32-flash";
 import { portalName, type DallasProbe, type SketchInput } from "../lib/esp32-sketch";
 import {
+  needsDallasFromComponents,
+  profileFromComponents,
+  suggestedGpio,
+} from "../lib/esp-components";
+import {
   DEVICE_PROFILES,
   WIZARD_STEPS,
   boardBlurb,
@@ -24,6 +29,7 @@ import {
   type DeviceProfile,
   type WizardStepId,
 } from "../lib/esp-wiring";
+import { ComponentPicker, WiringGuide } from "./ComponentGuide";
 
 function Field({ label, children }: { label: string; children: ComponentChildren }) {
   return (
@@ -46,10 +52,12 @@ export interface FlashWizardProps {
   gpio: number;
   board: BoardKind;
   profile: DeviceProfile;
+  componentIds: string[];
   dallas: DallasProbe[];
   busy: boolean;
   onBoard: (board: BoardKind) => void;
   onProfile: (profile: DeviceProfile) => void;
+  onComponents: (ids: string[]) => void;
   onGpio: (gpio: number) => void;
   onWifi: (ssid: string, password: string) => void;
   onPeriod: (periodSec: number) => void;
@@ -197,7 +205,16 @@ export function FlashWizard(props: FlashWizardProps) {
   const [chipError, setChipError] = useState<string | null>(null);
   const [installerOpened, setInstallerOpened] = useState<string | null>(null);
 
-  const needsDallas = profileNeedsDallas(props.profile);
+  const needsDallas =
+    needsDallasFromComponents(props.componentIds) || profileNeedsDallas(props.profile);
+
+  function applyComponents(ids: string[]) {
+    props.onComponents(ids);
+    const nextProfile = profileFromComponents(ids);
+    props.onProfile(nextProfile);
+    const gpio = suggestedGpio(ids, props.board);
+    if (gpio != null) props.onGpio(gpio);
+  }
 
   useEffect(() => {
     setLocalSsid(props.wifiSsid);
@@ -526,19 +543,9 @@ export function FlashWizard(props: FlashWizardProps) {
             })}
           </div>
 
-          <Field label="Profil d’appareil">
-            <select
-              class="select select-bordered min-h-11 w-full bg-base-100"
-              value={props.profile}
-              onChange={(event) => props.onProfile((event.currentTarget as HTMLSelectElement).value as DeviceProfile)}
-            >
-              {DEVICE_PROFILES.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.title} — {item.hint}
-                </option>
-              ))}
-            </select>
-          </Field>
+          <p class="text-sm text-base-content/65">
+            Ensuite, choisissez vos capteurs / actionneurs — le profil et le schéma se mettent à jour tout seuls.
+          </p>
 
           <div class="flex flex-wrap gap-2">
             <button class="btn btn-ghost min-h-11" type="button" onClick={() => go("drivers")}>
@@ -556,8 +563,41 @@ export function FlashWizard(props: FlashWizardProps) {
                 Détecter via USB
               </button>
             ) : null}
-            <button class="btn btn-primary min-h-11" type="button" onClick={() => go("wiring")}>
+            <button class="btn btn-primary min-h-11" type="button" onClick={() => go("components")}>
               Continuer
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {step === "components" ? (
+        <div class="flash-wizard__panel flex flex-col gap-3" key="components">
+          <h3 class="font-display text-xl font-medium">Quels composants branchez-vous ?</h3>
+          <p class="text-sm text-base-content/65">
+            Guide pas à pas inspiré des familles{" "}
+            <a class="link link-primary" href="https://esphome.io/components/" target="_blank" rel="noreferrer">
+              ESPHome Components
+            </a>
+            . Sélectionnez un ou plusieurs modules.
+          </p>
+          <ComponentPicker board={props.board} selected={props.componentIds} onChange={applyComponents} compact />
+          <p class="text-sm text-base-content/65">
+            Profil déduit :{" "}
+            <span class="font-medium">
+              {DEVICE_PROFILES.find((p) => p.id === props.profile)?.title ?? props.profile}
+            </span>
+          </p>
+          <div class="flex flex-wrap gap-2">
+            <button class="btn btn-ghost min-h-11" type="button" onClick={() => go("board")}>
+              <ChevronLeft size={18} aria-hidden="true" />
+              Retour
+            </button>
+            <button class="btn btn-outline min-h-11" type="button" onClick={() => applyComponents([])}>
+              Aucun (générique)
+            </button>
+            <button class="btn btn-primary min-h-11" type="button" onClick={() => go("wiring")}>
+              Voir le câblage
               <ChevronRight size={18} aria-hidden="true" />
             </button>
           </div>
@@ -568,25 +608,14 @@ export function FlashWizard(props: FlashWizardProps) {
         <div class="flash-wizard__panel flex flex-col gap-3" key="wiring">
           <h3 class="font-display text-xl font-medium">Câblage {props.board}</h3>
           <p class="text-sm text-base-content/65">
-            {needsDallas
-              ? `Branchez la sonde Dallas sur ${pinLabel(props.board, props.gpio)}, puis l’USB.`
-              : "Aucune sonde Dallas requise pour ce profil. Branchez l’USB pour flasher."}
+            Suivez le schéma pour chaque module sélectionné, puis branchez l’USB pour flasher.
           </p>
-          <WiringSchema board={props.board} gpio={props.gpio} showDallas={needsDallas} />
-          {needsDallas ? (
-            <ul class="space-y-1 text-sm text-base-content/75">
-              <li>Rouge → 3V3 · Noir → GND · Vert/jaune → DATA ({pinLabel(props.board, props.gpio)})</li>
-              <li>Résistance pull-up 4,7 kΩ entre 3V3 et DATA</li>
-              <li>Chrome ou Edge requis pour le flash USB</li>
-            </ul>
-          ) : (
-            <ul class="space-y-1 text-sm text-base-content/75">
-              <li>USB data (pas charge seule) vers l’ordinateur</li>
-              <li>Chrome ou Edge requis pour le flash USB</li>
-            </ul>
-          )}
+          <WiringGuide board={props.board} componentIds={props.componentIds} />
+          {needsDallas && !props.componentIds.includes("ds18b20") ? (
+            <WiringSchema board={props.board} gpio={props.gpio} showDallas />
+          ) : null}
           <div class="flex flex-wrap gap-2">
-            <button class="btn btn-ghost min-h-11" type="button" onClick={() => go("board")}>
+            <button class="btn btn-ghost min-h-11" type="button" onClick={() => go("components")}>
               <ChevronLeft size={18} aria-hidden="true" />
               Retour
             </button>
@@ -624,7 +653,11 @@ export function FlashWizard(props: FlashWizardProps) {
               </select>
             </Field>
           ) : null}
-          <WiringSchema board={props.board} gpio={props.gpio} showDallas={needsDallas} />
+          {props.componentIds.length ? (
+            <WiringGuide board={props.board} componentIds={props.componentIds} />
+          ) : (
+            <WiringSchema board={props.board} gpio={props.gpio} showDallas={needsDallas} />
+          )}
           <Field label="Période de mesure (secondes)">
             <input
               class="input input-bordered min-h-11 w-full bg-base-100"

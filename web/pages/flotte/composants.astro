@@ -1,0 +1,12 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { ComponentsCatalog } from "../../islands/ComponentGuide";
+---
+
+<BaseLayout
+  title="Composants"
+  kicker="Flotte"
+  lede="Parcourez les modules guidés (familles ESPHome), visualisez le câblage, puis flashez."
+>
+  <ComponentsCatalog client:load />
+</BaseLayout>

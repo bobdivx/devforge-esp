@@ -37,6 +37,7 @@ export function FlashPage() {
 
   const [board, setBoard] = useState<BoardKind>("ESP32");
   const [profile, setProfile] = useState<DeviceProfile>("generic");
+  const [componentIds, setComponentIds] = useState<string[]>(["wifi", "mqtt"]);
   const [gpio, setGpio] = useState<number>(ESP32_DEFAULTS.gpio);
   const [periodSec, setPeriodSec] = useState<number>(ESP32_DEFAULTS.periodSec);
   const [bench, setBench] = useState<boolean>(Boolean(ESP32_DEFAULTS.bench));
@@ -227,10 +228,12 @@ export function FlashPage() {
         gpio={gpio}
         board={board}
         profile={profile}
+        componentIds={componentIds}
         dallas={dallas}
         busy={busy}
         onBoard={setBoard}
         onProfile={setProfile}
+        onComponents={setComponentIds}
         onGpio={setGpio}
         onWifi={(ssid, password) => {
           setWifiSsid(ssid);

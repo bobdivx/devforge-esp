@@ -88,6 +88,7 @@ export function boardBlurb(board: BoardKind): string {
 export const WIZARD_STEPS = [
   { id: "drivers", title: "USB" },
   { id: "board", title: "Carte" },
+  { id: "components", title: "Composants" },
   { id: "wiring", title: "Câblage" },
   { id: "config", title: "Réglages" },
   { id: "flash", title: "Flash" },
