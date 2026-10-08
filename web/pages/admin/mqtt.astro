@@ -1,0 +1,12 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { MqttAdmin } from "../../islands/MqttAdmin";
+---
+
+<BaseLayout
+  title="MQTT"
+  kicker="Administration"
+  lede="Adresse du courtier, test de connexion et topics DFESP."
+>
+  <MqttAdmin client:load />
+</BaseLayout>

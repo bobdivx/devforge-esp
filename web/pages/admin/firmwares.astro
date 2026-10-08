@@ -1,0 +1,12 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { FirmwaresAdmin } from "../../islands/FirmwaresAdmin";
+---
+
+<BaseLayout
+  title="Firmwares"
+  kicker="Administration"
+  lede="Artefacts OTA et version stable par puce."
+>
+  <FirmwaresAdmin client:load />
+</BaseLayout>

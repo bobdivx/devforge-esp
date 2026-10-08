@@ -1,0 +1,12 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { FlashPage } from "../../islands/FlashPage";
+---
+
+<BaseLayout
+  title="Flash USB"
+  kicker="Flotte"
+  lede="Créez un appareil puis programmez la carte via le navigateur."
+>
+  <FlashPage client:load />
+</BaseLayout>

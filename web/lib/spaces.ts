@@ -1,0 +1,101 @@
+export type Role = "admin" | "owner" | "staff" | "guest";
+export type Space = "accueil" | "flotte" | "projets" | "admin" | "compte";
+
+export interface Tile {
+  href: string;
+  title: string;
+  hint: string;
+}
+
+export interface SessionPayload {
+  user: { id: string; name: string; email: string; role: string } | null;
+  demo?: boolean;
+}
+
+export function roleOf(session: SessionPayload | null | undefined): Role {
+  const role = session?.user?.role;
+  if (role === "admin" || role === "owner" || role === "staff" || role === "guest") return role;
+  return "guest";
+}
+
+export function spaceOf(path: string): Space {
+  const page = path.replace(/\/$/, "") || "/";
+  if (page === "/accueil" || page === "/") return "accueil";
+  if (page === "/connexion" || page === "/inscription") return "compte";
+  if (page === "/admin" || page.startsWith("/admin/")) return "admin";
+  if (page === "/projets" || page.startsWith("/projets/")) return "projets";
+  if (page === "/flotte" || page.startsWith("/flotte/") || page.startsWith("/appareils")) return "flotte";
+  return "accueil";
+}
+
+/** staff = ancien member : flotte et projets ouverts, admin fermé. */
+export function canEnter(role: Role, space: Space): boolean {
+  if (space === "accueil" || space === "compte") return true;
+  if (space === "flotte" || space === "projets") return role !== "guest";
+  return role === "admin";
+}
+
+export const SPACE_TILES: Tile[] = [
+  { href: "/flotte", title: "Flotte", hint: "Appareils ESP" },
+  { href: "/projets", title: "Projets", hint: "Configurations" },
+  { href: "/admin", title: "Admin", hint: "Plateforme" },
+];
+
+export const FLOTTE_TILES: Tile[] = [
+  { href: "/flotte", title: "Appareils", hint: "État de la flotte" },
+  { href: "/flotte/flash", title: "Flash USB", hint: "Programmer une carte" },
+  { href: "/flotte/cartes", title: "Cartes", hint: "Inventaire" },
+];
+
+export const PROJETS_TILES: Tile[] = [
+  { href: "/projets", title: "Projets", hint: "Liste" },
+  { href: "/projets/nouveau", title: "Nouveau", hint: "Créer un projet" },
+];
+
+export const ADMIN_TILES: Tile[] = [
+  { href: "/admin", title: "Administration", hint: "Menu" },
+  { href: "/admin/comptes", title: "Comptes", hint: "Utilisateurs" },
+  { href: "/admin/mqtt", title: "MQTT", hint: "Courtier et test" },
+  { href: "/admin/reglages", title: "Réglages", hint: "Défauts firmware" },
+  { href: "/admin/firmwares", title: "Firmwares", hint: "Artefacts OTA" },
+];
+
+export function tilesOf(space: Space): Tile[] {
+  if (space === "flotte") return FLOTTE_TILES;
+  if (space === "projets") return PROJETS_TILES;
+  if (space === "admin") return ADMIN_TILES;
+  return SPACE_TILES;
+}
+
+export interface NavGroup {
+  id: string;
+  label: string;
+  items: Tile[];
+}
+
+/** Liens stables du menu : le rôle décide, pas la page ouverte. */
+export function navGroups(role: Role | null): NavGroup[] {
+  const groups: NavGroup[] = [];
+  if (!role || role === "guest") {
+    return [{ id: "espace", label: "Espace", items: SPACE_TILES.filter((t) => t.href !== "/admin") }];
+  }
+  groups.push({ id: "flotte", label: "Flotte", items: FLOTTE_TILES });
+  groups.push({ id: "projets", label: "Projets", items: PROJETS_TILES });
+  if (role === "admin") {
+    groups.push({ id: "admin", label: "Admin", items: ADMIN_TILES.filter((t) => t.href !== "/admin") });
+  }
+  return groups;
+}
+
+export async function apiJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body != null && !headers.has("content-type")) {
+    headers.set("content-type", "application/json");
+  }
+  const response = await fetch(path, { credentials: "include", ...init, headers });
+  const payload = (await response.json().catch(() => ({}))) as { error?: string } & T;
+  if (!response.ok) {
+    throw new Error(typeof payload.error === "string" ? payload.error : "Requête refusée.");
+  }
+  return payload;
+}

@@ -1,0 +1,31 @@
+{
+  "name": "devforge-esp",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/with-env.mjs node scripts/stack.mjs dev",
+    "build": "astro build",
+    "preview": "node scripts/with-env.mjs node scripts/stack.mjs preview",
+    "typecheck": "tsc --noEmit -p web/tsconfig.json",
+    "firmware:build": "node scripts/build-firmware.mjs"
+  },
+  "dependencies": {
+    "@astrojs/preact": "^6.0.5",
+    "@fontsource/dm-sans": "^5.3.0",
+    "@fontsource/syne": "^5.3.0",
+    "@libsql/client": "^0.18.0",
+    "@tailwindcss/vite": "^4.3.0",
+    "astro": "^7.3.5",
+    "chart.js": "^4.5.1",
+    "daisyui": "^5.7.46",
+    "esptool-js": "^0.7.0",
+    "lucide-preact": "^1.48.0",
+    "mqtt": "^5.16.0",
+    "preact": "^10.29.8",
+    "tailwindcss": "^4.3.0",
+    "typescript": "^5.7.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.16.5"
+  }
+}

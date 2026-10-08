@@ -1,0 +1,12 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { HomeSpaces } from "../islands/Spaces";
+---
+
+<BaseLayout
+  title="Accueil"
+  kicker="DevForgeESP"
+  lede="Choisissez un espace pour piloter, flasher et configurer vos ESP."
+>
+  <HomeSpaces client:load />
+</BaseLayout>

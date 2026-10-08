@@ -1,0 +1,12 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { UsersAdmin } from "../../islands/UsersAdmin";
+---
+
+<BaseLayout
+  title="Comptes"
+  kicker="Administration"
+  lede="Utilisateurs de la plateforme."
+>
+  <UsersAdmin client:load />
+</BaseLayout>

@@ -1,0 +1,12 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { Projects } from "../../islands/Projects";
+---
+
+<BaseLayout
+  title="Projets"
+  kicker="Configurations"
+  lede="Regroupez vos appareils par projet."
+>
+  <Projects client:load />
+</BaseLayout>

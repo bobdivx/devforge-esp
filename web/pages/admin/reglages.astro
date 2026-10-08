@@ -1,0 +1,12 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { DefaultsAdmin } from "../../islands/DefaultsAdmin";
+---
+
+<BaseLayout
+  title="Réglages"
+  kicker="Administration"
+  lede="Défauts GPIO, période, banc d’essai et MQTT pour chaque flash."
+>
+  <DefaultsAdmin client:load />
+</BaseLayout>

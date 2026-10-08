@@ -1,0 +1,12 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { Fleet } from "../../islands/Fleet";
+---
+
+<BaseLayout
+  title="Flotte"
+  kicker="Appareils"
+  lede="État live des ESP, actions à distance et flash USB."
+>
+  <Fleet client:load />
+</BaseLayout>

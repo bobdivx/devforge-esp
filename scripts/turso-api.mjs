@@ -1,0 +1,431 @@
+import { forgetMqttStatus } from "./mqtt-probe.mjs";
+import {
+  createUser,
+  isAdmin,
+  isStaffPlus,
+  listUsers,
+  login,
+  logout,
+  requireAuth,
+  requireSession,
+  sessionCookie,
+  sessionForCookie,
+  signup,
+  updateUser,
+} from "./turso-identity.mjs";
+import {
+  addDevice,
+  addProject,
+  checkedMqttTarget,
+  deviceJournal,
+  deviceSettings,
+  fleetStats,
+  listBusNodes,
+  listDevices,
+  listFirmwares,
+  listProjects,
+  listTelemetry,
+  mqttStatus,
+  removeDevice,
+  removeProject,
+  requestDeviceOta,
+  saveBusNodes,
+  saveDeviceSettings,
+  sendDeviceCmd,
+  setFirmwareStable,
+  updateDevice,
+  updateProject,
+} from "./turso-store.mjs";
+
+function json(res, status, body, headers) {
+  res.statusCode = status;
+  res.setHeader("content-type", "application/json; charset=utf-8");
+  if (headers) {
+    for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
+  }
+  res.end(JSON.stringify(body));
+}
+
+async function readJson(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  if (chunks.length === 0) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    const error = new Error("Requête illisible.");
+    error.status = 400;
+    throw error;
+  }
+}
+
+function text(value, label, max) {
+  const clean = String(value ?? "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+    .trim()
+    .slice(0, max);
+  if (!clean) {
+    const error = new Error(`${label} est obligatoire.`);
+    error.status = 400;
+    throw error;
+  }
+  return clean;
+}
+
+function cookieHeader(token) {
+  return `dfesp_session=${token}`;
+}
+
+async function requireAdmin(req) {
+  const session = await requireSession(req.headers.cookie);
+  if (!isAdmin(session)) {
+    const error = new Error("Réservé à l'administration.");
+    error.status = 403;
+    throw error;
+  }
+  return session;
+}
+
+async function requireAuthSession(req) {
+  const session = await requireSession(req.headers.cookie);
+  requireAuth(session);
+  return session;
+}
+
+async function requireFleetSession(req) {
+  const session = await requireSession(req.headers.cookie);
+  if (!isStaffPlus(session)) {
+    const error = new Error("Réservé aux membres de la flotte.");
+    error.status = 403;
+    throw error;
+  }
+  return session;
+}
+
+function isApiPath(path) {
+  return (
+    path === "/api/health" ||
+    path === "/api/session" ||
+    path === "/api/auth/login" ||
+    path === "/api/auth/logout" ||
+    path === "/api/auth/signup" ||
+    path === "/api/admin/devices" ||
+    path.startsWith("/api/admin/devices/") ||
+    path === "/api/admin/settings" ||
+    path === "/api/admin/mqtt-test" ||
+    path === "/api/admin/firmwares" ||
+    path.startsWith("/api/admin/firmwares/") ||
+    path === "/api/admin/users" ||
+    path.startsWith("/api/admin/users/") ||
+    path === "/api/projects" ||
+    path.startsWith("/api/projects/") ||
+    path === "/api/devices" ||
+    path.startsWith("/api/devices/") ||
+    path === "/api/fleet/stats"
+  );
+}
+
+export async function handleTursoRequest(req, res) {
+  let pass = false;
+  const skip = () => {
+    pass = true;
+  };
+  await routeTurso(req, res, skip);
+  return !pass;
+}
+
+async function routeTurso(req, res, next) {
+  const path = (req.url || "").split("?", 1)[0];
+  if (!isApiPath(path)) {
+    next();
+    return;
+  }
+
+  try {
+    const method = (req.method || "GET").toUpperCase();
+
+    if (path === "/api/health" && method === "GET") {
+      let host = "127.0.0.1";
+      let port = 1883;
+      try {
+        const settings = await deviceSettings();
+        host = settings.mqttHost;
+        port = settings.mqttPort;
+      } catch {
+        /* défaut local */
+      }
+      const status = await mqttStatus({ mqttHost: host, mqttPort: port });
+      json(res, 200, { ok: true, mqtt: status.mqtt, mqttState: status.state, transport: status.transport });
+      return;
+    }
+
+    if (path === "/api/session" && method === "GET") {
+      json(res, 200, await sessionForCookie(req.headers.cookie));
+      return;
+    }
+
+    if (path === "/api/auth/login" && method === "POST") {
+      const body = await readJson(req);
+      const token = await login(body.email, body.password);
+      const nextSession = await sessionForCookie(cookieHeader(token));
+      json(res, 200, nextSession, { "set-cookie": sessionCookie(token, 60 * 60 * 24 * 30) });
+      return;
+    }
+
+    if (path === "/api/auth/logout" && method === "POST") {
+      await logout(req.headers.cookie);
+      json(res, 200, { ok: true }, { "set-cookie": sessionCookie("", 0) });
+      return;
+    }
+
+    if (path === "/api/auth/signup" && method === "POST") {
+      const body = await readJson(req);
+      const token = await signup(body);
+      const nextSession = await sessionForCookie(cookieHeader(token));
+      json(res, 200, nextSession, { "set-cookie": sessionCookie(token, 60 * 60 * 24 * 30) });
+      return;
+    }
+
+    if (path === "/api/fleet/stats" && method === "GET") {
+      await requireFleetSession(req);
+      json(res, 200, await fleetStats());
+      return;
+    }
+
+    if (path === "/api/devices" && method === "GET") {
+      await requireFleetSession(req);
+      const url = new URL(req.url || "/", "http://local");
+      const projectId = url.searchParams.get("projectId") || "";
+      json(res, 200, await listDevices(projectId || undefined));
+      return;
+    }
+
+    if (path === "/api/projects" && method === "GET") {
+      await requireAuthSession(req);
+      json(res, 200, await listProjects());
+      return;
+    }
+
+    if (path === "/api/projects" && method === "POST") {
+      await requireFleetSession(req);
+      const body = await readJson(req);
+      json(res, 200, await addProject({ name: body.name, description: body.description }));
+      return;
+    }
+
+    const oneProject = path.match(/^\/api\/projects\/([^/]+)$/);
+    if (oneProject && method === "PATCH") {
+      await requireFleetSession(req);
+      const body = await readJson(req);
+      json(res, 200, await updateProject(decodeURIComponent(oneProject[1]), body));
+      return;
+    }
+    if (oneProject && method === "DELETE") {
+      await requireFleetSession(req);
+      json(res, 200, await removeProject(decodeURIComponent(oneProject[1])));
+      return;
+    }
+
+    if (path === "/api/admin/settings") {
+      await requireAdmin(req);
+      if (method === "GET") {
+        json(res, 200, await deviceSettings());
+        return;
+      }
+      if (method === "PATCH") {
+        const saved = await saveDeviceSettings(await readJson(req));
+        forgetMqttStatus();
+        json(res, 200, saved);
+        return;
+      }
+      json(res, 404, { error: "Adresse inconnue." });
+      return;
+    }
+
+    if (path === "/api/admin/mqtt-test") {
+      await requireAdmin(req);
+      if (method !== "POST") {
+        json(res, 404, { error: "Adresse inconnue." });
+        return;
+      }
+      const body = await readJson(req);
+      const current = await deviceSettings();
+      const target = checkedMqttTarget({
+        mqttHost: body.mqttHost == null || String(body.mqttHost).trim() === "" ? current.mqttHost : body.mqttHost,
+        mqttPort: body.mqttPort == null || body.mqttPort === "" ? current.mqttPort : body.mqttPort,
+      });
+      const status = await mqttStatus({
+        mqttHost: target.mqttHost,
+        mqttPort: target.mqttPort,
+        fresh: true,
+        timeoutMs: 4000,
+      });
+      json(res, 200, {
+        ok: true,
+        mqtt: status.mqtt,
+        mqttState: status.state,
+        transport: status.transport,
+        host: target.mqttHost,
+        port: target.mqttPort,
+      });
+      return;
+    }
+
+    if (path === "/api/admin/firmwares" && method === "GET") {
+      await requireAdmin(req);
+      json(res, 200, await listFirmwares());
+      return;
+    }
+
+    if (path === "/api/admin/firmwares" && method === "POST") {
+      await requireAdmin(req);
+      const body = await readJson(req);
+      const id = typeof body.id === "string" ? body.id : "";
+      if (!id) {
+        json(res, 400, { error: "Identifiant firmware manquant." });
+        return;
+      }
+      json(res, 200, await setFirmwareStable(id));
+      return;
+    }
+
+    const firmwareStable = path.match(/^\/api\/admin\/firmwares\/([^/]+)\/stable$/);
+    if (firmwareStable && method === "POST") {
+      await requireAdmin(req);
+      json(res, 200, await setFirmwareStable(decodeURIComponent(firmwareStable[1])));
+      return;
+    }
+
+    if (path === "/api/admin/users" && method === "GET") {
+      await requireAdmin(req);
+      json(res, 200, await listUsers());
+      return;
+    }
+
+    if (path === "/api/admin/users" && method === "POST") {
+      await requireAdmin(req);
+      const body = await readJson(req);
+      json(res, 200, await createUser(body));
+      return;
+    }
+
+    const oneUser = path.match(/^\/api\/admin\/users\/([^/]+)$/);
+    if (oneUser && method === "PATCH") {
+      const session = await requireAdmin(req);
+      const body = await readJson(req);
+      json(res, 200, await updateUser(decodeURIComponent(oneUser[1]), body, session.user.id));
+      return;
+    }
+
+    if (path === "/api/admin/devices" || path.startsWith("/api/admin/devices/")) {
+      await requireAdmin(req);
+
+      const bus = path.match(/^\/api\/admin\/devices\/([^/]+)\/bus$/);
+      if (bus && method === "GET") {
+        json(res, 200, { nodes: await listBusNodes(decodeURIComponent(bus[1])) });
+        return;
+      }
+      if (bus && method === "PUT") {
+        const body = await readJson(req);
+        const nodes = body.nodes ?? body.sensors ?? [];
+        json(res, 200, { nodes: await saveBusNodes(decodeURIComponent(bus[1]), nodes) });
+        return;
+      }
+
+      const journal = path.match(/^\/api\/admin\/devices\/([^/]+)\/journal$/);
+      if (journal && method === "GET") {
+        json(res, 200, await deviceJournal(decodeURIComponent(journal[1])));
+        return;
+      }
+
+      const telemetry = path.match(/^\/api\/admin\/devices\/([^/]+)\/telemetry$/);
+      if (telemetry && method === "GET") {
+        const url = new URL(req.url || "/", "http://local");
+        const limit = Number(url.searchParams.get("limit")) || 100;
+        const kind = url.searchParams.get("kind") || "";
+        json(res, 200, await listTelemetry(decodeURIComponent(telemetry[1]), { limit, kind: kind || undefined }));
+        return;
+      }
+
+      const ota = path.match(/^\/api\/admin\/devices\/([^/]+)\/ota$/);
+      if (ota && method === "POST") {
+        const body = await readJson(req);
+        json(
+          res,
+          200,
+          await requestDeviceOta(decodeURIComponent(ota[1]), {
+            origin: typeof body.origin === "string" ? body.origin : "",
+            chip: typeof body.chip === "string" ? body.chip : "",
+          }),
+        );
+        return;
+      }
+
+      const cmd = path.match(/^\/api\/admin\/devices\/([^/]+)\/cmd$/);
+      if (cmd && method === "POST") {
+        const body = await readJson(req);
+        json(res, 200, await sendDeviceCmd(decodeURIComponent(cmd[1]), body.cmd || body.command));
+        return;
+      }
+
+      const oneDevice = path.match(/^\/api\/admin\/devices\/([^/]+)$/);
+      if (oneDevice && method === "PATCH") {
+        const body = await readJson(req);
+        if (body.name != null) text(body.name, "Le nom", 80);
+        json(res, 200, await updateDevice(decodeURIComponent(oneDevice[1]), body));
+        return;
+      }
+      if (oneDevice && method === "DELETE") {
+        json(res, 200, await removeDevice(decodeURIComponent(oneDevice[1])));
+        return;
+      }
+
+      if (path === "/api/admin/devices" && method === "GET") {
+        json(res, 200, await listDevices());
+        return;
+      }
+      if (path === "/api/admin/devices" && method === "POST") {
+        const body = await readJson(req);
+        json(
+          res,
+          200,
+          await addDevice({
+            name: body.name,
+            profile: body.profile,
+            chip: body.chip,
+            projectId: body.projectId,
+          }),
+        );
+        return;
+      }
+
+      json(res, 404, { error: "Adresse inconnue." });
+      return;
+    }
+
+    json(res, 404, { error: "Adresse inconnue." });
+  } catch (error) {
+    const status = Number(error?.status) || 500;
+    const safe = status === 400 || status === 401 || status === 403 || status === 404 || status === 409 || status === 503;
+    json(res, status, { error: safe ? error.message || "Requête refusée." : "La base est indisponible." });
+  }
+}
+
+function attachTurso(server) {
+  server.middlewares.use(async (req, res, next) => {
+    if (await handleTursoRequest(req, res)) return;
+    next();
+  });
+}
+
+export function tursoApiPlugin() {
+  return {
+    name: "dfesp-turso-api",
+    configureServer(server) {
+      attachTurso(server);
+    },
+    configurePreviewServer(server) {
+      attachTurso(server);
+    },
+  };
+}

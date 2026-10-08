@@ -1,0 +1,12 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { AdminHome } from "../../islands/AdminHome";
+---
+
+<BaseLayout
+  title="Administration"
+  kicker="Plateforme"
+  lede="Comptes, courtier MQTT, défauts firmware et artefacts."
+>
+  <AdminHome client:load />
+</BaseLayout>

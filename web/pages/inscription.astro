@@ -1,0 +1,29 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { AuthForm } from "../islands/AuthForm";
+---
+
+<BaseLayout title="Inscription" bare>
+  <div class="auth-shell enter">
+    <a href="/accueil" class="flex items-center gap-2.5 transition-opacity hover:opacity-80">
+      <span class="grid h-10 w-10 place-items-center rounded-2xl bg-teal-soft font-display text-sm font-bold text-teal">
+        DF
+      </span>
+      <span class="font-display text-2xl font-bold tracking-tight">DevForgeESP</span>
+    </a>
+    <section class="auth-card" aria-labelledby="auth-title">
+      <header class="mb-6 text-center">
+        <h1 id="auth-title" class="font-display text-2xl font-bold tracking-tight sm:text-[1.65rem]">
+          Créer un compte
+        </h1>
+        <p class="mt-2 text-sm leading-relaxed text-base-content/60">
+          Ouvrez un espace pour gérer vos appareils.
+        </p>
+      </header>
+      <AuthForm client:load mode="signup" />
+    </section>
+    <p class="text-center text-sm text-base-content/50">
+      <a class="underline-offset-2 hover:text-primary hover:underline" href="/connexion">Déjà un compte ?</a>
+    </p>
+  </div>
+</BaseLayout>

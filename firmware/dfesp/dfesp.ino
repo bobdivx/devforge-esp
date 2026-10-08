@@ -1,0 +1,1010 @@
+#if defined(ESP8266)
+#include <ESP8266WiFi.h>
+#include <ESP8266WebServer.h>
+#include <ESP8266httpUpdate.h>
+#include <WiFiClientSecure.h>
+#define PortalServer ESP8266WebServer
+#define GPIO_MAX 16
+#define DFESP_CHIP "esp8266"
+static uint8_t dfespRandomByte() { return (uint8_t)RANDOM_REG32; }
+#else
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <HTTPUpdate.h>
+#include <WebServer.h>
+#define PortalServer WebServer
+#define GPIO_MAX 39
+#define DFESP_CHIP "esp32"
+static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
+#endif
+#include <DNSServer.h>
+#include <Preferences.h>
+#include <PubSubClient.h>
+#include <OneWire.h>
+#include <DallasTemperature.h>
+
+// Nùud DevForgeESP. Au premier demarrage sans Wi-Fi, la carte ouvre un reseau
+// DFESP-xxxx : le telephone y saisit le Wi-Fi de l'etablissement.
+// Une ligne serie "DFESP {json}" met a jour l'identifiant et les reglages.
+// Les sondes Dallas sont cherchees sur le bus : chaque adresse s'annonce seule.
+// OTA : commande MQTT dfesp/device/{id}/cmd {"cmd":"ota","url":"https://.../dfesp.bin"}
+// ESP32 et ESP8266. Sur 8266, MQTT en clair (1883) : le WebSocket TLS ne tient pas en memoire.
+// Bibliotheques : PubSubClient, OneWire, DallasTemperature. Serie 115200.
+
+static const char* DFESP_FW_VERSION = "1.0.0";
+
+static const char* DEFAULT_ID = "";
+static const char* DEFAULT_MQTT = "127.0.0.1";
+static const uint16_t DEFAULT_PORT = 1883;
+static const int DEFAULT_GPIO = 4;
+static const int DEFAULT_PERIOD = 15;
+static const bool DEFAULT_BENCH = false;
+static const char* DEFAULT_SSID = "";
+static const char* DEFAULT_PASS = "";
+static const char* DEFAULT_DALLAS = "";
+static const char* DEFAULT_PROBE_NAME = "";
+static const char* DEFAULT_PROBE_ZONE = "";
+
+Preferences prefs;
+PortalServer portal(80);
+DNSServer dns;
+#if !defined(ESP8266)
+class MqttTunnel : public Client {
+ public:
+  int connect(IPAddress, uint16_t) override { return 0; }
+  int connect(const char* host, uint16_t port) override {
+    stop();
+    web = strcmp(host, "127.0.0.1") != 0 && strcmp(host, "localhost") != 0;
+    if (!web) return plain.connect(host, port) ? 1 : 0;
+    tls.setInsecure();
+    tls.setTimeout(8);
+    uint16_t dest = (port == 1883 || port == 443) ? 443 : port;
+    if (!tls.connect(host, dest)) return 0;
+    String req = String("GET / HTTP/1.1\r\nHost: ") + host;
+    req += "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n";
+    req += "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: mqtt\r\n";
+    req += "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
+    tls.print(req);
+    String head;
+    unsigned long start = millis();
+    while (millis() - start < 6000) {
+      while (tls.available()) {
+        head += (char)tls.read();
+        if (head.endsWith("\r\n\r\n")) {
+          if (head.indexOf(" 101 ") < 0) {
+            tls.stop();
+            return 0;
+          }
+          return 1;
+        }
+        if (head.length() > 900) {
+          tls.stop();
+          return 0;
+        }
+      }
+      delay(5);
+    }
+    tls.stop();
+    return 0;
+  }
+  size_t write(uint8_t b) override { return write(&b, 1); }
+  size_t write(const uint8_t* buffer, size_t size) override {
+    if (!socketUp() || size == 0) return 0;
+    if (!web) return plain.write(buffer, size);
+    return sendFrame(0x2, buffer, size) ? size : 0;
+  }
+  int available() override {
+    if (!web) return plain.available();
+    fill();
+    return (int)(msgLen - msgPos);
+  }
+  int read() override {
+    if (available() <= 0) return -1;
+    if (!web) return plain.read();
+    return msg[msgPos++];
+  }
+  int read(uint8_t* buffer, size_t size) override {
+    if (!web) return plain.read(buffer, size);
+    size_t n = 0;
+    while (n < size && available() > 0) buffer[n++] = (uint8_t)read();
+    return (int)n;
+  }
+  int peek() override {
+    if (available() <= 0) return -1;
+    if (!web) return plain.peek();
+    return msg[msgPos];
+  }
+  void flush() override {
+    if (web) tls.flush();
+    else plain.flush();
+  }
+  void stop() override {
+    if (web) tls.stop();
+    else plain.stop();
+    web = false;
+    rawLen = 0;
+    msgLen = 0;
+    msgPos = 0;
+  }
+  uint8_t connected() override { return socketUp(); }
+  operator bool() override { return socketUp(); }
+  bool usesWebSocket() const { return web; }
+
+ private:
+  WiFiClient plain;
+  WiFiClientSecure tls;
+  bool web = false;
+  uint8_t raw[768];
+  size_t rawLen = 0;
+  uint8_t msg[512];
+  size_t msgLen = 0;
+  size_t msgPos = 0;
+
+  bool socketUp() { return web ? tls.connected() : plain.connected(); }
+
+  bool sendFrame(uint8_t opcode, const uint8_t* data, size_t size) {
+    if (size > 1024) return false;
+    uint8_t header[4];
+    size_t hlen = 0;
+    header[hlen++] = 0x80 | opcode;
+    if (size < 126) header[hlen++] = 0x80 | (uint8_t)size;
+    else {
+      header[hlen++] = 0x80 | 126;
+      header[hlen++] = (size >> 8) & 0xff;
+      header[hlen++] = size & 0xff;
+    }
+    uint8_t mask[4];
+    for (int i = 0; i < 4; i++) mask[i] = dfespRandomByte();
+    if (tls.write(header, hlen) != hlen) return false;
+    if (tls.write(mask, 4) != 4) return false;
+    uint8_t masked[256];
+    size_t offset = 0;
+    while (offset < size) {
+      size_t chunk = size - offset;
+      if (chunk > sizeof(masked)) chunk = sizeof(masked);
+      for (size_t i = 0; i < chunk; i++) masked[i] = data[offset + i] ^ mask[(offset + i) & 3];
+      if (tls.write(masked, chunk) != chunk) return false;
+      offset += chunk;
+    }
+    return true;
+  }
+
+  void fill() {
+    while (tls.available() && rawLen < sizeof(raw)) raw[rawLen++] = (uint8_t)tls.read();
+    while (rawLen >= 2) {
+      size_t header = 2;
+      size_t len = raw[1] & 0x7f;
+      if (len == 126) {
+        if (rawLen < 4) return;
+        len = ((size_t)raw[2] << 8) | raw[3];
+        header = 4;
+      } else if (len == 127) {
+        stop();
+        return;
+      }
+      bool masked = raw[1] & 0x80;
+      size_t maskAt = header;
+      if (masked) header += 4;
+      if (len > 400) {
+        stop();
+        return;
+      }
+      if (rawLen < header + len) return;
+      uint8_t mask[4] = {0, 0, 0, 0};
+      if (masked) memcpy(mask, raw + maskAt, 4);
+      uint8_t opcode = raw[0] & 0x0f;
+      uint8_t payload[400];
+      for (size_t i = 0; i < len; i++) payload[i] = raw[header + i] ^ (masked ? mask[i & 3] : 0);
+      memmove(raw, raw + header + len, rawLen - (header + len));
+      rawLen -= header + len;
+      if (opcode == 0x8) {
+        stop();
+        return;
+      }
+      if (opcode == 0x9) {
+        sendFrame(0xA, payload, len);
+        continue;
+      }
+      if (opcode != 0x0 && opcode != 0x1 && opcode != 0x2) continue;
+      if (msgPos > 0) {
+        memmove(msg, msg + msgPos, msgLen - msgPos);
+        msgLen -= msgPos;
+        msgPos = 0;
+      }
+      if (msgLen + len > sizeof(msg)) {
+        stop();
+        return;
+      }
+      memcpy(msg + msgLen, payload, len);
+      msgLen += len;
+    }
+  }
+};
+
+#endif
+#if defined(ESP8266)
+WiFiClient net;
+static bool mqttUsesWebSocket() { return false; }
+#else
+MqttTunnel net;
+static bool mqttUsesWebSocket() { return net.usesWebSocket(); }
+#endif
+PubSubClient mqttClient(net);
+OneWire* wire = nullptr;
+DallasTemperature* sensors = nullptr;
+
+String deviceId;
+String mqttHost;
+String ssid;
+String pass;
+String dallasList;
+String probeName;
+String probeZone;
+String pendingOtaUrl;
+
+bool jsonString(const String& json, const char* key, String& out);
+
+struct DallasSlot {
+  uint8_t addr[8];
+  char label[40];
+};
+DallasSlot slots[8];
+DallasSlot labelSlots[8];
+int slotCount = 0;
+int labelCount = 0;
+char announced[8][17];
+int announcedCount = -1;
+void fillDallas();
+void ensureSensor();
+void scanDallas();
+uint16_t mqttPort = DEFAULT_PORT;
+int gpioPin = DEFAULT_GPIO;
+int periodSec = DEFAULT_PERIOD;
+bool bench = DEFAULT_BENCH;
+bool portalOn = false;
+unsigned long rebootAt = 0;
+unsigned long wifiStarted = 0;
+unsigned long nextPublish = 0;
+unsigned long nextMqtt = 0;
+unsigned long nextScan = 0;
+String serialLine;
+
+String portalSsid() {
+  String alnum;
+  for (unsigned i = 0; i < deviceId.length(); i++) {
+    char c = deviceId[i];
+    if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) alnum += c;
+  }
+  String tail = alnum.length() >= 4 ? alnum.substring(alnum.length() - 4) : (alnum.length() ? alnum : "setup");
+  return String("DFESP-") + tail;
+}
+
+String esc(const String& in) {
+  String out;
+  for (unsigned i = 0; i < in.length(); i++) {
+    char c = in[i];
+    if (c == '&') out += "&amp;";
+    else if (c == '<') out += "&lt;";
+    else if (c == '>') out += "&gt;";
+    else if (c == '"') out += "&quot;";
+    else out += c;
+  }
+  return out;
+}
+
+void loadConfig() {
+  deviceId = DEFAULT_ID;
+  mqttHost = DEFAULT_MQTT;
+  mqttPort = DEFAULT_PORT;
+  gpioPin = DEFAULT_GPIO;
+  periodSec = DEFAULT_PERIOD;
+  bench = DEFAULT_BENCH;
+  ssid = DEFAULT_SSID;
+  pass = DEFAULT_PASS;
+  dallasList = DEFAULT_DALLAS;
+  probeName = DEFAULT_PROBE_NAME;
+  probeZone = DEFAULT_PROBE_ZONE;
+  Prefs.begin("dfesp", true);
+  if (prefs.isKey("id")) deviceId = prefs.getString("id", deviceId);
+  if (prefs.isKey("mqtt")) mqttHost = prefs.getString("mqtt", mqttHost);
+  if (prefs.isKey("port")) mqttPort = prefs.getUShort("port", mqttPort);
+  if (prefs.isKey("gpio")) gpioPin = prefs.getInt("gpio", gpioPin);
+  if (prefs.isKey("period")) periodSec = prefs.getInt("period", periodSec);
+  if (prefs.isKey("bench")) bench = prefs.getBool("bench", bench);
+  if (prefs.isKey("ssid")) ssid = prefs.getString("ssid", ssid);
+  if (prefs.isKey("pass")) pass = prefs.getString("pass", pass);
+  if (prefs.isKey("dallas")) dallasList = prefs.getString("dallas", dallasList);
+  if (prefs.isKey("pname")) probeName = prefs.getString("pname", probeName);
+  if (prefs.isKey("pzone")) probeZone = prefs.getString("pzone", probeZone);
+  prefs.end();
+  fillDallas();
+  if (mqttHost.length() == 0) mqttHost = "127.0.0.1";
+  if (mqttPort == 0) mqttPort = 1883;
+  if (periodSec < 5) periodSec = 15;
+  if (gpioPin < 0 || gpioPin > GPIO_MAX) gpioPin = 4;
+}
+
+void saveConfig() {
+  Prefs.begin("dfesp", false);
+  prefs.putString("id", deviceId);
+  prefs.putString("mqtt", mqttHost);
+  prefs.putUShort("port", mqttPort);
+  prefs.putInt("gpio", gpioPin);
+  prefs.putInt("period", periodSec);
+  prefs.putBool("bench", bench);
+  prefs.putString("ssid", ssid);
+  prefs.putString("pass", pass);
+  prefs.putString("dallas", dallasList);
+  prefs.putString("pname", probeName);
+  prefs.putString("pzone", probeZone);
+  prefs.end();
+}
+
+void clipField(String& value, size_t maxLen) {
+  value.trim();
+  if (value.length() > maxLen) value = value.substring(0, maxLen);
+}
+
+void onMqttMessage(char* topic, byte* payload, unsigned int length) {
+  (void)topic;
+  String body;
+  body.reserve(length + 1);
+  for (unsigned i = 0; i < length; i++) body += (char)payload[i];
+  body.trim();
+  if (body.indexOf("\"ota\"") < 0 && body.indexOf("ota") < 0) return;
+  String url;
+  if (!jsonString(body, "url", url) || !url.length()) return;
+  if (!(url.startsWith("http://") || url.startsWith("https://"))) return;
+  clipField(url, 240);
+  pendingOtaUrl = url;
+  Serial.print("OTA programmee ");
+  Serial.println(url);
+}
+
+bool runOtaUpdate(const String& url) {
+  Serial.print("OTA debut ");
+  Serial.println(url);
+  bool secure = url.startsWith("https://");
+#if defined(ESP8266)
+  ESPhttpUpdate.rebootOnUpdate(true);
+  t_httpUpdate_return ret;
+  if (secure) {
+    WiFiClientSecure client;
+    client.setInsecure();
+    client.setTimeout(15000);
+    ret = ESPhttpUpdate.update(client, url);
+  } else {
+    WiFiClient client;
+    ret = ESPhttpUpdate.update(client, url);
+  }
+  if (ret == HTTP_UPDATE_OK) {
+    Serial.println("OTA OK");
+    return true;
+  }
+  Serial.printf("OTA echec %d %s\n", (int)ret, ESPhttpUpdate.getLastErrorString().c_str());
+  return false;
+#else
+  httpUpdate.rebootOnUpdate(true);
+  t_httpUpdate_return ret;
+  if (secure) {
+    WiFiClientSecure client;
+    client.setInsecure();
+    client.setTimeout(15000);
+    ret = httpUpdate.update(client, url);
+  } else {
+    WiFiClient client;
+    ret = httpUpdate.update(client, url);
+  }
+  if (ret == HTTP_UPDATE_OK) {
+    Serial.println("OTA OK");
+    return true;
+  }
+  Serial.printf("OTA echec %d %s\n", (int)ret, httpUpdate.getLastErrorString().c_str());
+  return false;
+#endif
+}
+
+void serviceOta() {
+  if (!pendingOtaUrl.length()) return;
+  if (WiFi.status() != WL_CONNECTED) return;
+  String url = pendingOtaUrl;
+  pendingOtaUrl = "";
+  runOtaUpdate(url);
+}
+
+void jsonEscape(const String& in, char* out, size_t outSize) {
+  size_t n = 0;
+  for (unsigned i = 0; i < in.length() && n + 1 < outSize; i++) {
+    char c = in[i];
+    if (c == '"' || c == '\\' || c < 32) continue;
+    out[n++] = c;
+  }
+  out[n] = 0;
+}
+
+uint8_t hexNibble(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return 255;
+}
+
+bool parseRom(const String& raw, uint8_t addr[8]) {
+  String hex;
+  for (unsigned i = 0; i < raw.length(); i++) {
+    char c = raw[i];
+    if (hexNibble(c) < 16) hex += c;
+  }
+  if (hex.length() != 16) return false;
+  for (int i = 0; i < 8; i++) {
+    int pos = (7 - i) * 2;
+    uint8_t hi = hexNibble(hex[pos]);
+    uint8_t lo = hexNibble(hex[pos + 1]);
+    if (hi > 15 || lo > 15) return false;
+    addr[i] = (hi << 4) | lo;
+  }
+  return true;
+}
+
+void fillDallas() {
+  slotCount = 0;
+  int start = 0;
+  while (start <= (int)dallasList.length() && slotCount < 8) {
+    int semi = dallasList.indexOf(';', start);
+    if (semi < 0) semi = dallasList.length();
+    String part = dallasList.substring(start, semi);
+    start = semi + 1;
+    part.trim();
+    if (!part.length()) {
+      if (start > (int)dallasList.length()) break;
+      continue;
+    }
+    int bar = part.indexOf('|');
+    String hex = bar < 0 ? part : part.substring(0, bar);
+    String label = bar < 0 ? String("Dallas") : part.substring(bar + 1);
+    hex.trim();
+    label.trim();
+    if (!label.length()) label = "Dallas";
+    if (!parseRom(hex, slots[slotCount].addr)) continue;
+    label.toCharArray(slots[slotCount].label, sizeof(slots[slotCount].label));
+    slotCount++;
+  }
+  labelCount = slotCount;
+  for (int i = 0; i < slotCount; i++) labelSlots[i] = slots[i];
+}
+
+void formatRom(const uint8_t addr[8], char* out) {
+  static const char* digits = "0123456789abcdef";
+  int pos = 0;
+  for (int i = 7; i >= 0; i--) {
+    out[pos++] = digits[addr[i] >> 4];
+    out[pos++] = digits[addr[i] & 0x0F];
+  }
+  out[pos] = 0;
+}
+
+void scheduleReboot() {
+  if (rebootAt == 0) rebootAt = millis() + 500;
+}
+
+bool jsonString(const String& json, const char* key, String& out) {
+  String pat = String("\"") + key + "\"";
+  int keyAt = json.indexOf(pat);
+  if (keyAt < 0) return false;
+  int i = json.indexOf(':', keyAt + pat.length());
+  if (i < 0) return false;
+  i++;
+  while (i < (int)json.length() && json[i] == ' ') i++;
+  if (i >= (int)json.length()) return false;
+  if (json[i] == '"') {
+    i++;
+    out = "";
+    while (i < (int)json.length() && json[i] != '"') {
+      if (json[i] == '\\' && i + 1 < (int)json.length()) {
+        char n = json[i + 1];
+        if (n == 'n') out += '\n';
+        else if (n == 'r') out += '\r';
+        else out += n;
+        i += 2;
+        continue;
+      }
+      out += json[i++];
+    }
+    return true;
+  }
+  int end = i;
+  while (end < (int)json.length() && json[end] != ',' && json[end] != '}' && json[end] != ' ') end++;
+  out = json.substring(i, end);
+  return true;
+}
+
+bool applyJson(const String& json) {
+  String value;
+  if (jsonString(json, "id", value) && value.length()) deviceId = value;
+  if (jsonString(json, "mqtt", value) && value.length()) mqttHost = value;
+  if (jsonString(json, "port", value) && value.toInt() > 0) mqttPort = (uint16_t)value.toInt();
+  if (jsonString(json, "gpio", value)) {
+    int pin = value.toInt();
+    if (pin >= 0 && pin <= GPIO_MAX) gpioPin = pin;
+  }
+  if (jsonString(json, "period", value) && value.toInt() >= 5) periodSec = value.toInt();
+  if (jsonString(json, "bench", value)) bench = value == "true" || value == "1";
+  // Ne pas ùcraser un Wi?Fi / nom dùjù saisis sur le portail avec des champs vides.
+  if (jsonString(json, "ssid", value) && value.length()) ssid = value;
+  if (jsonString(json, "pass", value) && value.length()) pass = value;
+  if (jsonString(json, "dallas", value)) dallasList = value;
+  if (jsonString(json, "probe_name", value) && value.length()) {
+    probeName = value;
+    clipField(probeName, 40);
+  }
+  if (jsonString(json, "zone", value) && value.length()) {
+    probeZone = value;
+    clipField(probeZone, 40);
+  }
+  fillDallas();
+  return deviceId.length() > 0 && mqttHost.length() > 0;
+}
+
+void serviceSerial() {
+  while (Serial.available()) {
+    char c = (char)Serial.read();
+    if (c == '\n') {
+      serialLine.trim();
+      if (serialLine.startsWith("DFESP ")) {
+        if (applyJson(serialLine.substring(6))) {
+          saveConfig();
+          Serial.println("DFESP OK");
+          scheduleReboot();
+        } else {
+          Serial.println("DFESP ERR");
+        }
+      }
+      serialLine = "";
+    } else if (c != '\r' && serialLine.length() < 1024) {
+      serialLine += c;
+    }
+  }
+  if (rebootAt != 0 && millis() >= rebootAt) ESP.restart();
+}
+
+String pageHtml() {
+  String html = F("<!doctype html><html lang=fr><head><meta charset=utf-8>");
+  html += F("<meta name=viewport content=\"width=device-width,initial-scale=1,viewport-fit=cover\">");
+  html += F("<title>DevForgeESP</title><style>");
+  html += F(":root{--ink:#0f172a;--mist:#eef3f7;--line:#d5dee8;--teal:#0d6e63;--teal-soft:#d9f3ee;--card:#fff}");
+  html += F("*{box-sizing:border-box}body{margin:0;min-height:100dvh;font-family:system-ui,-apple-system,Segoe UI,sans-serif;");
+  html += F("color:var(--ink);background:radial-gradient(900px 420px at 10% -10%,rgba(13,110,99,.14),transparent 55%),");
+  html += F("radial-gradient(700px 360px at 100% 0%,rgba(2,132,199,.10),transparent 50%),var(--mist)}");
+  html += F(".wrap{max-width:26rem;margin:0 auto;padding:1.25rem 1rem 2.5rem}");
+  html += F(".brand{font-size:2rem;font-weight:800;letter-spacing:-.03em;margin:0 0 .25rem}");
+  html += F(".lead{margin:0 0 1.1rem;color:#475569;line-height:1.45;font-size:.95rem}");
+  html += F(".card{background:var(--card);border:1px solid var(--line);border-radius:1.25rem;padding:1.15rem 1.1rem 1.25rem;");
+  html += F("box-shadow:0 10px 30px rgba(15,23,42,.06)}");
+  html += F(".chip{display:inline-flex;align-items:center;gap:.35rem;padding:.25rem .65rem;border-radius:999px;");
+  html += F("background:var(--teal-soft);color:var(--teal);font-size:.78rem;font-weight:600;margin-bottom:.85rem}");
+  html += F("label{display:block;font-size:.82rem;font-weight:600;margin:.85rem 0 .35rem}");
+  html += F("input{width:100%;min-height:2.85rem;border:1px solid var(--line);border-radius:.875rem;padding:.7rem .85rem;");
+  html += F("font-size:1.05rem;background:#fff;color:var(--ink)}input:focus{outline:2px solid rgba(13,110,99,.35);border-color:var(--teal)}");
+  html += F("button,.btn{display:block;width:100%;margin-top:1.15rem;min-height:3rem;border:0;border-radius:.875rem;");
+  html += F("background:var(--teal);color:#ecfdf8;font-size:1.05rem;font-weight:700;cursor:pointer;text-align:center;");
+  html += F("text-decoration:none;line-height:3rem;padding:0}");
+  html += F(".btn-ghost{margin-top:.65rem;background:transparent;color:var(--teal);border:1px solid var(--teal)}");
+  html += F(".hint{margin:1rem 0 0;font-size:.8rem;color:#64748b;line-height:1.4}");
+  html += F(".meta{margin:.75rem 0 0;padding-top:.75rem;border-top:1px solid var(--line);font-size:.8rem;color:#64748b}");
+  html += F(".meta b{color:var(--ink);font-weight:600}.bus{margin:.5rem 0 0;padding-left:1.1rem;color:#475569;font-size:.85rem}");
+  html += F(".ok{color:#15803d}.warn{color:#b45309}.bad{color:#b91c1c}");
+  html += F("</style></head><body><div class=wrap>");
+  html += F("<p class=brand>DevForgeESP</p>");
+  html += F("<p class=lead>Configurez cette sonde : nom, emplacement, puis le Wi?Fi de lùùtablissement.</p>");
+  html += F("<div class=card><span class=chip>Configuration</span>");
+  html += F("<form method=post action=/save>");
+  html += F("<label for=name>Nom de la sonde</label>");
+  html += F("<input id=name name=name maxlength=40 placeholder=\"Chambre froide positive\" value=\"");
+  html += esc(probeName);
+  html += F("\">");
+  html += F("<label for=place>Emplacement</label>");
+  html += F("<input id=place name=place maxlength=40 placeholder=\"Cuisine ù Rùserveù\" value=\"");
+  html += esc(probeZone);
+  html += F("\">");
+  html += F("<label for=ssid>Wi?Fi</label>");
+  html += F("<input id=ssid name=ssid required autocomplete=off maxlength=64 placeholder=\"Nom du rùseau\" value=\"");
+  html += esc(ssid);
+  html += F("\">");
+  html += F("<label for=pass>Mot de passe Wi?Fi</label>");
+  html += F("<input id=pass name=pass type=password autocomplete=new-password maxlength=64 placeholder=\"Mot de passe\">");
+  html += F("<button type=submit>Enregistrer et rejoindre DevForgeESP</button></form>");
+  html += F("<a class=\"btn btn-ghost\" href=/diag>Diagnostic (Dallasù)</a>");
+  html += F("<p class=hint>Aprùs enregistrement, la carte redùmarre et envoie nom + emplacement ù DevForgeESP.</p>");
+  html += F("<div class=meta>Identifiant <b>");
+  html += deviceId.length() ? esc(deviceId) : String("en attente du flash USB");
+  html += F("</b>");
+  if (!deviceId.length()) {
+    html += F("<br><span class=warn>Sans identifiant, la carte ne peut pas rejoindre DevForgeESP. Reflashez-la une fois en USB depuis lùadmin.</span>");
+  }
+  html += F("<br>Sondes Dallas");
+  if (slotCount == 0) {
+    html += F("<ul class=bus><li>Aucune pour le moment ù utilisez Diagnostic ou branchez-les.</li></ul>");
+  } else {
+    html += F("<ul class=bus>");
+    for (int i = 0; i < slotCount; i++) {
+      char rom[17];
+      formatRom(slots[i].addr, rom);
+      html += F("<li>");
+      html += esc(String(slots[i].label));
+      html += " ù ";
+      html += rom;
+      html += F("</li>");
+    }
+    html += F("</ul>");
+  }
+  html += F("<p class=hint>Secours : http://192.168.4.1</p></div></div></div></body></html>");
+  return html;
+}
+
+String diagHtml() {
+  scanDallas();
+  float temps[8];
+  for (int i = 0; i < 8; i++) temps[i] = -127.0f;
+  if (!bench && sensors && slotCount > 0) {
+    sensors->requestTemperatures();
+    delay(800);
+    for (int i = 0; i < slotCount; i++) temps[i] = sensors->getTempC(slots[i].addr);
+  }
+
+  String html = F("<!doctype html><html lang=fr><head><meta charset=utf-8>");
+  html += F("<meta name=viewport content=\"width=device-width,initial-scale=1,viewport-fit=cover\">");
+  html += F("<title>Diagnostic DevForgeESP</title><style>");
+  html += F(":root{--ink:#0f172a;--mist:#eef3f7;--line:#d5dee8;--teal:#0d6e63;--teal-soft:#d9f3ee;--card:#fff}");
+  html += F("*{box-sizing:border-box}body{margin:0;min-height:100dvh;font-family:system-ui,sans-serif;color:var(--ink);");
+  html += F("background:radial-gradient(900px 420px at 10% -10%,rgba(13,110,99,.14),transparent 55%),var(--mist)}");
+  html += F(".wrap{max-width:26rem;margin:0 auto;padding:1.25rem 1rem 2.5rem}");
+  html += F(".brand{font-size:1.7rem;font-weight:800;margin:0 0 .25rem}.lead{margin:0 0 1rem;color:#475569;font-size:.95rem}");
+  html += F(".card{background:var(--card);border:1px solid var(--line);border-radius:1.25rem;padding:1.15rem;");
+  html += F("box-shadow:0 10px 30px rgba(15,23,42,.06)}");
+  html += F(".row{display:flex;justify-content:space-between;gap:.75rem;padding:.55rem 0;border-bottom:1px solid var(--line);font-size:.9rem}");
+  html += F(".row:last-child{border-bottom:0}.k{color:#64748b}.v{font-weight:600;text-align:right}");
+  html += F(".ok{color:#15803d}.warn{color:#b45309}.bad{color:#b91c1c}");
+  html += F(".btn{display:block;width:100%;margin-top:.85rem;min-height:2.85rem;border-radius:.875rem;text-align:center;");
+  html += F("line-height:2.85rem;text-decoration:none;font-weight:700;background:var(--teal);color:#ecfdf8}");
+  html += F(".btn-ghost{background:transparent;color:var(--teal);border:1px solid var(--teal)}");
+  html += F("ul{margin:.4rem 0 0;padding-left:1.1rem;font-size:.9rem;color:#334155}</style></head><body><div class=wrap>");
+  html += F("<p class=brand>Diagnostic</p><p class=lead>Contrùle rapide de la carte et des sondes Dallas.</p><div class=card>");
+
+  html += F("<div class=row><span class=k>Puce</span><span class=v>");
+  html += F(DFESP_CHIP);
+  html += F("</span></div>");
+  html += F("<div class=row><span class=k>Firmware</span><span class=v>");
+  html += DFESP_FW_VERSION;
+  html += F("</span></div>");
+  html += F("<div class=row><span class=k>Identifiant</span><span class=\"v ");
+  html += deviceId.length() ? F("ok") : F("warn");
+  html += F("\">");
+  html += deviceId.length() ? esc(deviceId) : String("absent");
+  html += F("</span></div>");
+  html += F("<div class=row><span class=k>Broche data</span><span class=v>GPIO ");
+  html += String(gpioPin);
+  html += F("</span></div>");
+  html += F("<div class=row><span class=k>Wi?Fi enregistrù</span><span class=\"v ");
+  html += ssid.length() ? F("ok") : F("warn");
+  html += F("\">");
+  html += ssid.length() ? esc(ssid) : String("non");
+  html += F("</span></div>");
+  html += F("<div class=row><span class=k>Nom / lieu</span><span class=v>");
+  html += probeName.length() || probeZone.length() ? esc(probeName) + (probeZone.length() ? String(" ù ") + esc(probeZone) : String("")) : String("ù");
+  html += F("</span></div>");
+  html += F("<div class=row><span class=k>Mùmoire libre</span><span class=v>");
+  html += String(ESP.getFreeHeap());
+  html += F(" o</span></div>");
+
+  html += F("<div class=row><span class=k>Sondes Dallas</span><span class=\"v ");
+  html += slotCount > 0 ? F("ok") : F("bad");
+  html += F("\">");
+  html += String(slotCount);
+  html += F("</span></div>");
+
+  if (bench) {
+    html += F("<p class=warn style=\"margin:.8rem 0 0;font-size:.9rem\">Mode banc dùessai : pas de lecture rùelle.</p>");
+  } else if (slotCount == 0) {
+    html += F("<p class=bad style=\"margin:.8rem 0 0;font-size:.9rem\">Aucune sonde sur le bus. Vùrifiez le cùblage (3V3, GND, DATA), la rùsistance 4,7&nbsp;k? et la broche GPIO ");
+    html += String(gpioPin);
+    html += F(".</p>");
+  } else {
+    html += F("<ul>");
+    for (int i = 0; i < slotCount; i++) {
+      char rom[17];
+      formatRom(slots[i].addr, rom);
+      html += F("<li><b>");
+      html += esc(String(slots[i].label));
+      html += F("</b> ù ");
+      html += rom;
+      html += F(" ù ");
+      if (temps[i] < -55.0f || temps[i] > 125.0f) {
+        html += F("<span class=bad>lecture impossible</span>");
+      } else {
+        html += F("<span class=ok>");
+        html += String(temps[i], 2);
+        html += F(" ùC</span>");
+      }
+      html += F("</li>");
+    }
+    html += F("</ul>");
+  }
+
+  html += F("<a class=btn href=/diag>Relancer le diagnostic</a>");
+  html += F("<a class=\"btn btn-ghost\" href=/>Retour ù la configuration</a>");
+  html += F("</div></div></body></html>");
+  return html;
+}
+
+String savedHtml() {
+  String html = F("<!doctype html><html lang=fr><head><meta charset=utf-8>");
+  html += F("<meta name=viewport content=\"width=device-width,initial-scale=1\">");
+  html += F("<title>DevForgeESP</title><style>");
+  html += F("body{margin:0;min-height:100dvh;display:grid;place-items:center;font-family:system-ui,sans-serif;");
+  html += F("background:#eef3f7;color:#0f172a;padding:1.25rem}");
+  html += F(".card{max-width:22rem;background:#fff;border:1px solid #d5dee8;border-radius:1.25rem;padding:1.5rem;");
+  html += F("box-shadow:0 10px 30px rgba(15,23,42,.06);text-align:center}");
+  html += F("h1{margin:0 0 .5rem;font-size:1.6rem;font-weight:800;color:#0d6e63}");
+  html += F("p{margin:0;color:#475569;line-height:1.45}</style></head><body><div class=card>");
+  html += F("<h1>Cùest enregistrù</h1><p>La sonde redùmarre et rejoint le Wi?Fi. Nom et emplacement seront visibles dans DevForgeESP.</p>");
+  html += F("</div></body></html>");
+  return html;
+}
+
+void handleRoot() {
+  portal.send(200, "text/html", pageHtml());
+}
+
+void handleDiag() {
+  portal.send(200, "text/html", diagHtml());
+}
+
+void handleSave() {
+  if (!portal.hasArg("ssid")) {
+    portal.send(400, "text/plain", "Wi-Fi manquant");
+    return;
+  }
+  ssid = portal.arg("ssid");
+  pass = portal.hasArg("pass") ? portal.arg("pass") : "";
+  probeName = portal.hasArg("name") ? portal.arg("name") : "";
+  probeZone = portal.hasArg("place") ? portal.arg("place") : "";
+  clipField(ssid, 64);
+  clipField(pass, 64);
+  clipField(probeName, 40);
+  clipField(probeZone, 40);
+  saveConfig();
+  portal.send(200, "text/html", savedHtml());
+  Serial.println("Wi-Fi enregistre");
+  scheduleReboot();
+}
+
+void enterPortal() {
+  if (portalOn) return;
+  WiFi.mode(WIFI_AP);
+  WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
+  String name = portalSsid();
+  WiFi.softAP(name.c_str());
+  dns.start(53, "*", WiFi.softAPIP());
+  portal.on("/", HTTP_GET, handleRoot);
+  portal.on("/diag", HTTP_GET, handleDiag);
+  portal.on("/generate_204", HTTP_GET, handleRoot);
+  portal.on("/hotspot-detect.html", HTTP_GET, handleRoot);
+  portal.on("/connecttest.txt", HTTP_GET, handleRoot);
+  portal.on("/ncsi.txt", HTTP_GET, handleRoot);
+  portal.on("/save", HTTP_POST, handleSave);
+  portal.onNotFound(handleRoot);
+  portal.begin();
+  portalOn = true;
+  wifiStarted = 0;
+  Serial.print("Portail ");
+  Serial.println(name);
+}
+
+void ensureSensor() {
+  if (bench) return;
+  if (sensors) return;
+  wire = new OneWire(gpioPin);
+  sensors = new DallasTemperature(wire);
+  sensors->begin();
+}
+
+bool romEqual(const uint8_t a[8], const uint8_t b[8]) {
+  for (int i = 0; i < 8; i++) if (a[i] != b[i]) return false;
+  return true;
+}
+
+void scanDallas() {
+  if (bench) return;
+  ensureSensor();
+  sensors->begin();
+  int found = sensors->getDeviceCount();
+  if (found <= 0) {
+    delay(200);
+    sensors->begin();
+    found = sensors->getDeviceCount();
+  }
+  if (found > 8) found = 8;
+
+  char printed[8][17];
+  int printedCount = 0;
+  slotCount = 0;
+  for (int i = 0; i < found && slotCount < 8; i++) {
+    uint8_t addr[8];
+    if (!sensors->getAddress(addr, i)) continue;
+    for (int b = 0; b < 8; b++) slots[slotCount].addr[b] = addr[b];
+    strncpy(slots[slotCount].label, "Dallas", sizeof(slots[slotCount].label));
+    slots[slotCount].label[sizeof(slots[slotCount].label) - 1] = 0;
+    for (int j = 0; j < labelCount; j++) {
+      if (!romEqual(labelSlots[j].addr, addr)) continue;
+      if (!labelSlots[j].label[0] || strcmp(labelSlots[j].label, "Dallas") == 0) continue;
+      strncpy(slots[slotCount].label, labelSlots[j].label, sizeof(slots[slotCount].label));
+      slots[slotCount].label[sizeof(slots[slotCount].label) - 1] = 0;
+      break;
+    }
+    formatRom(addr, printed[printedCount]);
+    printedCount++;
+    slotCount++;
+  }
+
+  bool changed = printedCount != announcedCount;
+  if (!changed) {
+    for (int i = 0; i < printedCount; i++) {
+      if (strcmp(printed[i], announced[i]) != 0) {
+        changed = true;
+        break;
+      }
+    }
+  }
+  if (!changed) return;
+  announcedCount = printedCount;
+  for (int i = 0; i < printedCount; i++) strncpy(announced[i], printed[i], sizeof(announced[i]));
+  if (printedCount == 0) {
+    Serial.println("Aucune sonde Dallas sur le bus");
+    return;
+  }
+  for (int i = 0; i < printedCount; i++) {
+    Serial.print("DALLAS ");
+    Serial.println(printed[i]);
+  }
+}
+
+void publishTelemetry(const char* metricsJson) {
+  if (deviceId.length() == 0) return;
+  String topic = String("dfesp/device/") + deviceId + "/telemetry";
+  char payload[640];
+  snprintf(payload, sizeof(payload),
+    "{\"device_id\":\"%s\",\"chip\":\"%s\",\"fw\":\"%s\",\"rssi\":%d,\"profile\":\"%s\",\"metrics\":%s}",
+    deviceId.c_str(), DFESP_CHIP, DFESP_FW_VERSION, WiFi.RSSI(),
+    slotCount > 0 ? "temperature" : "generic",
+    metricsJson && metricsJson[0] ? metricsJson : "[]");
+  if (mqttClient.publish(topic.c_str(), payload)) Serial.println(payload);
+  else Serial.println("Publication refusee");
+}
+
+void publishOne(const uint8_t addr[8], const char* label, float tempC) {
+  char rom[17];
+  char safe[40];
+  formatRom(addr, rom);
+  size_t n = 0;
+  for (size_t i = 0; label[i] && n + 1 < sizeof(safe); i++) {
+    char c = label[i];
+    if (c == '"' || c == '\\' || c < 32) continue;
+    safe[n++] = c;
+  }
+  safe[n] = 0;
+  if (!n) strncpy(safe, "Dallas", sizeof(safe));
+  char metrics[280];
+  snprintf(metrics, sizeof(metrics),
+    "[{\"key\":\"temp_c\",\"value\":%.2f,\"unit\":\"∞C\",\"tags\":{\"address\":\"%s\",\"name\":\"%s\"}}]",
+    tempC, rom, safe);
+  publishTelemetry(metrics);
+}
+
+void publishTemp() {
+  if (deviceId.length() == 0) return;
+  if (bench) {
+    float tempC = 20.0f + sinf(millis() / 10000.0f) * 1.5f;
+    if (slotCount == 0) {
+      char metrics[120];
+      snprintf(metrics, sizeof(metrics),
+        "[{\"key\":\"temp_c\",\"value\":%.2f,\"unit\":\"∞C\"}]", tempC);
+      Serial.printf("Essai sans capteur : %.1f C\n", tempC);
+      publishTelemetry(metrics);
+      return;
+    }
+    for (int i = 0; i < slotCount; i++) publishOne(slots[i].addr, slots[i].label, tempC);
+    return;
+  }
+  scanDallas();
+  if (slotCount == 0) {
+    publishTelemetry("[]");
+    return;
+  }
+  sensors->requestTemperatures();
+  for (int i = 0; i < slotCount; i++) {
+    float tempC = sensors->getTempC(slots[i].addr);
+    if (tempC < -55.0f || tempC > 125.0f) {
+      Serial.print("Sonde absente ");
+      Serial.println(slots[i].label);
+      continue;
+    }
+    Serial.printf("%s : %.2f C\n", slots[i].label, tempC);
+    publishOne(slots[i].addr, slots[i].label, tempC);
+  }
+}
+
+void serviceRun() {
+  if (ssid.length() == 0) {
+    enterPortal();
+    return;
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    if (wifiStarted == 0) {
+      WiFi.mode(WIFI_STA);
+#if defined(ESP8266)
+      WiFi.setSleepMode(WIFI_NONE_SLEEP);
+#else
+      WiFi.setSleep(false);
+#endif
+      WiFi.begin(ssid.c_str(), pass.c_str());
+      wifiStarted = millis();
+      Serial.println("Connexion Wi-Fi");
+    } else if (millis() - wifiStarted > 20000) {
+      Serial.println("Wi-Fi absent, ouverture du portail");
+      WiFi.disconnect(true);
+      wifiStarted = 0;
+      enterPortal();
+    }
+    return;
+  }
+  if (!mqttClient.connected()) {
+    if (millis() >= nextMqtt) {
+      nextMqtt = millis() + 3000;
+      mqttClient.setCallback(onMqttMessage);
+      mqttClient.setServer(mqttHost.c_str(), mqttPort);
+      mqttClient.setBufferSize(512);
+      if (mqttClient.connect(deviceId.c_str())) {
+        String cmdTopic = String("dfesp/device/") + deviceId + "/cmd";
+        mqttClient.subscribe(cmdTopic.c_str());
+        Serial.println(mqttUsesWebSocket() ? "MQTT WebSocket ouvert" : "MQTT ouvert");
+        Serial.print("Cmd ");
+        Serial.println(cmdTopic);
+      } else {
+        Serial.printf("MQTT refuse, etat %d\n", mqttClient.state());
+      }
+    }
+    return;
+  }
+  mqttClient.loop();
+  serviceOta();
+  if (millis() >= nextPublish) {
+    nextPublish = millis() + (unsigned long)periodSec * 1000UL;
+    publishTemp();
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(300);
+  Serial.println("DFESP boot");
+  loadConfig();
+  scanDallas();
+  nextScan = millis() + 4000UL;
+  if (ssid.length() == 0) enterPortal();
+  // Aprùs Preferences / portail : le flash USB peut envoyer la config sùrie.
+  Serial.println("DFESP ready");
+}
+
+void loop() {
+  serviceSerial();
+  if (!bench && millis() >= nextScan) {
+    nextScan = millis() + 4000UL;
+    scanDallas();
+  }
+  if (portalOn) {
+    dns.processNextRequest();
+    portal.handleClient();
+    return;
+  }
+  serviceRun();
+}
