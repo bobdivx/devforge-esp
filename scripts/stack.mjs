@@ -70,6 +70,18 @@ async function ensureApi() {
 
 await ensureApi();
 
+try {
+  const { startFirmwareBuild, firmwareStatus } = await import("./firmware-job.mjs");
+  const fw = firmwareStatus();
+  if (fw.stale) {
+    console.log("Sketch plus récent que le binaire — compilation firmware lancée.");
+    startFirmwareBuild();
+  }
+} catch (err) {
+  console.warn("Compilation firmware non lancée:", err instanceof Error ? err.message : err);
+}
+
+
 const astroArgs =
   mode === "preview"
     ? ["preview", "--host", "127.0.0.1", "--port", "8081"]

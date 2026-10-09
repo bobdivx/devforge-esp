@@ -18,9 +18,11 @@ export function FirmwaresAdmin() {
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [busyId, setBusyId] = useState("");
+  const [build, setBuild] = useState<{ state?: string; step?: string; error?: string; stale?: boolean } | null>(null);
 
   async function reload() {
     setItems(await apiJson<Firmware[]>("/api/admin/firmwares"));
+    setBuild(await apiJson("/api/admin/firmware/build"));
   }
 
   useEffect(() => {
@@ -37,6 +39,25 @@ export function FirmwaresAdmin() {
       stopped = true;
     };
   }, [guard.loading, guard.denied]);
+
+  useEffect(() => {
+    if (!build || (build.state !== "queued" && build.state !== "install" && build.state !== "compile")) return;
+    const timer = setInterval(() => {
+      void apiJson("/api/admin/firmware/build")
+        .then((next) => setBuild(next))
+        .catch(() => undefined);
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [build?.state]);
+
+  async function compile() {
+    setError(null);
+    try {
+      setBuild(await apiJson("/api/admin/firmware/build", { method: "POST" }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Compilation impossible.");
+    }
+  }
 
   async function markStable(id: string) {
     setBusyId(id);
@@ -57,6 +78,23 @@ export function FirmwaresAdmin() {
   return (
     <div class="flex flex-col gap-4">
       <Banner message={error} />
+      <div class="surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p class="font-display text-lg font-bold">Compilation</p>
+          <p class="text-sm text-base-content/60">
+            {build?.state === "compile" || build?.state === "install" || build?.state === "queued"
+              ? `En cours — ${build.step || build.state}`
+              : build?.state === "error"
+                ? build.error || "Échec"
+                : build?.stale
+                  ? "Le sketch est plus récent que le binaire flashé."
+                  : "Le binaire publié est à jour. Le site le recompile seul s’il change."}
+          </p>
+        </div>
+        <button class="btn btn-primary min-h-11 rounded-2xl" type="button" onClick={() => void compile()}>
+          Compiler maintenant
+        </button>
+      </div>
       {items.length === 0 ? (
         <p class="text-sm text-base-content/65">Aucun artefact enregistré. Lancez la compilation firmware pour en publier.</p>
       ) : (

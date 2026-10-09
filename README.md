@@ -35,7 +35,7 @@ Le broker lab Rust accepte les deux ; Docker proxifie les upgrades WebSocket.
 
 ## Firmware
 
-Bins sous `public/firmware/` (+ `esp8266/`). Rebuild :
+Bins sous `public/firmware/` (+ `esp8266/`). Le site compile tout seul si le sketch est plus récent que le binaire (démarrage, Docker, ou Admin → Firmwares → Compiler). Rebuild manuel :
 
 ```bash
 npm run firmware:build   # arduino-cli requis

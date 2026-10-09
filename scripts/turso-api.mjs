@@ -118,6 +118,7 @@ function isApiPath(path) {
     path === "/api/admin/settings" ||
     path === "/api/admin/mqtt-test" ||
     path === "/api/admin/firmwares" ||
+    path === "/api/admin/firmware/build" ||
     path.startsWith("/api/admin/firmwares/") ||
     path === "/api/admin/users" ||
     path.startsWith("/api/admin/users/") ||
@@ -301,6 +302,20 @@ async function routeTurso(req, res, next) {
         host: target.mqttHost,
         port: target.mqttPort,
       });
+      return;
+    }
+
+    if (path === "/api/admin/firmware/build" && method === "GET") {
+      await requireAdmin(req);
+      const { firmwareStatus } = await import("./firmware-job.mjs");
+      json(res, 200, firmwareStatus());
+      return;
+    }
+
+    if (path === "/api/admin/firmware/build" && method === "POST") {
+      await requireAdmin(req);
+      const { startFirmwareBuild } = await import("./firmware-job.mjs");
+      json(res, 202, startFirmwareBuild({ force: true }));
       return;
     }
 

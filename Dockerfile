@@ -10,6 +10,7 @@ WORKDIR /src
 COPY package.json package-lock.json* ./
 RUN npm ci || npm install
 COPY . .
+RUN node scripts/firmware-job.mjs --run || echo "Compilation firmware reportée au démarrage"
 RUN npx astro build
 
 FROM node:22-bookworm-slim

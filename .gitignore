@@ -10,3 +10,5 @@ backend/data/
 .DS_Store
 .astro/
 *.log
+.tools/
+.firmware-build/

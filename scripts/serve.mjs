@@ -6,6 +6,16 @@ import { loadDotEnv } from "./load-dotenv.mjs";
 
 loadDotEnv();
 
+import("./firmware-job.mjs")
+  .then(({ startFirmwareBuild, firmwareStatus }) => {
+    if (firmwareStatus().stale) {
+      console.log("Binaire firmware périmé — compilation lancée.");
+      startFirmwareBuild();
+    }
+  })
+  .catch((err) => console.warn("Compilation firmware ignorée:", err instanceof Error ? err.message : err));
+
+
 const port = Number(process.env.PORT || process.env.DFESP_PORT || 8080);
 const internalPort = 8787;
 const binary = process.env.DFESP_BIN || process.env.VIGIE_BIN || "/app/dfesp";
