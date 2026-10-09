@@ -99,6 +99,7 @@ function familyOf(chip: string): ChipFamily | null {
 function serialReady(text: string): boolean {
   return (
     /DFESP pret/i.test(text) ||
+    /DFESP ready/i.test(text) ||
     /Vigie pret/i.test(text) ||
     /DFESP OK/i.test(text) ||
     /VIGIE OK/i.test(text) ||
@@ -110,6 +111,7 @@ function serialReady(text: string): boolean {
 function serialBootOk(text: string): boolean {
   return (
     /DFESP pret/i.test(text) ||
+    /DFESP ready/i.test(text) ||
     /Vigie pret/i.test(text) ||
     /DFESP boot/i.test(text) ||
     /Vigie boot/i.test(text) ||
@@ -409,8 +411,9 @@ export async function flashEsp32(
     }
     const hint = serialAckErr(result.text)
       ? "La carte a reçu la commande mais a refusé les réglages."
-      : "La carte n'a pas répondu après le flash (boot trop lent ou programme non démarré).";
-    throw new Error(`${hint} Laissez-la branchée et flashez à nouveau.`);
+      : "Programme écrit. La carte n’a pas confirmé les réglages (reset USB fréquent).";
+    onStatus(hint);
+    return heardDallas(result.text);
   }
   const heard = heardDallas(result.text);
   if (heard.length) {

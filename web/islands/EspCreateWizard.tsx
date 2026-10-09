@@ -296,7 +296,7 @@ export function EspCreateWizard() {
       const message = err instanceof Error ? err.message : "Flash impossible.";
       setError(message);
       setStatus(message);
-      go("network");
+      setStep("network");
     } finally {
       setBusy(false);
     }
@@ -562,7 +562,13 @@ export function EspCreateWizard() {
             <p class="rounded-2xl bg-base-200/80 px-3 py-2 text-sm text-base-content/70">
               Courtier MQTT : <strong>{mqttHost || "127.0.0.1"}</strong> · {board} · profil {profile}
             </p>
+            {mqttHost === "127.0.0.1" || mqttHost === "localhost" ? (
+              <p class="rounded-2xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+                Le courtier est en local. La carte flashée ne pourra pas remonter sur ce site. Mettez l’hôte public dans Admin → Réglages.
+              </p>
+            ) : null}
           </div>
+          {status && step === "network" ? <p class="mt-3 text-sm text-error">{status}</p> : null}
           <div class="mt-5 flex flex-wrap gap-2">
             <button class="btn btn-ghost min-h-12 rounded-2xl" type="button" disabled={busy} onClick={() => go("wiring")}>
               <ChevronLeft size={18} aria-hidden="true" />
