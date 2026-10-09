@@ -229,6 +229,14 @@ export function InteractiveBoard({
           );
         })}
 
+        {Array.from(new Set(wires.map((wire) => wire.componentName))).map((name, index) => (
+          <g key={name}>
+            <rect x="520" y={48 + index * 78} width="210" height="64" rx="8" fill="#fff" stroke="#d6d3d1" />
+            <text x="532" y={70 + index * 78} fill="#1c1917" font-size="12" font-family="ui-sans-serif, sans-serif" font-weight="650">
+              {name}
+            </text>
+          </g>
+        ))}
         {wires.map((wire) => {
           const pad = s.pads.find((item) => item.id === wire.padId);
           if (!pad) return null;
