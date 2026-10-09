@@ -234,6 +234,13 @@ async function routeTurso(req, res, next) {
       return;
     }
 
+    const oneFleetDevice = path.match(/^\/api\/devices\/([^/]+)$/);
+    if (oneFleetDevice && method === "DELETE") {
+      await requireFleetSession(req);
+      json(res, 200, await removeDevice(decodeURIComponent(oneFleetDevice[1])));
+      return;
+    }
+
     if (path === "/api/projects" && method === "GET") {
       await requireAuthSession(req);
       json(res, 200, await listProjects());

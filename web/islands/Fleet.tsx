@@ -10,6 +10,7 @@ import {
   Power,
   Radio,
   RefreshCw,
+  Trash2,
   Wifi,
 } from "lucide-preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -197,6 +198,23 @@ export function Fleet() {
     }
   }
 
+  async function removeSelected() {
+    if (!selected) return;
+    const label = selected.name || selected.deviceKey;
+    if (!confirm(`Supprimer ${label} ? La fiche et son historique seront effacés.`)) return;
+    setActionBusy("delete");
+    setActionMsg(null);
+    try {
+      await apiJson(`/api/devices/${encodeURIComponent(selected.id)}`, { method: "DELETE" });
+      setSelected(null);
+      await reload();
+    } catch (err) {
+      setActionMsg(err instanceof Error ? err.message : "Suppression impossible.");
+    } finally {
+      setActionBusy("");
+    }
+  }
+
   async function runOta() {
     if (!selected) return;
     setActionBusy("ota");
@@ -372,6 +390,10 @@ export function Fleet() {
           <a class="quick-btn quick-btn-primary" href={`/flotte/flash?device=${encodeURIComponent(selected.id)}`}>
             Flash USB
           </a>
+          <button class="quick-btn quick-btn-ghost" type="button" disabled={actionBusy !== ""} onClick={() => void removeSelected()}>
+            <Trash2 size={16} aria-hidden="true" />
+            {actionBusy === "delete" ? "Suppression…" : "Supprimer"}
+          </button>
         </DetailSheet>
       ) : null}
     </div>
