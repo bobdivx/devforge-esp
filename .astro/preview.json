@@ -1,0 +1,20 @@
+{
+	"pid": 8738,
+	"port": 8081,
+	"url": "http://localhost:8081",
+	"urls": {
+		"local": [
+			"http://localhost:8081/"
+		],
+		"network": [
+			"http://172.17.0.5:8081/",
+			"http://172.26.0.2:8081/"
+		],
+		"networkInterfaceNames": [
+			"eth0",
+			"eth1"
+		]
+	},
+	"background": false,
+	"startedAt": "2026-10-09T13:38:11.927Z"
+}
