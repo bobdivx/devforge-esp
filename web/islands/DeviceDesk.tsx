@@ -71,6 +71,16 @@ function boardOf(chip: string): BoardKind {
   return chip.toLowerCase().includes("8266") ? "ESP8266" : "ESP32";
 }
 
+const RESERVED = new Set(["flash", "composants", "nouveau", "fiche"]);
+
+function resolveDeviceId(deviceId: string): string {
+  if (deviceId) return deviceId;
+  if (typeof location === "undefined") return "";
+  const parts = location.pathname.split("/").filter(Boolean);
+  if (parts[0] === "flotte" && parts[1] && !RESERVED.has(parts[1])) return decodeURIComponent(parts[1]);
+  return new URLSearchParams(location.search).get("id") || "";
+}
+
 function relativeSeen(value: string | null): string {
   if (!value) return "Jamais vu";
   const ms = Date.now() - Date.parse(value);
@@ -138,6 +148,7 @@ function stubYaml(desk: Desk): string {
 }
 
 export function DeviceDesk({ deviceId }: { deviceId: string }) {
+  const id = resolveDeviceId(deviceId);
   const guard = useGuard("flotte");
   const initial = (new URLSearchParams(location.search).get("onglet") || "donnees") as Tab;
   const [tab, setTab] = useState<Tab>(TABS.some((item) => item.id === initial) ? initial : "donnees");
@@ -150,7 +161,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
   const [name, setName] = useState("");
 
   async function load() {
-    const next = await apiJson<Desk>(`/api/devices/${encodeURIComponent(deviceId)}/desk`);
+    const next = await apiJson<Desk>(`/api/devices/${encodeURIComponent(id)}/desk`);
     setDesk(next);
     setName(next.name);
     setYaml(next.yaml || stubYaml(next));
@@ -158,6 +169,10 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
 
   useEffect(() => {
     if (guard.loading || guard.denied) return;
+    if (!id) {
+      setError("Appareil introuvable.");
+      return;
+    }
     let stopped = false;
     void load()
       .catch((err) => {
@@ -175,7 +190,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [guard.loading, guard.denied, deviceId]);
+  }, [guard.loading, guard.denied, id]);
 
   function openTab(next: Tab) {
     setTab(next);
