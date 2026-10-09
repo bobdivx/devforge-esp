@@ -430,8 +430,19 @@ export async function flashEsp32(
 /** Interroge une carte déjà flashée, branchée en USB. Ne change pas ses réglages. */
 export async function probeUsbDevice(): Promise<string> {
   const nav = navigator as Navigator & SerialNavigator;
-  if (!nav.serial) throw new Error("Le test USB demande Chrome ou Edge.");
-  const port = await nav.serial.requestPort({ filters: SERIAL_FILTERS });
+  if (!nav.serial) {
+    throw new Error("USB impossible ici. Chrome sur téléphone ne parle pas au port série. Ouvre le site sur un ordinateur, Chrome ou Edge.");
+  }
+  let port: DfespSerialPort;
+  try {
+    port = await nav.serial.requestPort({ filters: SERIAL_FILTERS });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/not allowed|permissions policy|serial/i.test(message)) {
+      throw new Error("Ce navigateur bloque l’USB. Sur téléphone c’est normal. Ouvre le site sur Chrome ou Edge, ordinateur, page seule.");
+    }
+    throw err instanceof Error ? err : new Error("Port USB refusé.");
+  }
   await openSerial(port, 115200);
   const encoder = new TextEncoder();
   const writer = port.writable?.getWriter();

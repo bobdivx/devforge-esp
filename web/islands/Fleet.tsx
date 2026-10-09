@@ -149,7 +149,7 @@ export function Fleet() {
       return;
     }
     let stopped = false;
-    void apiJson<TelemetryRow[]>(`/api/admin/devices/${encodeURIComponent(selected.id)}/telemetry?limit=40`)
+    void apiJson<TelemetryRow[]>(`/api/devices/${encodeURIComponent(selected.id)}/telemetry?limit=40`)
       .then((rows) => {
         if (!stopped) setTelemetry(rows);
       })
@@ -186,7 +186,7 @@ export function Fleet() {
     setActionBusy(cmd);
     setActionMsg(null);
     try {
-      await apiJson(`/api/admin/devices/${encodeURIComponent(selected.id)}/cmd`, {
+      await apiJson(`/api/devices/${encodeURIComponent(selected.id)}/cmd`, {
         method: "POST",
         body: JSON.stringify({ cmd }),
       });

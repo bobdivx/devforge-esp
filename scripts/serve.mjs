@@ -126,6 +126,7 @@ function proxyUpgrade(req, socket, head) {
 await waitForRust();
 
 const server = http.createServer(async (req, res) => {
+  res.setHeader("Permissions-Policy", "serial=(self), usb=(self)");
   try {
     if (await handleTursoRequest(req, res)) return;
   } catch (err) {

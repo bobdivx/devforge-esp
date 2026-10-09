@@ -246,6 +246,20 @@ async function routeTurso(req, res, next) {
       json(res, 200, await updateDevice(decodeURIComponent(oneFleetDevice[1]), body));
       return;
     }
+    const fleetTelemetry = path.match(/^\/api\/devices\/([^/]+)\/telemetry$/);
+    if (fleetTelemetry && method === "GET") {
+      await requireFleetSession(req);
+      const url = new URL(req.url || "/", "http://local");
+      json(res, 200, await listTelemetry(decodeURIComponent(fleetTelemetry[1]), { limit: Number(url.searchParams.get("limit")) || 40 }));
+      return;
+    }
+    const fleetCmd = path.match(/^\/api\/devices\/([^/]+)\/cmd$/);
+    if (fleetCmd && method === "POST") {
+      await requireFleetSession(req);
+      const body = await readJson(req);
+      json(res, 200, await sendDeviceCmd(decodeURIComponent(fleetCmd[1]), body.cmd || body.command));
+      return;
+    }
 
     if (path === "/api/projects" && method === "GET") {
       await requireAuthSession(req);

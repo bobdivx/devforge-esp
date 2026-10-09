@@ -27,6 +27,9 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
     <title>{documentTitle}</title>
     <meta name="description" content="DevForgeESP — flasher, configurer et piloter vos ESP." />
     <meta name="theme-color" content="#0d6e63" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   </head>
   <body class:list={[bare ? "auth-body" : undefined]}>
     {
