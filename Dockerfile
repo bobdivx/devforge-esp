@@ -12,6 +12,10 @@ RUN npm ci || npm install
 COPY . .
 RUN node scripts/firmware-job.mjs --run || echo "Compilation firmware reportée au démarrage"
 RUN npx astro build
+# Statique : dist/. Serveur Astro : dist/client. Le lab sert une racine plate.
+RUN mkdir -p /site \
+  && if [ -f dist/client/index.html ] || [ -d dist/client/accueil ]; then cp -a dist/client/. /site/; \
+     else cp -a dist/. /site/; fi
 
 FROM node:22-bookworm-slim
 RUN apt-get update \
@@ -19,7 +23,7 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=api /src/backend/target/release/dfesp /app/dfesp
-COPY --from=web /src/dist /app/dist
+COPY --from=web /site /app/dist
 COPY --from=web /src/node_modules /app/node_modules
 COPY --from=web /src/scripts /app/scripts
 COPY --from=web /src/package.json /app/package.json

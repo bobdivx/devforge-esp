@@ -15,10 +15,19 @@ import("./firmware-job.mjs")
   })
   .catch((err) => console.warn("Compilation firmware ignorée:", err instanceof Error ? err.message : err));
 
+function staticRoot() {
+  const base = process.env.DFESP_STATIC || "/app/dist";
+  const client = `${base}/client`;
+  if (existsSync(`${client}/index.html`) || existsSync(`${client}/accueil/index.html`) || existsSync(`${client}/accueil.html`)) {
+    return client;
+  }
+  return base;
+}
 
 const port = Number(process.env.PORT || process.env.DFESP_PORT || 8080);
 const internalPort = 8787;
 const binary = process.env.DFESP_BIN || process.env.VIGIE_BIN || "/app/dfesp";
+const staticDir = staticRoot();
 
 let rust = null;
 
@@ -29,7 +38,7 @@ if (existsSync(binary)) {
       ...process.env,
       PORT: String(internalPort),
       DFESP_PORT: String(internalPort),
-      DFESP_STATIC: process.env.DFESP_STATIC || "/app/dist",
+      DFESP_STATIC: staticDir,
       DFESP_MQTT_PORT: process.env.DFESP_MQTT_PORT || "1883",
     },
   });
@@ -143,5 +152,5 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 server.listen(port, "0.0.0.0", () => {
-  console.log(`DevForgeESP sur 0.0.0.0:${port} (MQTT WS proxifié vers lab)`);
+  console.log(`DevForgeESP sur 0.0.0.0:${port} (statique ${staticDir})`);
 });
