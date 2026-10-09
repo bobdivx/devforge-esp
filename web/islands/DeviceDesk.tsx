@@ -1,0 +1,466 @@
+/** @jsxImportSource preact */
+import { Activity, Radio, RefreshCw, Power, Trash2 } from "lucide-preact";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { DEVICE_PROFILES, pinLabel, profileBlurb, type BoardKind } from "../lib/esp-wiring";
+import { apiJson } from "../lib/spaces";
+import { probeUsbDevice } from "../lib/esp32-flash";
+import { RadarMap, pointsFromTelemetry } from "./RadarMap";
+import { Banner, Loading, Locked, useGuard } from "./Spaces";
+
+interface DeskItem {
+  at: string;
+  kind: string;
+  key: string;
+  value: string | null;
+  unit: string | null;
+  tags?: Record<string, unknown> | null;
+}
+
+interface BusNode {
+  bus: string;
+  address: string;
+  label: string;
+}
+
+interface Project {
+  id: string;
+  name: string;
+  stage?: string;
+}
+
+interface Desk {
+  id: string;
+  deviceKey: string;
+  name: string;
+  projectId: string | null;
+  chip: string;
+  fwVersion: string;
+  profile: string;
+  online: boolean;
+  alerting: boolean;
+  lastSeenAt: string | null;
+  topic: string;
+  cmdTopic: string;
+  latestFirmware: string;
+  items: DeskItem[];
+  bus: BusNode[];
+  mqttHost: string | null;
+  gpioMap: Record<string, unknown> | null;
+  wifi: { ssid?: string } | null;
+  yaml: string;
+  notes: string;
+}
+
+type Tab = "donnees" | "plan" | "logs" | "reglages" | "schema" | "yaml" | "flash";
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: "donnees", label: "Données" },
+  { id: "plan", label: "Plan" },
+  { id: "logs", label: "Logs" },
+  { id: "reglages", label: "Réglages" },
+  { id: "schema", label: "Schéma" },
+  { id: "yaml", label: "YAML" },
+  { id: "flash", label: "Flash" },
+];
+
+function profileLabel(id: string): string {
+  return DEVICE_PROFILES.find((item) => item.id === id)?.title ?? id;
+}
+
+function boardOf(chip: string): BoardKind {
+  return chip.toLowerCase().includes("8266") ? "ESP8266" : "ESP32";
+}
+
+function relativeSeen(value: string | null): string {
+  if (!value) return "Jamais vu";
+  const ms = Date.now() - Date.parse(value);
+  if (!Number.isFinite(ms) || ms < 0) return "Vu récemment";
+  if (ms < 60_000) return "À l’instant";
+  if (ms < 3_600_000) return `Il y a ${Math.floor(ms / 60_000)} min`;
+  if (ms < 86_400_000) return `Il y a ${Math.floor(ms / 3_600_000)} h`;
+  return `Il y a ${Math.floor(ms / 86_400_000)} j`;
+}
+
+function SparkCanvas({ values }: { values: number[] }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || values.length < 2) return;
+    let chart: { destroy: () => void } | null = null;
+    let cancelled = false;
+    void import("chart.js/auto").then(({ default: Chart }) => {
+      if (cancelled || !canvasRef.current) return;
+      chart = new Chart(canvasRef.current, {
+        type: "line",
+        data: {
+          labels: values.map((_, i) => String(i)),
+          datasets: [
+            {
+              data: values,
+              borderColor: "#0d6e63",
+              backgroundColor: "rgba(13, 110, 99, 0.12)",
+              fill: true,
+              tension: 0.35,
+              pointRadius: 0,
+              borderWidth: 2,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { x: { display: false }, y: { display: false } },
+        },
+      });
+    });
+    return () => {
+      cancelled = true;
+      chart?.destroy();
+    };
+  }, [values]);
+  if (values.length < 2) return <p class="text-sm text-base-content/55">Pas assez de mesures pour une courbe.</p>;
+  return <canvas ref={canvasRef} class="h-40 w-full" aria-hidden="true" />;
+}
+
+function stubYaml(desk: Desk): string {
+  const gpio = desk.gpioMap ? JSON.stringify(desk.gpioMap) : "{}";
+  return [
+    `device: ${desk.deviceKey}`,
+    `name: ${desk.name}`,
+    `chip: ${desk.chip || "esp32"}`,
+    `profile: ${desk.profile}`,
+    `mqtt:`,
+    `  host: ${desk.mqttHost || ""}`,
+    `  topic: ${desk.topic}`,
+    `gpio: ${gpio}`,
+  ].join("\n");
+}
+
+export function DeviceDesk({ deviceId }: { deviceId: string }) {
+  const guard = useGuard("flotte");
+  const initial = (new URLSearchParams(location.search).get("onglet") || "donnees") as Tab;
+  const [tab, setTab] = useState<Tab>(TABS.some((item) => item.id === initial) ? initial : "donnees");
+  const [desk, setDesk] = useState<Desk | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState("");
+  const [yaml, setYaml] = useState("");
+  const [name, setName] = useState("");
+
+  async function load() {
+    const next = await apiJson<Desk>(`/api/devices/${encodeURIComponent(deviceId)}/desk`);
+    setDesk(next);
+    setName(next.name);
+    setYaml(next.yaml || stubYaml(next));
+  }
+
+  useEffect(() => {
+    if (guard.loading || guard.denied) return;
+    let stopped = false;
+    void load()
+      .catch((err) => {
+        if (!stopped) setError(err instanceof Error ? err.message : "Appareil introuvable.");
+      });
+    void apiJson<Project[]>("/api/projects")
+      .then((list) => {
+        if (!stopped) setProjects(list);
+      })
+      .catch(() => undefined);
+    const timer = window.setInterval(() => {
+      void load().catch(() => undefined);
+    }, 8000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [guard.loading, guard.denied, deviceId]);
+
+  function openTab(next: Tab) {
+    setTab(next);
+    const url = new URL(location.href);
+    url.searchParams.set("onglet", next);
+    history.replaceState(null, "", url);
+  }
+
+  const spark = useMemo(() => {
+    return (desk?.items || [])
+      .map((row) => Number(row.value))
+      .filter((value) => Number.isFinite(value))
+      .reverse();
+  }, [desk?.items]);
+
+  async function runCmd(cmd: "ping" | "reboot") {
+    if (!desk) return;
+    setBusy(cmd);
+    setMsg(null);
+    try {
+      await apiJson(`/api/devices/${encodeURIComponent(desk.id)}/cmd`, {
+        method: "POST",
+        body: JSON.stringify({ cmd }),
+      });
+      setMsg(cmd === "ping" ? "Ping envoyé sur le topic de commande." : "Reboot demandé.");
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Commande refusée.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function testUsb() {
+    setBusy("usb");
+    setMsg(null);
+    try {
+      setMsg(await probeUsbDevice());
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Test USB impossible.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function runOta() {
+    if (!desk) return;
+    setBusy("ota");
+    setMsg(null);
+    try {
+      const result = await apiJson<{ warning?: string | null }>(`/api/admin/devices/${encodeURIComponent(desk.id)}/ota`, {
+        method: "POST",
+        body: JSON.stringify({ origin: location.origin, chip: desk.chip }),
+      });
+      setMsg(result.warning || "OTA demandé.");
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "OTA réservé à l’admin, ou carte hors ligne.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function saveSettings(patch: Record<string, unknown>, label: string) {
+    if (!desk) return;
+    setBusy("save");
+    setMsg(null);
+    try {
+      await apiJson(`/api/devices/${encodeURIComponent(desk.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      });
+      setMsg(label);
+      await load();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Enregistrement impossible.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function remove() {
+    if (!desk) return;
+    if (!confirm(`Supprimer ${desk.name} ?`)) return;
+    setBusy("delete");
+    try {
+      await apiJson(`/api/devices/${encodeURIComponent(desk.id)}`, { method: "DELETE" });
+      location.assign("/flotte");
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Suppression impossible.");
+      setBusy("");
+    }
+  }
+
+  if (guard.loading) return <Loading label="Ouverture de l’appareil…" />;
+  if (guard.denied) return <Locked space="flotte" />;
+  if (!desk && !error) return <Loading label="Lecture de la fiche…" />;
+
+  const board = boardOf(desk?.chip || "");
+
+  return (
+    <div class="flex flex-col gap-4">
+      <Banner message={error} />
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <a class="text-sm text-primary" href="/flotte">
+          ← Appareils
+        </a>
+        {desk ? (
+          <div class="flex flex-wrap gap-2">
+            <span class={`status-pill ${desk.online ? "status-pill-ok" : "status-pill-bad"}`}>
+              {desk.online ? "En ligne" : "Hors ligne"}
+            </span>
+            <span class="status-pill status-pill-neutral">{relativeSeen(desk.lastSeenAt)}</span>
+          </div>
+        ) : null}
+      </div>
+      {desk ? (
+        <div>
+          <h2 class="font-display text-2xl font-bold">{desk.name}</h2>
+          <p class="text-sm text-base-content/60">
+            {desk.deviceKey} · {profileLabel(desk.profile)} · firmware {desk.fwVersion || "—"}
+          </p>
+        </div>
+      ) : null}
+
+      <div class="flex gap-1 overflow-x-auto" role="tablist">
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            class={`shrink-0 rounded-xl px-3 py-2 text-sm font-medium ${tab === item.id ? "bg-teal-soft text-teal" : "text-base-content/65"}`}
+            onClick={() => openTab(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {msg ? <p class="text-sm text-base-content/70">{msg}</p> : null}
+
+      {desk && tab === "donnees" ? (
+        <div class="flex flex-col gap-3">
+          <div class="surface p-4">
+            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/45">Mesures</p>
+            <SparkCanvas values={spark} />
+          </div>
+          <div class="grid gap-2 sm:grid-cols-2">
+            {desk.items
+              .filter((row) => row.kind !== "event")
+              .slice(0, 12)
+              .map((row, index) => (
+                <div key={`${row.at}-${row.key}-${index}`} class="surface flex items-center justify-between gap-3 p-3">
+                  <span class="flex items-center gap-2 text-sm">
+                    <Activity size={16} aria-hidden="true" />
+                    {row.key}
+                  </span>
+                  <span class="font-display font-bold">
+                    {row.value == null ? "—" : `${row.value}${row.unit ? ` ${row.unit}` : ""}`}
+                  </span>
+                </div>
+              ))}
+          </div>
+          {desk.items.length === 0 ? <p class="text-sm text-base-content/55">Aucune mesure MQTT pour l’instant.</p> : null}
+          <div class="flex flex-wrap gap-2">
+            <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("ping")}>
+              <Radio size={16} aria-hidden="true" /> {busy === "ping" ? "…" : "Ping"}
+            </button>
+            <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("reboot")}>
+              <Power size={16} aria-hidden="true" /> {busy === "reboot" ? "…" : "Reboot"}
+            </button>
+            <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void testUsb()}>
+              {busy === "usb" ? "Lecture USB…" : "Tester en USB"}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {desk && tab === "plan" ? <RadarMap points={pointsFromTelemetry(desk.items)} /> : null}
+
+      {desk && tab === "logs" ? (
+        <div class="surface overflow-x-auto p-3">
+          <table class="w-full text-left text-sm">
+            <thead class="text-xs uppercase text-base-content/45">
+              <tr>
+                <th class="px-2 py-2">Quand</th>
+                <th class="px-2 py-2">Type</th>
+                <th class="px-2 py-2">Clé</th>
+                <th class="px-2 py-2">Valeur</th>
+              </tr>
+            </thead>
+            <tbody>
+              {desk.items.map((row, index) => (
+                <tr key={`${row.at}-${index}`} class="border-t border-base-300/70">
+                  <td class="px-2 py-2 whitespace-nowrap">{new Date(row.at).toLocaleString("fr-FR")}</td>
+                  <td class="px-2 py-2">{row.kind}</td>
+                  <td class="px-2 py-2">{row.key}</td>
+                  <td class="px-2 py-2">{row.value == null ? "—" : `${row.value}${row.unit ? ` ${row.unit}` : ""}`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {desk.items.length === 0 ? <p class="p-2 text-sm text-base-content/55">Journal vide.</p> : null}
+        </div>
+      ) : null}
+
+      {desk && tab === "reglages" ? (
+        <div class="surface flex flex-col gap-3 p-4">
+          <label class="flex flex-col gap-1 text-sm">
+            Nom
+            <input class="input input-bordered min-h-11 rounded-2xl" value={name} onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />
+          </label>
+          <button class="btn btn-primary min-h-11 w-fit rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void saveSettings({ name }, "Nom enregistré.")}>
+            Enregistrer le nom
+          </button>
+          <label class="flex flex-col gap-1 text-sm">
+            Espace
+            <select
+              class="select select-bordered min-h-11 rounded-2xl"
+              value={desk.projectId || ""}
+              onChange={(e) => void saveSettings({ projectId: (e.currentTarget as HTMLSelectElement).value }, "Espace mis à jour.")}
+            >
+              <option value="">Sans projet</option>
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p class="text-sm text-base-content/65">
+            MQTT {desk.mqttHost || "défaut plateforme"} · topic {desk.topic}
+            {desk.wifi?.ssid ? ` · Wi‑Fi ${desk.wifi.ssid}` : ""}
+          </p>
+          <button class="btn btn-ghost min-h-11 w-fit rounded-2xl text-error" type="button" disabled={busy !== ""} onClick={() => void remove()}>
+            <Trash2 size={16} aria-hidden="true" /> {busy === "delete" ? "…" : "Supprimer l’appareil"}
+          </button>
+        </div>
+      ) : null}
+
+      {desk && tab === "schema" ? (
+        <div class="surface flex flex-col gap-3 p-4">
+          <p class="text-sm">{profileBlurb(desk.profile as never) || "Câblage enregistré au flash."}</p>
+          <pre class="overflow-x-auto rounded-2xl bg-base-200 p-3 text-xs">{JSON.stringify(desk.gpioMap || {}, null, 2)}</pre>
+          <ul class="text-sm">
+            {desk.bus.map((node) => (
+              <li key={`${node.bus}-${node.address}`}>
+                {node.bus} {node.address} {node.label ? `· ${node.label}` : ""}
+              </li>
+            ))}
+          </ul>
+          {desk.bus.length === 0 ? <p class="text-sm text-base-content/55">Aucun nœud de bus annoncé.</p> : null}
+          <p class="text-xs text-base-content/50">Broches conseillées {board} : {pinLabel(board, 4)}.</p>
+        </div>
+      ) : null}
+
+      {desk && tab === "yaml" ? (
+        <div class="flex flex-col gap-3">
+          <textarea
+            class="textarea textarea-bordered min-h-72 w-full rounded-2xl font-mono text-sm"
+            value={yaml}
+            onInput={(e) => setYaml((e.currentTarget as HTMLTextAreaElement).value)}
+          />
+          <button
+            class="btn btn-primary min-h-11 w-fit rounded-2xl"
+            type="button"
+            disabled={busy !== ""}
+            onClick={() => void saveSettings({ meta: { yaml } }, "YAML enregistré sur la fiche.")}
+          >
+            Enregistrer le YAML
+          </button>
+          <p class="text-xs text-base-content/55">Le YAML est la fiche de config de l’appareil. Le reflasher relit le wizard, pas encore ce texte.</p>
+        </div>
+      ) : null}
+
+      {desk && tab === "flash" ? (
+        <div class="surface flex flex-col items-start gap-3 p-4">
+          <p class="text-sm text-base-content/70">USB ouvre le wizard de flash. OTA envoie l’ordre au courtier si la carte est joignable.</p>
+          <a class="btn btn-primary min-h-11 rounded-2xl" href={`/flotte/flash?device=${encodeURIComponent(desk.id)}`}>
+            Reflasher en USB
+          </a>
+          <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runOta()}>
+            <RefreshCw size={16} aria-hidden="true" /> {busy === "ota" ? "…" : "Demander un OTA"}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
