@@ -1,4 +1,5 @@
 import { forgetMqttStatus } from "./mqtt-probe.mjs";
+import { readDeviceDesk } from "./device-detail.mjs";
 import {
   createFirstAdmin,
   createUser,
@@ -126,7 +127,8 @@ function isApiPath(path) {
     path.startsWith("/api/projects/") ||
     path === "/api/devices" ||
     path.startsWith("/api/devices/") ||
-    path === "/api/fleet/stats"
+    path === "/api/fleet/stats" ||
+    /^\/api\/devices\/[^/]+\/desk$/.test(path)
   );
 }
 
@@ -231,6 +233,13 @@ async function routeTurso(req, res, next) {
           projectId: body.projectId,
         }),
       );
+      return;
+    }
+
+    const desk = path.match(/^\/api\/devices\/([^/]+)\/desk$/);
+    if (desk && method === "GET") {
+      await requireFleetSession(req);
+      json(res, 200, await readDeviceDesk(decodeURIComponent(desk[1])));
       return;
     }
 
