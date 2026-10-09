@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { DEVICE_PROFILES } from "../lib/esp-wiring";
 import { apiJson } from "../lib/spaces";
 import { DetailSheet, RecordTile, tileGrid } from "./record-tile";
+import { RadarMap, pointsFromTelemetry } from "./RadarMap";
 import { Banner, Loading, Locked, useGuard } from "./Spaces";
 
 interface Device {
@@ -41,6 +42,7 @@ interface TelemetryRow {
   key: string;
   value: string | null;
   unit: string | null;
+  tags?: Record<string, unknown> | null;
 }
 
 type Filter = "tous" | "online" | "offline" | "alertes" | string;
@@ -323,6 +325,8 @@ export function Fleet() {
             Firmware {selected.fwVersion || "—"} · cible {selected.latestFirmware}
             {selected.chip ? ` · ${selected.chip}` : ""}
           </p>
+
+          <RadarMap points={pointsFromTelemetry(telemetry)} />
 
           {sparkValues.length >= 2 ? (
             <div class="surface p-3">

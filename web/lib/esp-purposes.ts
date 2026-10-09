@@ -12,6 +12,14 @@ export interface EspPurpose {
 /** Usages métiers simples — point d’entrée du wizard ESP. */
 export const ESP_PURPOSES: EspPurpose[] = [
   {
+    id: "radar",
+    title: "Radar mouvements",
+    hint: "HLK-LD2451",
+    detail: "Carte des cibles mobiles : distance, angle, vitesse. Vue live dans la flotte.",
+    profile: "custom",
+    componentIds: ["wifi", "mqtt", "hlk_ld2451", "uart_bus"],
+  },
+  {
     id: "temperature",
     title: "Mesurer la température",
     hint: "Sonde DS18B20",

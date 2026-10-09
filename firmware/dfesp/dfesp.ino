@@ -23,7 +23,7 @@ static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
 #include <OneWire.h>
 #include <DallasTemperature.h>
 
-// Nùud DevForgeESP. Au premier demarrage sans Wi-Fi, la carte ouvre un reseau
+// N¬ùud DevForgeESP. Au premier demarrage sans Wi-Fi, la carte ouvre un reseau
 // DFESP-xxxx : le telephone y saisit le Wi-Fi de l'etablissement.
 // Une ligne serie "DFESP {json}" met a jour l'identifiant et les reglages.
 // Les sondes Dallas sont cherchees sur le bus : chaque adresse s'annonce seule.
@@ -31,7 +31,7 @@ static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
 // ESP32 et ESP8266. Sur 8266, MQTT en clair (1883) : le WebSocket TLS ne tient pas en memoire.
 // Bibliotheques : PubSubClient, OneWire, DallasTemperature. Serie 115200.
 
-static const char* DFESP_FW_VERSION = "1.0.0";
+static const char* DFESP_FW_VERSION = "1.1.0";
 
 static const char* DEFAULT_ID = "";
 static const char* DEFAULT_MQTT = "127.0.0.1";
@@ -529,7 +529,7 @@ bool applyJson(const String& json) {
   }
   if (jsonString(json, "period", value) && value.toInt() >= 5) periodSec = value.toInt();
   if (jsonString(json, "bench", value)) bench = value == "true" || value == "1";
-  // Ne pas ùcraser un Wi?Fi / nom dùjù saisis sur le portail avec des champs vides.
+  // Ne pas ¬ùcraser un Wi?Fi / nom d¬ùj¬ù saisis sur le portail avec des champs vides.
   if (jsonString(json, "ssid", value) && value.length()) ssid = value;
   if (jsonString(json, "pass", value) && value.length()) pass = value;
   if (jsonString(json, "dallas", value)) dallasList = value;
@@ -595,7 +595,7 @@ String pageHtml() {
   html += F(".ok{color:#15803d}.warn{color:#b45309}.bad{color:#b91c1c}");
   html += F("</style></head><body><div class=wrap>");
   html += F("<p class=brand>DevForgeESP</p>");
-  html += F("<p class=lead>Configurez cette sonde : nom, emplacement, puis le Wi?Fi de lùùtablissement.</p>");
+  html += F("<p class=lead>Configurez cette sonde : nom, emplacement, puis le Wi?Fi de l¬ù¬ùtablissement.</p>");
   html += F("<div class=card><span class=chip>Configuration</span>");
   html += F("<form method=post action=/save>");
   html += F("<label for=name>Nom de la sonde</label>");
@@ -603,27 +603,27 @@ String pageHtml() {
   html += esc(probeName);
   html += F("\">");
   html += F("<label for=place>Emplacement</label>");
-  html += F("<input id=place name=place maxlength=40 placeholder=\"Cuisine ù Rùserveù\" value=\"");
+  html += F("<input id=place name=place maxlength=40 placeholder=\"Cuisine ¬ù R¬ùserve¬ù\" value=\"");
   html += esc(probeZone);
   html += F("\">");
   html += F("<label for=ssid>Wi?Fi</label>");
-  html += F("<input id=ssid name=ssid required autocomplete=off maxlength=64 placeholder=\"Nom du rùseau\" value=\"");
+  html += F("<input id=ssid name=ssid required autocomplete=off maxlength=64 placeholder=\"Nom du r¬ùseau\" value=\"");
   html += esc(ssid);
   html += F("\">");
   html += F("<label for=pass>Mot de passe Wi?Fi</label>");
   html += F("<input id=pass name=pass type=password autocomplete=new-password maxlength=64 placeholder=\"Mot de passe\">");
   html += F("<button type=submit>Enregistrer et rejoindre DevForgeESP</button></form>");
-  html += F("<a class=\"btn btn-ghost\" href=/diag>Diagnostic (Dallasù)</a>");
-  html += F("<p class=hint>Aprùs enregistrement, la carte redùmarre et envoie nom + emplacement ù DevForgeESP.</p>");
+  html += F("<a class=\"btn btn-ghost\" href=/diag>Diagnostic (Dallas¬ù)</a>");
+  html += F("<p class=hint>Apr¬ùs enregistrement, la carte red¬ùmarre et envoie nom + emplacement ¬ù DevForgeESP.</p>");
   html += F("<div class=meta>Identifiant <b>");
   html += deviceId.length() ? esc(deviceId) : String("en attente du flash USB");
   html += F("</b>");
   if (!deviceId.length()) {
-    html += F("<br><span class=warn>Sans identifiant, la carte ne peut pas rejoindre DevForgeESP. Reflashez-la une fois en USB depuis lùadmin.</span>");
+    html += F("<br><span class=warn>Sans identifiant, la carte ne peut pas rejoindre DevForgeESP. Reflashez-la une fois en USB depuis l¬ùadmin.</span>");
   }
   html += F("<br>Sondes Dallas");
   if (slotCount == 0) {
-    html += F("<ul class=bus><li>Aucune pour le moment ù utilisez Diagnostic ou branchez-les.</li></ul>");
+    html += F("<ul class=bus><li>Aucune pour le moment ¬ù utilisez Diagnostic ou branchez-les.</li></ul>");
   } else {
     html += F("<ul class=bus>");
     for (int i = 0; i < slotCount; i++) {
@@ -631,7 +631,7 @@ String pageHtml() {
       formatRom(slots[i].addr, rom);
       html += F("<li>");
       html += esc(String(slots[i].label));
-      html += " ù ";
+      html += " ¬ù ";
       html += rom;
       html += F("</li>");
     }
@@ -668,7 +668,7 @@ String diagHtml() {
   html += F("line-height:2.85rem;text-decoration:none;font-weight:700;background:var(--teal);color:#ecfdf8}");
   html += F(".btn-ghost{background:transparent;color:var(--teal);border:1px solid var(--teal)}");
   html += F("ul{margin:.4rem 0 0;padding-left:1.1rem;font-size:.9rem;color:#334155}</style></head><body><div class=wrap>");
-  html += F("<p class=brand>Diagnostic</p><p class=lead>Contrùle rapide de la carte et des sondes Dallas.</p><div class=card>");
+  html += F("<p class=brand>Diagnostic</p><p class=lead>Contr¬ùle rapide de la carte et des sondes Dallas.</p><div class=card>");
 
   html += F("<div class=row><span class=k>Puce</span><span class=v>");
   html += F(DFESP_CHIP);
@@ -684,15 +684,15 @@ String diagHtml() {
   html += F("<div class=row><span class=k>Broche data</span><span class=v>GPIO ");
   html += String(gpioPin);
   html += F("</span></div>");
-  html += F("<div class=row><span class=k>Wi?Fi enregistrù</span><span class=\"v ");
+  html += F("<div class=row><span class=k>Wi?Fi enregistr¬ù</span><span class=\"v ");
   html += ssid.length() ? F("ok") : F("warn");
   html += F("\">");
   html += ssid.length() ? esc(ssid) : String("non");
   html += F("</span></div>");
   html += F("<div class=row><span class=k>Nom / lieu</span><span class=v>");
-  html += probeName.length() || probeZone.length() ? esc(probeName) + (probeZone.length() ? String(" ù ") + esc(probeZone) : String("")) : String("ù");
+  html += probeName.length() || probeZone.length() ? esc(probeName) + (probeZone.length() ? String(" ¬ù ") + esc(probeZone) : String("")) : String("¬ù");
   html += F("</span></div>");
-  html += F("<div class=row><span class=k>Mùmoire libre</span><span class=v>");
+  html += F("<div class=row><span class=k>M¬ùmoire libre</span><span class=v>");
   html += String(ESP.getFreeHeap());
   html += F(" o</span></div>");
 
@@ -703,9 +703,9 @@ String diagHtml() {
   html += F("</span></div>");
 
   if (bench) {
-    html += F("<p class=warn style=\"margin:.8rem 0 0;font-size:.9rem\">Mode banc dùessai : pas de lecture rùelle.</p>");
+    html += F("<p class=warn style=\"margin:.8rem 0 0;font-size:.9rem\">Mode banc d¬ùessai : pas de lecture r¬ùelle.</p>");
   } else if (slotCount == 0) {
-    html += F("<p class=bad style=\"margin:.8rem 0 0;font-size:.9rem\">Aucune sonde sur le bus. Vùrifiez le cùblage (3V3, GND, DATA), la rùsistance 4,7&nbsp;k? et la broche GPIO ");
+    html += F("<p class=bad style=\"margin:.8rem 0 0;font-size:.9rem\">Aucune sonde sur le bus. V¬ùrifiez le c¬ùblage (3V3, GND, DATA), la r¬ùsistance 4,7&nbsp;k? et la broche GPIO ");
     html += String(gpioPin);
     html += F(".</p>");
   } else {
@@ -715,15 +715,15 @@ String diagHtml() {
       formatRom(slots[i].addr, rom);
       html += F("<li><b>");
       html += esc(String(slots[i].label));
-      html += F("</b> ù ");
+      html += F("</b> ¬ù ");
       html += rom;
-      html += F(" ù ");
+      html += F(" ¬ù ");
       if (temps[i] < -55.0f || temps[i] > 125.0f) {
         html += F("<span class=bad>lecture impossible</span>");
       } else {
         html += F("<span class=ok>");
         html += String(temps[i], 2);
-        html += F(" ùC</span>");
+        html += F(" ¬ùC</span>");
       }
       html += F("</li>");
     }
@@ -731,7 +731,7 @@ String diagHtml() {
   }
 
   html += F("<a class=btn href=/diag>Relancer le diagnostic</a>");
-  html += F("<a class=\"btn btn-ghost\" href=/>Retour ù la configuration</a>");
+  html += F("<a class=\"btn btn-ghost\" href=/>Retour ¬ù la configuration</a>");
   html += F("</div></div></body></html>");
   return html;
 }
@@ -746,7 +746,7 @@ String savedHtml() {
   html += F("box-shadow:0 10px 30px rgba(15,23,42,.06);text-align:center}");
   html += F("h1{margin:0 0 .5rem;font-size:1.6rem;font-weight:800;color:#0d6e63}");
   html += F("p{margin:0;color:#475569;line-height:1.45}</style></head><body><div class=card>");
-  html += F("<h1>Cùest enregistrù</h1><p>La sonde redùmarre et rejoint le Wi?Fi. Nom et emplacement seront visibles dans DevForgeESP.</p>");
+  html += F("<h1>C¬ùest enregistr¬ù</h1><p>La sonde red¬ùmarre et rejoint le Wi?Fi. Nom et emplacement seront visibles dans DevForgeESP.</p>");
   html += F("</div></body></html>");
   return html;
 }
@@ -868,6 +868,86 @@ void scanDallas() {
   }
 }
 
+
+#if !defined(ESP8266)
+// HLK-LD2451 : F4 F3 F2 F1 | len LE | count | alarm | cible*5 | F8 F7 F6 F5
+// cible : angle+0x80, distance m, direction (1=approche), vitesse km/h, snr
+static const int RADAR_RX = 16;
+static const int RADAR_TX = 17;
+static uint8_t radarBuf[96];
+static int radarLen = 0;
+
+static void publishRadar(int count, const int8_t* angle, const uint8_t* dist,
+                          const uint8_t* dir, const uint8_t* speed) {
+  if (deviceId.length() == 0 || !mqttClient.connected()) return;
+  String metrics = "[";
+  metrics += "{\"key\":\"target_count\",\"value\":" + String(count) + ",\"unit\":\"\"}";
+  int shown = count > 5 ? 5 : count;
+  for (int i = 0; i < shown; i++) {
+    float rad = angle[i] * 0.0174532925f;
+    float x = dist[i] * sinf(rad);
+    float y = dist[i] * cosf(rad);
+    metrics += ",{\"key\":\"target_" + String(i + 1) + "\",\"value\":" + String(dist[i]);
+    metrics += ",\"unit\":\"m\",\"tags\":{\"a\":" + String(angle[i]);
+    metrics += ",\"s\":" + String(speed[i]);
+    metrics += ",\"d\":" + String(dir[i] ? 1 : 0);
+    metrics += ",\"x\":" + String(x, 2);
+    metrics += ",\"y\":" + String(y, 2) + "}}";
+  }
+  metrics += "]";
+  String topic = String("dfesp/device/") + deviceId + "/telemetry";
+  String payload = "{\"device_id\":\"" + deviceId + "\",\"chip\":\"" + DFESP_CHIP;
+  payload += "\",\"fw\":\"" + String(DFESP_FW_VERSION) + "\",\"rssi\":" + String(WiFi.RSSI());
+  payload += ",\"profile\":\"radar\",\"metrics\":" + metrics + "}";
+  if (mqttClient.publish(topic.c_str(), payload.c_str())) Serial.println(payload);
+}
+
+static void serviceRadar() {
+  while (Serial2.available() && radarLen < (int)sizeof(radarBuf)) {
+    radarBuf[radarLen++] = (uint8_t)Serial2.read();
+  }
+  int start = -1;
+  for (int i = 0; i + 3 < radarLen; i++) {
+    if (radarBuf[i] == 0xF4 && radarBuf[i + 1] == 0xF3 && radarBuf[i + 2] == 0xF2 && radarBuf[i + 3] == 0xF1) {
+      start = i;
+      break;
+    }
+  }
+  if (start < 0) {
+    if (radarLen > 64) radarLen = 0;
+    return;
+  }
+  if (start > 0) {
+    memmove(radarBuf, radarBuf + start, radarLen - start);
+    radarLen -= start;
+  }
+  if (radarLen < 8) return;
+  uint16_t len = radarBuf[4] | (radarBuf[5] << 8);
+  if (len > 40) { radarLen = 0; return; }
+  int frame = 6 + len + 4;
+  if (radarLen < frame) return;
+  if (radarBuf[6 + len] != 0xF8) { radarLen = 0; return; }
+  int count = 0;
+  int8_t angle[5];
+  uint8_t dist[5], dir[5], speed[5];
+  if (len >= 2) {
+    count = radarBuf[6];
+    if (count > 5) count = 5;
+    for (int i = 0; i < count; i++) {
+      const uint8_t* b = radarBuf + 8 + i * 5;
+      if (8 + (i + 1) * 5 > 6 + len) { count = i; break; }
+      angle[i] = (int8_t)(b[0] - 0x80);
+      dist[i] = b[1];
+      dir[i] = b[2] == 0x01 ? 1 : 0;
+      speed[i] = b[3];
+    }
+  }
+  publishRadar(count, angle, dist, dir, speed);
+  memmove(radarBuf, radarBuf + frame, radarLen - frame);
+  radarLen -= frame;
+}
+#endif
+
 void publishTelemetry(const char* metricsJson) {
   if (deviceId.length() == 0) return;
   String topic = String("dfesp/device/") + deviceId + "/telemetry";
@@ -895,7 +975,7 @@ void publishOne(const uint8_t addr[8], const char* label, float tempC) {
   if (!n) strncpy(safe, "Dallas", sizeof(safe));
   char metrics[280];
   snprintf(metrics, sizeof(metrics),
-    "[{\"key\":\"temp_c\",\"value\":%.2f,\"unit\":\"∞C\",\"tags\":{\"address\":\"%s\",\"name\":\"%s\"}}]",
+    "[{\"key\":\"temp_c\",\"value\":%.2f,\"unit\":\"¬∞C\",\"tags\":{\"address\":\"%s\",\"name\":\"%s\"}}]",
     tempC, rom, safe);
   publishTelemetry(metrics);
 }
@@ -907,7 +987,7 @@ void publishTemp() {
     if (slotCount == 0) {
       char metrics[120];
       snprintf(metrics, sizeof(metrics),
-        "[{\"key\":\"temp_c\",\"value\":%.2f,\"unit\":\"∞C\"}]", tempC);
+        "[{\"key\":\"temp_c\",\"value\":%.2f,\"unit\":\"¬∞C\"}]", tempC);
       Serial.printf("Essai sans capteur : %.1f C\n", tempC);
       publishTelemetry(metrics);
       return;
@@ -962,7 +1042,7 @@ void serviceRun() {
       nextMqtt = millis() + 3000;
       mqttClient.setCallback(onMqttMessage);
       mqttClient.setServer(mqttHost.c_str(), mqttPort);
-      mqttClient.setBufferSize(512);
+      mqttClient.setBufferSize(1024);
       if (mqttClient.connect(deviceId.c_str())) {
         String cmdTopic = String("dfesp/device/") + deviceId + "/cmd";
         mqttClient.subscribe(cmdTopic.c_str());
@@ -977,6 +1057,9 @@ void serviceRun() {
   }
   mqttClient.loop();
   serviceOta();
+#if !defined(ESP8266)
+  serviceRadar();
+#endif
   if (millis() >= nextPublish) {
     nextPublish = millis() + (unsigned long)periodSec * 1000UL;
     publishTemp();
@@ -991,7 +1074,11 @@ void setup() {
   scanDallas();
   nextScan = millis() + 4000UL;
   if (ssid.length() == 0) enterPortal();
-  // Aprùs Preferences / portail : le flash USB peut envoyer la config sùrie.
+  // Apr¬ùs Preferences / portail : le flash USB peut envoyer la config s¬ùrie.
+#if !defined(ESP8266)
+  Serial2.begin(115200, SERIAL_8N1, RADAR_RX, RADAR_TX);
+  Serial.println("LD2451 UART2 115200 GPIO16/17");
+#endif
   Serial.println("DFESP ready");
 }
 
