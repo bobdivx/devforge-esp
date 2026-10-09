@@ -1,6 +1,6 @@
 /** @jsxImportSource preact */
 import { ExternalLink, Search } from "lucide-preact";
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import {
   COMPONENT_CATEGORIES,
   ESPHOME_COMPONENTS_INDEX,
@@ -27,6 +27,7 @@ import {
 import { pinLabel, type BoardKind } from "../lib/esp-wiring";
 import { resolveVariant, variantsFor, type BoardVariantId } from "../lib/esp-boards";
 import type { BoardRef } from "../lib/esp-pinout";
+import { InteractiveBoard, wiresFromComponents } from "./InteractiveBoard";
 
 const ROLE_COLOR = WIRE_COLORS;
 
@@ -202,97 +203,18 @@ export function ComponentWiringSchema({
 }) {
   const variant = resolveVariant(board);
   const components = componentIds.map(componentById).filter(Boolean) as EspComponent[];
-  const wired = components.filter((c) => c.wires.length > 0);
-  const m = layoutMetrics(board);
-  const routes = buildRoutes(board, wired);
-  const highlightIds = new Set(routes.map((r) => r.padId));
-  const viewH = Math.max(m.boardY + m.boardH + 40, 48 + wired.reduce((acc, c) => acc + 56 + c.wires.length * 18, 0) + 40);
-
-  if (!wired.length) {
-    return (
-      <div class="flash-wizard__schema">
-        <svg viewBox={`0 0 560 ${m.boardY + m.boardH + 36}`} role="img" aria-label={`Carte ${board} sans périphérique`}>
-          <BoardSvg board={board} highlightIds={new Set()} />
-          <text x="280" y={m.boardY + 80} fill="#64748b" font-size="12" font-family="DM Sans, sans-serif">
-            Aucun module GPIO — USB seul pour flasher.
-          </text>
-        </svg>
-      </div>
-    );
-  }
-
-  let moduleOffset = 0;
+  const wires = wiresFromComponents(board, components, (wire) => resolveWirePad(board, wire));
+  const [live, setLive] = useState(wires);
+  const signature = wires.map((wire) => wire.key + ":" + wire.padId).join("|");
+  useEffect(() => {
+    setLive(wires);
+  }, [signature]);
 
   return (
     <div class="flash-wizard__schema">
-      <svg viewBox={`0 0 560 ${viewH}`} role="img" aria-label={`Câblage ${board}`}>
-        <BoardSvg board={board} highlightIds={highlightIds} />
-
-        {routes.map((route, index) => {
-          const midX = (route.from.x + route.to.x) / 2 + (index % 3) * 6;
-          const d = `M ${route.from.x} ${route.from.y} C ${midX} ${route.from.y}, ${midX} ${route.to.y}, ${route.to.x} ${route.to.y}`;
-          return (
-            <g key={route.key}>
-              <path
-                d={d}
-                fill="none"
-                stroke={route.color}
-                stroke-width="2.8"
-                stroke-linecap="round"
-                class={route.role === "data" || route.role === "sda" || route.role === "signal" ? "flash-wire flash-wire--data" : "flash-wire"}
-                style={
-                  route.role === "data" || route.role === "sda" || route.role === "signal"
-                    ? undefined
-                    : { strokeDasharray: "none", animation: "none" }
-                }
-              />
-              <circle cx={route.from.x} cy={route.from.y} r="3.5" fill={route.color} class="flash-pulse" />
-            </g>
-          );
-        })}
-
-        {wired.map((component) => {
-          const moduleX = 390;
-          const moduleY = 48 + moduleOffset;
-          const boxH = 40 + component.wires.length * 16;
-          moduleOffset += boxH + 16;
-          const needsPullup = component.id === "ds18b20" || component.id === "onewire_bus" || component.id === "dht22";
-          return (
-            <g key={component.id}>
-              <rect x={moduleX} y={moduleY} width="150" height={boxH} rx="10" fill="#fff" stroke="#d5dee8" />
-              <text x={moduleX + 12} y={moduleY + 18} fill="#0f172a" font-size="12" font-family="Syne, sans-serif" font-weight="700">
-                {component.name}
-              </text>
-              {component.wires.map((wire, wi) => {
-                const pad = resolveWirePad(board, wire);
-                const gpio = gpioOf(wire, board);
-                return (
-                  <text
-                    key={wire.role + wi}
-                    x={moduleX + 12}
-                    y={moduleY + 36 + wi * 16}
-                    fill={WIRE_COLORS[wire.role]}
-                    font-size="10"
-                    font-family="DM Sans, sans-serif"
-                    font-weight="600"
-                  >
-                    {wire.label}
-                    {pad ? ` ← ${pad.silk}` : ""}
-                    {gpio != null && pad?.silk !== String(gpio) ? ` (${pinLabel(board, gpio)})` : ""}
-                  </text>
-                );
-              })}
-              {needsPullup ? (
-                <text x={moduleX + 12} y={moduleY + boxH - 6} fill="#64748b" font-size="9" font-family="DM Sans, sans-serif">
-                  + pull-up 4,7 kΩ DATA↔3V3
-                </text>
-              ) : null}
-            </g>
-          );
-        })}
-      </svg>
+      <InteractiveBoard board={board} wires={live} onWires={setLive} />
       <p class="mt-2 px-1 text-xs text-base-content/55">
-        Schéma fidèle au silkscreen {variant.title} — {variant.source}.
+        Silkscreen {variant.title} — {variant.source}. Les numéros à côté du nom de broche sont les GPIO du code.
       </p>
     </div>
   );

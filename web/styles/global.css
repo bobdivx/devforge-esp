@@ -779,3 +779,29 @@
     transform: translateX(280%);
   }
 }
+
+.board-stage {
+  background:
+    radial-gradient(circle at 20% 0%, #ffffff 0%, #e7eef2 42%, #dce6ea 100%);
+}
+.board-stage__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: none;
+}
+.board-pin {
+  cursor: help;
+}
+.wire-handle {
+  cursor: grab;
+}
+.wire-handle:active {
+  cursor: grabbing;
+}
+.board-stage__hint {
+  margin: 0;
+  padding: 0.4rem 0.8rem 0.7rem;
+  font-size: 0.75rem;
+  color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+}
