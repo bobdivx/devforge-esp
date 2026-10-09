@@ -539,7 +539,7 @@ export function EspCreateWizard() {
           <p class="page-kicker">Étape 6 · 8</p>
           <h2 class="font-display text-2xl font-bold sm:text-3xl">Préparer le flash</h2>
           <p class="mt-2 text-sm text-base-content/65">
-            Wi‑Fi optionnel. Si vide, la carte ouvrira un portail DFESP-xxxx.
+            Wi‑Fi optionnel. Si vide, la carte ouvre un portail au nom de son identifiant (dfesp-…).
           </p>
           <div class="mt-4 flex flex-col gap-3">
             <Field label="SSID Wi‑Fi (optionnel)">

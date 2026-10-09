@@ -55,9 +55,8 @@ export const ESP32_DEFAULTS = {
 } as const;
 
 export function portalName(deviceKey: string): string {
-  const alnum = deviceKey.replace(/[^a-zA-Z0-9]/g, "");
-  const tail = alnum.slice(-4) || "setup";
-  return `DFESP-${tail}`;
+  const name = deviceKey.trim() || "dfesp-setup";
+  return name.slice(0, 32);
 }
 
 function cString(value: string): string {
@@ -351,13 +350,10 @@ unsigned long nextScan = 0;
 String serialLine;
 
 String portalSsid() {
-  String alnum;
-  for (unsigned i = 0; i < deviceId.length(); i++) {
-    char c = deviceId[i];
-    if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) alnum += c;
-  }
-  String tail = alnum.length() >= 4 ? alnum.substring(alnum.length() - 4) : (alnum.length() ? alnum : "setup");
-  return String("DFESP-") + tail;
+  String name = deviceId.length() ? deviceId : String("dfesp-setup");
+  name.replace(' ', '-');
+  if (name.length() > 32) name = name.substring(0, 32);
+  return name;
 }
 
 String esc(const String& in) {

@@ -31,7 +31,7 @@ static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
 // ESP32 et ESP8266. Sur 8266, MQTT en clair (1883) : le WebSocket TLS ne tient pas en memoire.
 // Bibliotheques : PubSubClient, OneWire, DallasTemperature. Serie 115200.
 
-static const char* DFESP_FW_VERSION = "1.2.0";
+static const char* DFESP_FW_VERSION = "1.3.0";
 
 static const char* DEFAULT_ID = "";
 static const char* DEFAULT_MQTT = "127.0.0.1";
@@ -262,6 +262,11 @@ int gpioPin = DEFAULT_GPIO;
 int periodSec = DEFAULT_PERIOD;
 bool bench = DEFAULT_BENCH;
 bool portalOn = false;
+bool stationHttp = false;
+struct RadarDot { bool on; float x; float y; float dist; float speed; };
+static RadarDot radarDots[5];
+static int radarDotCount = 0;
+static char radarModel[8] = "?";
 unsigned long rebootAt = 0;
 unsigned long wifiStarted = 0;
 unsigned long nextPublish = 0;
@@ -270,13 +275,10 @@ unsigned long nextScan = 0;
 String serialLine;
 
 String portalSsid() {
-  String alnum;
-  for (unsigned i = 0; i < deviceId.length(); i++) {
-    char c = deviceId[i];
-    if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) alnum += c;
-  }
-  String tail = alnum.length() >= 4 ? alnum.substring(alnum.length() - 4) : (alnum.length() ? alnum : "setup");
-  return String("DFESP-") + tail;
+  String name = deviceId.length() ? deviceId : String("dfesp-setup");
+  name.replace(' ', '-');
+  if (name.length() > 32) name = name.substring(0, 32);
+  return name;
 }
 
 String esc(const String& in) {
@@ -730,7 +732,28 @@ String diagHtml() {
     html += F("</ul>");
   }
 
-  html += F("<a class=btn href=/diag>Relancer le diagnostic</a>");
+    html += F("<p class=lead style=\"margin:1rem 0 .4rem\">Radar ");
+  html += radarModel;
+  html += F("</p><svg viewBox=\"0 0 320 200\" width=\"100%\" style=\"background:#0f1720;border-radius:1rem\">");
+  html += F("<line x1=\"160\" y1=\"190\" x2=\"160\" y2=\"20\" stroke=\"#94a3b8\" stroke-dasharray=\"3 3\"/>");
+  for (int i = 0; i < radarDotCount; i++) {
+    float range = strcmp(radarModel, "ld2450") == 0 ? 8.0f : 40.0f;
+    int px = 160 + (int)(radarDots[i].x / range * 140);
+    int py = 190 - (int)(radarDots[i].y / range * 160);
+    html += F("<circle cx=\"");
+    html += String(px);
+    html += F("\" cy=\"");
+    html += String(py);
+    html += F("\" r=\"6\" fill=\"#fb923c\"/>");
+  }
+  if (radarDotCount == 0) html += F("<text x=\"16\" y=\"28\" fill=\"#e2e8f0\" font-size=\"13\">Aucune cible</text>");
+  html += F("</svg>");
+  html += F("<div class=row><span class=k>Page</span><span class=v>");
+  if (WiFi.status() == WL_CONNECTED) html += WiFi.localIP().toString();
+  else html += F("192.168.4.1");
+  html += F("</span></div>");
+
+html += F("<a class=btn href=/diag>Relancer le diagnostic</a>");
   html += F("<a class=\"btn btn-ghost\" href=/>Retour  la configuration</a>");
   html += F("</div></div></body></html>");
   return html;
@@ -948,6 +971,12 @@ static bool parseLd2450() {
     toward[count] = spd > 0 ? 1 : 0;
     count++;
   }
+  radarDotCount = count > 5 ? 5 : count;
+  strncpy(radarModel, "ld2450", sizeof(radarModel));
+  for (int i = 0; i < 5; i++) radarDots[i].on = i < radarDotCount;
+  for (int i = 0; i < radarDotCount; i++) {
+    radarDots[i].x = x[i]; radarDots[i].y = y[i]; radarDots[i].dist = dist[i]; radarDots[i].speed = speed[i];
+  }
   radarSeen = millis();
   publishRadarTargets("ld2450", count, x, y, dist, speed, toward, "m/s");
   memmove(radarBuf, radarBuf + 30, radarLen - 30);
@@ -998,6 +1027,12 @@ static bool parseLd2451() {
     speed[count] = b[3];
     toward[count] = b[2] == 0x01 ? 1 : 0;
     count++;
+  }
+  radarDotCount = count > 5 ? 5 : count;
+  strncpy(radarModel, "ld2451", sizeof(radarModel));
+  for (int i = 0; i < 5; i++) radarDots[i].on = i < radarDotCount;
+  for (int i = 0; i < radarDotCount; i++) {
+    radarDots[i].x = x[i]; radarDots[i].y = y[i]; radarDots[i].dist = dist[i]; radarDots[i].speed = speed[i];
   }
   radarSeen = millis();
   publishRadarTargets("ld2451", count, x, y, dist, speed, toward, "km/h");
@@ -1093,11 +1128,24 @@ void publishTemp() {
   }
 }
 
+
+void startStationHttp() {
+  if (stationHttp || portalOn) return;
+  portal.on("/", HTTP_GET, handleRoot);
+  portal.on("/diag", HTTP_GET, handleDiag);
+  portal.on("/save", HTTP_POST, handleSave);
+  portal.begin();
+  stationHttp = true;
+  Serial.print("Diagnostic http://");
+  Serial.println(WiFi.localIP());
+}
+
 void serviceRun() {
   if (ssid.length() == 0) {
     enterPortal();
     return;
   }
+  if (WiFi.status() == WL_CONNECTED) startStationHttp();
   if (WiFi.status() != WL_CONNECTED) {
     if (wifiStarted == 0) {
       WiFi.mode(WIFI_STA);
@@ -1173,4 +1221,5 @@ void loop() {
     return;
   }
   serviceRun();
+  if (stationHttp) portal.handleClient();
 }
