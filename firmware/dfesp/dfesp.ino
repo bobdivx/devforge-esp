@@ -31,7 +31,7 @@ static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
 // ESP32 et ESP8266. Sur 8266, MQTT en clair (1883) : le WebSocket TLS ne tient pas en memoire.
 // Bibliotheques : PubSubClient, OneWire, DallasTemperature. Serie 115200.
 
-static const char* DFESP_FW_VERSION = "1.1.0";
+static const char* DFESP_FW_VERSION = "1.2.0";
 
 static const char* DEFAULT_ID = "";
 static const char* DEFAULT_MQTT = "127.0.0.1";
@@ -870,29 +870,40 @@ void scanDallas() {
 
 
 #if !defined(ESP8266)
-// HLK-LD2451 : F4 F3 F2 F1 | len LE | count | alarm | cible*5 | F8 F7 F6 F5
-// cible : angle+0x80, distance m, direction (1=approche), vitesse km/h, snr
+// UART2 GPIO16/17. LD2450 = 256000 (AA FF 03 00 ... 55 CC, 3x8 octets).
+// LD2451 = 115200 (F4 F3 F2 F1 | len | cibles | F8 F7 F6 F5). Bascule si silence.
 static const int RADAR_RX = 16;
 static const int RADAR_TX = 17;
-static uint8_t radarBuf[96];
+static uint8_t radarBuf[160];
 static int radarLen = 0;
+static bool radarFast = false;
+static unsigned long radarSeen = 0;
+static unsigned long radarSent = 0;
 
-static void publishRadar(int count, const int8_t* angle, const uint8_t* dist,
-                          const uint8_t* dir, const uint8_t* speed) {
+static int16_t ld2450Axis(uint8_t lo, uint8_t hi) {
+  uint16_t raw = (uint16_t)lo | ((uint16_t)hi << 8);
+  int mag = raw & 0x7FFF;
+  return (raw & 0x8000) ? (int16_t)mag : (int16_t)-mag;
+}
+
+static void publishRadarTargets(const char* model, int count, const float* x, const float* y,
+                                 const float* dist, const float* speed, const int* toward, const char* speedUnit) {
   if (deviceId.length() == 0 || !mqttClient.connected()) return;
+  if (millis() - radarSent < 200) return;
+  radarSent = millis();
   String metrics = "[";
-  metrics += "{\"key\":\"target_count\",\"value\":" + String(count) + ",\"unit\":\"\"}";
-  int shown = count > 5 ? 5 : count;
-  for (int i = 0; i < shown; i++) {
-    float rad = angle[i] * 0.0174532925f;
-    float x = dist[i] * sinf(rad);
-    float y = dist[i] * cosf(rad);
-    metrics += ",{\"key\":\"target_" + String(i + 1) + "\",\"value\":" + String(dist[i]);
-    metrics += ",\"unit\":\"m\",\"tags\":{\"a\":" + String(angle[i]);
-    metrics += ",\"s\":" + String(speed[i]);
-    metrics += ",\"d\":" + String(dir[i] ? 1 : 0);
-    metrics += ",\"x\":" + String(x, 2);
-    metrics += ",\"y\":" + String(y, 2) + "}}";
+  metrics += "{\"key\":\"target_count\",\"value\":" + String(count);
+  metrics += ",\"unit\":\"\",\"tags\":{\"model\":\"" + String(model) + "\"}}";
+  for (int i = 0; i < count && i < 5; i++) {
+    float angle = atan2f(x[i], y[i]) * 57.29578f;
+    metrics += ",{\"key\":\"target_" + String(i + 1) + "\",\"value\":" + String(dist[i], 2);
+    metrics += ",\"unit\":\"m\",\"tags\":{\"model\":\"" + String(model) + "\"";
+    metrics += ",\"a\":" + String(angle, 1);
+    metrics += ",\"s\":" + String(speed[i], 2);
+    metrics += ",\"su\":\"" + String(speedUnit) + "\"";
+    metrics += ",\"d\":" + String(toward[i] ? 1 : 0);
+    metrics += ",\"x\":" + String(x[i], 2);
+    metrics += ",\"y\":" + String(y[i], 2) + "}}";
   }
   metrics += "]";
   String topic = String("dfesp/device/") + deviceId + "/telemetry";
@@ -902,10 +913,49 @@ static void publishRadar(int count, const int8_t* angle, const uint8_t* dist,
   if (mqttClient.publish(topic.c_str(), payload.c_str())) Serial.println(payload);
 }
 
-static void serviceRadar() {
-  while (Serial2.available() && radarLen < (int)sizeof(radarBuf)) {
-    radarBuf[radarLen++] = (uint8_t)Serial2.read();
+static bool parseLd2450() {
+  int start = -1;
+  for (int i = 0; i + 3 < radarLen; i++) {
+    if (radarBuf[i] == 0xAA && radarBuf[i + 1] == 0xFF && radarBuf[i + 2] == 0x03 && radarBuf[i + 3] == 0x00) {
+      start = i;
+      break;
+    }
   }
+  if (start < 0) return false;
+  if (start > 0) {
+    memmove(radarBuf, radarBuf + start, radarLen - start);
+    radarLen -= start;
+  }
+  if (radarLen < 30) return true;
+  if (radarBuf[28] != 0x55 || radarBuf[29] != 0xCC) {
+    memmove(radarBuf, radarBuf + 1, radarLen - 1);
+    radarLen -= 1;
+    return true;
+  }
+  float x[3], y[3], dist[3], speed[3];
+  int toward[3];
+  int count = 0;
+  for (int i = 0; i < 3; i++) {
+    const uint8_t* b = radarBuf + 4 + i * 8;
+    int16_t xmm = ld2450Axis(b[0], b[1]);
+    int16_t ymm = ld2450Axis(b[2], b[3]);
+    int16_t spd = ld2450Axis(b[4], b[5]);
+    if (xmm == 0 && ymm == 0 && spd == 0) continue;
+    x[count] = xmm / 1000.0f;
+    y[count] = ymm / 1000.0f;
+    dist[count] = sqrtf(x[count] * x[count] + y[count] * y[count]);
+    speed[count] = spd / 100.0f;
+    toward[count] = spd > 0 ? 1 : 0;
+    count++;
+  }
+  radarSeen = millis();
+  publishRadarTargets("ld2450", count, x, y, dist, speed, toward, "m/s");
+  memmove(radarBuf, radarBuf + 30, radarLen - 30);
+  radarLen -= 30;
+  return true;
+}
+
+static bool parseLd2451() {
   int start = -1;
   for (int i = 0; i + 3 < radarLen; i++) {
     if (radarBuf[i] == 0xF4 && radarBuf[i + 1] == 0xF3 && radarBuf[i + 2] == 0xF2 && radarBuf[i + 3] == 0xF1) {
@@ -913,38 +963,68 @@ static void serviceRadar() {
       break;
     }
   }
-  if (start < 0) {
-    if (radarLen > 64) radarLen = 0;
-    return;
-  }
+  if (start < 0) return false;
   if (start > 0) {
     memmove(radarBuf, radarBuf + start, radarLen - start);
     radarLen -= start;
   }
-  if (radarLen < 8) return;
+  if (radarLen < 8) return true;
   uint16_t len = radarBuf[4] | (radarBuf[5] << 8);
-  if (len > 40) { radarLen = 0; return; }
-  int frame = 6 + len + 4;
-  if (radarLen < frame) return;
-  if (radarBuf[6 + len] != 0xF8) { radarLen = 0; return; }
-  int count = 0;
-  int8_t angle[5];
-  uint8_t dist[5], dir[5], speed[5];
-  if (len >= 2) {
-    count = radarBuf[6];
-    if (count > 5) count = 5;
-    for (int i = 0; i < count; i++) {
-      const uint8_t* b = radarBuf + 8 + i * 5;
-      if (8 + (i + 1) * 5 > 6 + len) { count = i; break; }
-      angle[i] = (int8_t)(b[0] - 0x80);
-      dist[i] = b[1];
-      dir[i] = b[2] == 0x01 ? 1 : 0;
-      speed[i] = b[3];
-    }
+  if (len > 40) {
+    radarLen = 0;
+    return true;
   }
-  publishRadar(count, angle, dist, dir, speed);
+  int frame = 6 + len + 4;
+  if (radarLen < frame) return true;
+  if (radarBuf[6 + len] != 0xF8) {
+    radarLen = 0;
+    return true;
+  }
+  float x[5], y[5], dist[5], speed[5];
+  int toward[5];
+  int count = 0;
+  int n = (len >= 2) ? radarBuf[6] : 0;
+  if (n > 5) n = 5;
+  for (int i = 0; i < n; i++) {
+    const uint8_t* b = radarBuf + 8 + i * 5;
+    if (8 + (i + 1) * 5 > 6 + len) break;
+    int angle = (int)b[0] - 0x80;
+    float d = b[1];
+    if (d <= 0) continue;
+    float rad = angle * 0.0174532925f;
+    x[count] = d * sinf(rad);
+    y[count] = d * cosf(rad);
+    dist[count] = d;
+    speed[count] = b[3];
+    toward[count] = b[2] == 0x01 ? 1 : 0;
+    count++;
+  }
+  radarSeen = millis();
+  publishRadarTargets("ld2451", count, x, y, dist, speed, toward, "km/h");
   memmove(radarBuf, radarBuf + frame, radarLen - frame);
   radarLen -= frame;
+  return true;
+}
+
+static void beginRadar() {
+  Serial2.begin(radarFast ? 256000 : 115200, SERIAL_8N1, RADAR_RX, RADAR_TX);
+  radarLen = 0;
+  Serial.println(radarFast ? "Radar UART2 256000 (LD2450)" : "Radar UART2 115200 (LD2451)");
+}
+
+static void serviceRadar() {
+  while (Serial2.available() && radarLen < (int)sizeof(radarBuf)) {
+    radarBuf[radarLen++] = (uint8_t)Serial2.read();
+  }
+  bool known = radarFast ? parseLd2450() : parseLd2451();
+  if (!known && radarLen > 120) radarLen = 0;
+  if (radarSeen == 0) radarSeen = millis();
+  if (millis() - radarSeen > 3000) {
+    radarFast = !radarFast;
+    Serial2.end();
+    beginRadar();
+    radarSeen = millis();
+  }
 }
 #endif
 
@@ -1076,8 +1156,7 @@ void setup() {
   if (ssid.length() == 0) enterPortal();
   // Aprs Preferences / portail : le flash USB peut envoyer la config srie.
 #if !defined(ESP8266)
-  Serial2.begin(115200, SERIAL_8N1, RADAR_RX, RADAR_TX);
-  Serial.println("LD2451 UART2 115200 GPIO16/17");
+  beginRadar();
 #endif
   Serial.println("DFESP ready");
 }

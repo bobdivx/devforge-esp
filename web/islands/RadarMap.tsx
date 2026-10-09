@@ -8,7 +8,9 @@ export interface RadarPoint {
   distance: number;
   angle: number;
   speed: number;
+  unit: string;
   toward: boolean;
+  model: string;
   at: string;
 }
 
@@ -24,6 +26,7 @@ export function pointsFromTelemetry(
     const y = Number(tags.y);
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     if (latest.has(row.key)) continue;
+    const model = String(tags.model || "ld2451");
     latest.set(row.key, {
       id: row.key,
       x,
@@ -31,16 +34,27 @@ export function pointsFromTelemetry(
       distance: Number.isFinite(distance) ? distance : Math.hypot(x, y),
       angle: Number(tags.a ?? tags.angle ?? 0),
       speed: Number(tags.s ?? tags.speed ?? 0),
+      unit: String(tags.su || (model === "ld2450" ? "m/s" : "km/h")),
       toward: tags.d === 1 || tags.dir === "toward",
+      model,
       at: row.at,
     });
   }
   return [...latest.values()];
 }
 
-/** Plan polaire : radar en bas, Y devant, X à droite, faisceau ±15°. */
-export function RadarMap({ points, range = 40 }: { points: RadarPoint[]; range?: number }) {
+function viewOf(points: RadarPoint[]): { range: number; beam: number; title: string; rings: number[] } {
+  const model = points[0]?.model;
+  if (model === "ld2450") {
+    return { range: 8, beam: 60, title: "Plan LD2450 — devant en haut, ±60°", rings: [2, 4, 6, 8] };
+  }
+  return { range: 40, beam: 15, title: "Plan LD2451 — devant en haut, ±15°", rings: [10, 20, 30, 40] };
+}
+
+/** Plan : radar en bas, Y devant, X à droite. Le cône dépend du module. */
+export function RadarMap({ points }: { points: RadarPoint[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const view = viewOf(points);
 
   useEffect(() => {
     const canvas = ref.current;
@@ -51,7 +65,7 @@ export function RadarMap({ points, range = 40 }: { points: RadarPoint[]; range?:
     const h = canvas.height;
     const ox = w / 2;
     const oy = h - 28;
-    const scale = (h - 48) / range;
+    const scale = (h - 48) / view.range;
 
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = "#0f1720";
@@ -59,8 +73,7 @@ export function RadarMap({ points, range = 40 }: { points: RadarPoint[]; range?:
 
     ctx.strokeStyle = "rgba(148,163,184,0.25)";
     ctx.lineWidth = 1;
-    for (const ring of [10, 20, 30, 40]) {
-      if (ring > range) continue;
+    for (const ring of view.rings) {
       ctx.beginPath();
       ctx.arc(ox, oy, ring * scale, Math.PI, 0);
       ctx.stroke();
@@ -69,21 +82,21 @@ export function RadarMap({ points, range = 40 }: { points: RadarPoint[]; range?:
       ctx.fillText(`${ring} m`, ox + 6, oy - ring * scale - 4);
     }
 
-    const edge = Math.tan((15 * Math.PI) / 180) * range;
+    const edge = Math.tan((view.beam * Math.PI) / 180) * view.range;
     ctx.strokeStyle = "rgba(251,191,36,0.85)";
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
     ctx.moveTo(ox, oy);
-    ctx.lineTo(ox + edge * scale, oy - range * scale);
+    ctx.lineTo(ox + edge * scale, oy - view.range * scale);
     ctx.moveTo(ox, oy);
-    ctx.lineTo(ox - edge * scale, oy - range * scale);
+    ctx.lineTo(ox - edge * scale, oy - view.range * scale);
     ctx.stroke();
     ctx.setLineDash([]);
 
     ctx.strokeStyle = "rgba(226,232,240,0.35)";
     ctx.beginPath();
     ctx.moveTo(ox, oy);
-    ctx.lineTo(ox, oy - range * scale);
+    ctx.lineTo(ox, oy - view.range * scale);
     ctx.stroke();
 
     for (const point of points) {
@@ -96,22 +109,24 @@ export function RadarMap({ points, range = 40 }: { points: RadarPoint[]; range?:
       ctx.fillStyle = "#e2e8f0";
       ctx.font = "12px sans-serif";
       const dir = point.toward ? "approche" : "éloigne";
-      ctx.fillText(`${point.distance.toFixed(0)} m · ${point.speed.toFixed(0)} km/h ${dir}`, px + 10, py - 6);
+      ctx.fillText(
+        `${point.distance.toFixed(1)} m · ${point.speed.toFixed(1)} ${point.unit} ${dir}`,
+        px + 10,
+        py - 6,
+      );
     }
 
     ctx.fillStyle = "#e2e8f0";
     ctx.font = "12px sans-serif";
-    ctx.fillText(points.length ? `${points.length} cible(s) mobile(s)` : "Aucune cible en mouvement", 12, 20);
-  }, [points, range]);
+    ctx.fillText(points.length ? `${points.length} cible(s)` : "Aucune cible", 12, 20);
+  }, [points, view.range, view.beam]);
 
   return (
     <div class="surface p-3">
-      <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/45">
-        Plan LD2451 — devant en haut, ±15°
-      </p>
+      <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/45">{view.title}</p>
       <canvas ref={ref} width={640} height={420} class="w-full rounded-xl" />
       <p class="mt-2 text-xs text-base-content/55">
-        Les murs et objets immobiles ne sont pas dessinés. Seules les cibles en mouvement remontent.
+        LD2450 : pièce, ±60°, environ 6 m. LD2451 : couloir véhicules, ±15°, jusqu’à 100 m. Les objets immobiles ne sont pas dessinés.
       </p>
     </div>
   );
