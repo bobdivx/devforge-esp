@@ -1,0 +1,14 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { DeviceDesk } from "../../islands/DeviceDesk";
+
+const { id } = Astro.params;
+---
+
+<BaseLayout
+  title="Appareil"
+  kicker="Appareils"
+  lede="Données, plan, logs, réglages, schéma, YAML et flash — une page, pas une modale."
+>
+  <DeviceDesk client:load deviceId={id} />
+</BaseLayout>
