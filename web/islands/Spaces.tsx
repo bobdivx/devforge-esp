@@ -1,6 +1,6 @@
 /** @jsxImportSource preact */
 import type { ComponentChildren } from "preact";
-import { Cpu, FolderKanban, Radio, Settings2, Shield, Usb, Users } from "lucide-preact";
+import { Cpu, FolderKanban, Home, Radio, Settings2, Shield, Usb, Users } from "lucide-preact";
 import { useEffect, useState } from "preact/hooks";
 import {
   ADMIN_TILES,
@@ -29,6 +29,7 @@ const TILE_ICONS: Record<string, typeof Cpu> = {
   Administration: Shield,
   Comptes: Users,
   MQTT: Radio,
+  "Home Assistant": Home,
   Réglages: Settings2,
   Firmwares: Usb,
 };
@@ -46,6 +47,7 @@ const ACCENTS: Record<string, Accent> = {
   Administration: "slate",
   Comptes: "slate",
   MQTT: "sky",
+  "Home Assistant": "amber",
   Réglages: "slate",
   Firmwares: "amber",
 };

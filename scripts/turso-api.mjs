@@ -22,7 +22,9 @@ import {
   checkedMqttTarget,
   deviceJournal,
   deviceSettings,
+  dashboardSnapshot,
   fleetStats,
+  homeAssistantSettings,
   listBusNodes,
   listDevices,
   listFirmwares,
@@ -30,10 +32,12 @@ import {
   listTelemetry,
   mqttStatus,
   removeDevice,
+  probeHomeAssistant,
   removeProject,
   requestDeviceOta,
   saveBusNodes,
   saveDeviceSettings,
+  saveHomeAssistant,
   sendDeviceCmd,
   setFirmwareStable,
   updateDevice,
@@ -128,6 +132,9 @@ function isApiPath(path) {
     path === "/api/devices" ||
     path.startsWith("/api/devices/") ||
     path === "/api/fleet/stats" ||
+    path === "/api/dashboard" ||
+    path === "/api/integrations/home-assistant" ||
+    path === "/api/integrations/home-assistant/test" ||
     /^\/api\/devices\/[^/]+\/desk$/.test(path)
   );
 }
@@ -209,6 +216,38 @@ async function routeTurso(req, res, next) {
     if (path === "/api/fleet/stats" && method === "GET") {
       await requireFleetSession(req);
       json(res, 200, await fleetStats());
+      return;
+    }
+
+    if (path === "/api/dashboard" && method === "GET") {
+      await requireFleetSession(req);
+      json(res, 200, await dashboardSnapshot());
+      return;
+    }
+
+    if (path === "/api/integrations/home-assistant") {
+      if (method === "GET") {
+        await requireFleetSession(req);
+        const settings = await homeAssistantSettings();
+        const probe = await probeHomeAssistant();
+        json(res, 200, { ...settings, probe });
+        return;
+      }
+      if (method === "PATCH") {
+        await requireAdmin(req);
+        const saved = await saveHomeAssistant(await readJson(req));
+        const probe = await probeHomeAssistant({ fresh: true });
+        json(res, 200, { ...saved, probe });
+        return;
+      }
+      json(res, 404, { error: "Adresse inconnue." });
+      return;
+    }
+
+    if (path === "/api/integrations/home-assistant/test" && method === "POST") {
+      await requireAdmin(req);
+      const body = await readJson(req);
+      json(res, 200, await probeHomeAssistant({ url: body.url, token: body.token, fresh: true }));
       return;
     }
 

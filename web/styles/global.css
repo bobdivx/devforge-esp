@@ -145,6 +145,22 @@
     gap: 0.85rem;
   }
 
+  .dash-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+    gap: 0.85rem;
+  }
+
+  .dash-wide {
+    grid-column: 1 / -1;
+  }
+
+  @media (min-width: 900px) {
+    .dash-wide {
+      grid-column: span 2;
+    }
+  }
+
   @media (min-width: 640px) {
     .tile-grid {
       grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));

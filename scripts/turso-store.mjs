@@ -202,7 +202,18 @@ async function migrate() {
   await migrateLegacyKeys(connection);
   await seedFirmwares(connection);
   await seedSpaces(connection);
+  await ensureIntegrations(connection);
   startLive();
+}
+
+async function ensureIntegrations(connection) {
+  for (const column of ["ha_url TEXT", "ha_token TEXT"]) {
+    try {
+      await connection.execute(`ALTER TABLE device_settings ADD COLUMN ${column}`);
+    } catch {
+      /* colonne déjà là */
+    }
+  }
 }
 
 async function seedSpaces(connection) {
@@ -1000,4 +1011,228 @@ export async function fleetStats() {
     if (device.alerting) alerting += 1;
   }
   return { online, offline, alerting, total: devices.length };
+}
+
+function maskSecret(value) {
+  const token = String(value || "");
+  if (!token) return "";
+  if (token.length <= 4) return "••••";
+  return `••••${token.slice(-4)}`;
+}
+
+function normalizeHaUrl(value) {
+  const raw = String(value || "").trim().replace(/\/+$/, "");
+  if (!raw) return "";
+  if (!/^https?:\/\//i.test(raw)) throw fail(400, "L’URL Home Assistant doit commencer par http:// ou https://.");
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") throw fail(400, "URL Home Assistant invalide.");
+    return url.origin + (url.pathname === "/" ? "" : url.pathname.replace(/\/+$/, ""));
+  } catch (err) {
+    if (err && err.status) throw err;
+    throw fail(400, "URL Home Assistant invalide.");
+  }
+}
+
+async function readHomeAssistant() {
+  const rows = await db().execute("SELECT ha_url, ha_token FROM device_settings WHERE id = 'default'");
+  const row = rows.rows[0] || {};
+  return {
+    url: row.ha_url ? String(row.ha_url) : "",
+    token: row.ha_token ? String(row.ha_token) : "",
+  };
+}
+
+export async function homeAssistantSettings() {
+  await ensureTurso();
+  const current = await readHomeAssistant();
+  return {
+    url: current.url,
+    configured: Boolean(current.url && current.token),
+    tokenHint: maskSecret(current.token),
+  };
+}
+
+export async function saveHomeAssistant(input = {}) {
+  await ensureTurso();
+  const current = await readHomeAssistant();
+  const url = hasField(input, "url") ? normalizeHaUrl(input.url) : current.url;
+  let token = current.token;
+  if (hasField(input, "token")) {
+    const next = String(input.token || "").trim();
+    if (next.length > 512) throw fail(400, "Jeton trop long.");
+    token = next;
+  }
+  await db().execute({
+    sql: "UPDATE device_settings SET ha_url = ?, ha_token = ? WHERE id = 'default'",
+    args: [url, token],
+  });
+  haProbeCache = { at: 0, value: null };
+  return homeAssistantSettings();
+}
+
+let haProbeCache = { at: 0, value: null };
+
+export async function probeHomeAssistant({ url, token, fresh = false } = {}) {
+  await ensureTurso();
+  const stored = await readHomeAssistant();
+  const target = url != null && String(url).trim() !== "" ? normalizeHaUrl(url) : stored.url;
+  const secret = token != null && String(token).trim() !== "" ? String(token).trim() : stored.token;
+  if (!target || !secret) {
+    return { configured: false, ok: false, state: "missing", url: target, version: "", location: "", message: "URL ou jeton manquant." };
+  }
+  const cacheKey = `${target}|${secret.slice(-6)}`;
+  if (!fresh && haProbeCache.value && haProbeCache.key === cacheKey && Date.now() - haProbeCache.at < 20_000) {
+    return haProbeCache.value;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const response = await fetch(`${target}/api/`, {
+      headers: { Authorization: `Bearer ${secret}`, Accept: "application/json" },
+      signal: controller.signal,
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const denied = {
+        configured: true,
+        ok: false,
+        state: response.status === 401 || response.status === 403 ? "denied" : "down",
+        url: target,
+        version: "",
+        location: "",
+        message: typeof body.message === "string" ? body.message : `HTTP ${response.status}`,
+      };
+      haProbeCache = { at: Date.now(), key: cacheKey, value: denied };
+      return denied;
+    }
+    let version = "";
+    let location = "";
+    try {
+      const config = await fetch(`${target}/api/config`, {
+        headers: { Authorization: `Bearer ${secret}`, Accept: "application/json" },
+        signal: controller.signal,
+      });
+      if (config.ok) {
+        const info = await config.json();
+        version = String(info.version || "");
+        location = String(info.location_name || "");
+      }
+    } catch {
+      /* la racine API suffit */
+    }
+    const ok = {
+      configured: true,
+      ok: true,
+      state: "up",
+      url: target,
+      version,
+      location,
+      message: typeof body.message === "string" ? body.message : "Connecté",
+    };
+    haProbeCache = { at: Date.now(), key: cacheKey, value: ok };
+    return ok;
+  } catch {
+    const down = {
+      configured: true,
+      ok: false,
+      state: "unreachable",
+      url: target,
+      version: "",
+      location: "",
+      message: "Home Assistant injoignable.",
+    };
+    haProbeCache = { at: Date.now(), key: cacheKey, value: down };
+    return down;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function hourBuckets(count) {
+  const now = new Date();
+  now.setMinutes(0, 0, 0);
+  const buckets = [];
+  for (let i = count - 1; i >= 0; i -= 1) {
+    const at = new Date(now.getTime() - i * 3_600_000);
+    const key = at.toISOString().slice(0, 13);
+    buckets.push({
+      at: key,
+      label: `${at.getUTCHours().toString().padStart(2, "0")}h`,
+      production: 0,
+      lab: 0,
+    });
+  }
+  return buckets;
+}
+
+export async function dashboardSnapshot() {
+  await ensureTurso();
+  const projects = await listProjects();
+  const devices = await listDevices();
+  const stageOf = new Map(projects.map((project) => [project.id, project.stage === "lab" ? "lab" : "production"]));
+  function pack(stage) {
+    const list = devices.filter((device) => (stageOf.get(device.projectId) || "production") === stage);
+    return {
+      online: list.filter((device) => device.online).length,
+      offline: list.filter((device) => !device.online).length,
+      alerting: list.filter((device) => device.alerting).length,
+      total: list.length,
+      devices: list.slice(0, 6).map((device) => ({
+        id: device.id,
+        name: device.name,
+        online: device.online,
+        alerting: device.alerting,
+        lastSeenAt: device.lastSeenAt,
+        chip: device.chip,
+      })),
+    };
+  }
+  const since = new Date(Date.now() - 12 * 3_600_000).toISOString();
+  const rows = await db().execute({
+    sql: `SELECT t.at AS at, d.project_id AS project_id
+          FROM device_telemetry t
+          JOIN devices d ON d.id = t.device_id
+          WHERE t.at >= ?
+          ORDER BY t.at`,
+    args: [since],
+  });
+  const series = hourBuckets(12);
+  const index = new Map(series.map((bucket, i) => [bucket.at, i]));
+  for (const row of rows.rows) {
+    const slot = index.get(String(row.at || "").slice(0, 13));
+    if (slot == null) continue;
+    const stage = stageOf.get(row.project_id ? String(row.project_id) : "") || "production";
+    if (stage === "lab") series[slot].lab += 1;
+    else series[slot].production += 1;
+  }
+  let mqtt = { mqtt: false, state: "unknown", host: "", port: 0, transport: "" };
+  try {
+    const status = await mqttStatus({ timeoutMs: 1800 });
+    const settings = await readDeviceSettings();
+    mqtt = {
+      mqtt: Boolean(status.mqtt),
+      state: status.state || "unknown",
+      host: settings.mqttHost,
+      port: settings.mqttPort,
+      transport: status.transport || "",
+    };
+  } catch {
+    mqtt = { mqtt: false, state: "unreachable", host: "", port: 0, transport: "" };
+  }
+  let homeAssistant = { configured: false, ok: false, state: "missing", url: "", version: "", location: "", message: "" };
+  try {
+    homeAssistant = await probeHomeAssistant();
+  } catch (err) {
+    homeAssistant = {
+      configured: false,
+      ok: false,
+      state: "down",
+      url: "",
+      version: "",
+      location: "",
+      message: err instanceof Error ? err.message : "Lecture impossible.",
+    };
+  }
+  return { production: pack("production"), lab: pack("lab"), series, mqtt, homeAssistant };
 }

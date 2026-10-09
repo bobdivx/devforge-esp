@@ -36,8 +36,8 @@ export function canEnter(role: Role, space: Space): boolean {
 }
 
 export const SPACE_TILES: Tile[] = [
-  { href: "/flotte", title: "Flotte", hint: "Appareils ESP" },
-  { href: "/projets", title: "Projets", hint: "Configurations" },
+  { href: "/projets", title: "Production", hint: "Installations en service" },
+  { href: "/lab", title: "Lab", hint: "Essais" },
   { href: "/admin", title: "Admin", hint: "Plateforme" },
 ];
 
@@ -56,6 +56,7 @@ export const ADMIN_TILES: Tile[] = [
   { href: "/admin", title: "Administration", hint: "Menu" },
   { href: "/admin/comptes", title: "Comptes", hint: "Utilisateurs" },
   { href: "/admin/mqtt", title: "MQTT", hint: "Courtier et test" },
+  { href: "/admin/home-assistant", title: "Home Assistant", hint: "Jeton et lien" },
   { href: "/admin/reglages", title: "Réglages", hint: "Défauts firmware" },
   { href: "/admin/firmwares", title: "Firmwares", hint: "Artefacts OTA" },
 ];

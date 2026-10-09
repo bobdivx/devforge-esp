@@ -1,12 +1,12 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
-import { HomeSpaces } from "../islands/Spaces";
+import { HomeDashboard } from "../islands/HomeDashboard";
 ---
 
 <BaseLayout
   title="Accueil"
   kicker="DevForgeESP"
-  lede="Production pour les installations en service, lab pour les essais. Une carte flashée reste hors ligne tant qu’elle n’a pas rejoint le courtier MQTT."
+  lede="Statut des cartes en production et au lab, courtier MQTT, et lien Home Assistant."
 >
-  <HomeSpaces client:load />
+  <HomeDashboard client:load />
 </BaseLayout>
