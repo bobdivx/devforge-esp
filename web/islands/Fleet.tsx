@@ -305,9 +305,9 @@ export function Fleet() {
             value={device.online ? "En ligne" : "Hors ligne"}
             danger={device.alerting}
             warn={!device.online}
-            actionLabel="Détail"
-            onAction={() => setSelected(device)}
-            onClick={() => setSelected(device)}
+            actionLabel="Ouvrir"
+            onAction={() => location.assign(`/flotte/${encodeURIComponent(device.id)}`)}
+            onClick={() => location.assign(`/flotte/${encodeURIComponent(device.id)}`)}
           />
         ))}
       </div>
