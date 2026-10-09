@@ -73,12 +73,24 @@ function boardOf(chip: string): BoardKind {
 
 const RESERVED = new Set(["flash", "composants", "nouveau", "fiche"]);
 
+function browserLocation(): Location | null {
+  const loc = (globalThis as { location?: Location }).location;
+  return loc && typeof loc.pathname === "string" ? loc : null;
+}
+
 function resolveDeviceId(deviceId: string): string {
   if (deviceId) return deviceId;
-  if (typeof location === "undefined") return "";
-  const parts = location.pathname.split("/").filter(Boolean);
+  const loc = browserLocation();
+  if (!loc) return "";
+  const parts = loc.pathname.split("/").filter(Boolean);
   if (parts[0] === "flotte" && parts[1] && !RESERVED.has(parts[1])) return decodeURIComponent(parts[1]);
-  return new URLSearchParams(location.search).get("id") || "";
+  return new URLSearchParams(loc.search).get("id") || "";
+}
+
+function initialTab(): Tab {
+  const loc = browserLocation();
+  const value = (loc ? new URLSearchParams(loc.search).get("onglet") : "") || "donnees";
+  return TABS.some((item) => item.id === value) ? (value as Tab) : "donnees";
 }
 
 function relativeSeen(value: string | null): string {
@@ -150,8 +162,7 @@ function stubYaml(desk: Desk): string {
 export function DeviceDesk({ deviceId }: { deviceId: string }) {
   const id = resolveDeviceId(deviceId);
   const guard = useGuard("flotte");
-  const initial = (new URLSearchParams(location.search).get("onglet") || "donnees") as Tab;
-  const [tab, setTab] = useState<Tab>(TABS.some((item) => item.id === initial) ? initial : "donnees");
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [desk, setDesk] = useState<Desk | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -194,7 +205,9 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
 
   function openTab(next: Tab) {
     setTab(next);
-    const url = new URL(location.href);
+    const loc = browserLocation();
+    if (!loc) return;
+    const url = new URL(loc.href);
     url.searchParams.set("onglet", next);
     history.replaceState(null, "", url);
   }
@@ -240,9 +253,10 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
     setBusy("ota");
     setMsg(null);
     try {
+      const loc = browserLocation();
       const result = await apiJson<{ warning?: string | null }>(`/api/admin/devices/${encodeURIComponent(desk.id)}/ota`, {
         method: "POST",
-        body: JSON.stringify({ origin: location.origin, chip: desk.chip }),
+        body: JSON.stringify({ origin: loc?.origin || "", chip: desk.chip }),
       });
       setMsg(result.warning || "OTA demandé.");
     } catch (err) {
@@ -276,7 +290,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
     setBusy("delete");
     try {
       await apiJson(`/api/devices/${encodeURIComponent(desk.id)}`, { method: "DELETE" });
-      location.assign("/flotte");
+      browserLocation()?.assign("/flotte");
     } catch (err) {
       setMsg(err instanceof Error ? err.message : "Suppression impossible.");
       setBusy("");
