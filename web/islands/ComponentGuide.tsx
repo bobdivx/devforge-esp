@@ -25,6 +25,8 @@ import {
   type BoardPad,
 } from "../lib/esp-pinout";
 import { pinLabel, type BoardKind } from "../lib/esp-wiring";
+import { resolveVariant, variantsFor, type BoardVariantId } from "../lib/esp-boards";
+import type { BoardRef } from "../lib/esp-pinout";
 
 const ROLE_COLOR = WIRE_COLORS;
 
@@ -40,11 +42,15 @@ interface RoutedWire {
   componentName: string;
 }
 
-function gpioOf(wire: WirePin, board: BoardKind): number | undefined {
-  return board === "ESP8266" ? wire.gpioEsp8266 : wire.gpioEsp32;
+function familyOf(board: BoardRef): BoardKind {
+  return resolveVariant(board).family;
 }
 
-function resolveWirePad(board: BoardKind, wire: WirePin): BoardPad | undefined {
+function gpioOf(wire: WirePin, board: BoardRef): number | undefined {
+  return familyOf(board) === "ESP8266" ? wire.gpioEsp8266 : wire.gpioEsp32;
+}
+
+function resolveWirePad(board: BoardRef, wire: WirePin): BoardPad | undefined {
   if (wire.role === "vcc") return resolvePowerPad(board, wire.label);
   if (wire.role === "gnd") return resolvePadForRole(board, "gnd");
   const gpio = gpioOf(wire, board);
@@ -52,7 +58,7 @@ function resolveWirePad(board: BoardKind, wire: WirePin): BoardPad | undefined {
   return resolvePadForRole(board, wire.role, gpio);
 }
 
-function buildRoutes(board: BoardKind, components: EspComponent[]): RoutedWire[] {
+function buildRoutes(board: BoardRef, components: EspComponent[]): RoutedWire[] {
   const wired = components.filter((c) => c.wires.length > 0);
   const routes: RoutedWire[] = [];
   let moduleIndex = 0;
@@ -83,10 +89,11 @@ function buildRoutes(board: BoardKind, components: EspComponent[]): RoutedWire[]
   return routes;
 }
 
-function BoardSvg({ board, highlightIds }: { board: BoardKind; highlightIds: Set<string> }) {
+function BoardSvg({ board, highlightIds }: { board: BoardRef; highlightIds: Set<string> }) {
+  const variant = resolveVariant(board);
   const m = layoutMetrics(board);
   const pads = padsForBoard(board);
-  const is8266 = board === "ESP8266";
+  const is8266 = variant.family === "ESP8266";
 
   return (
     <g>
@@ -107,7 +114,7 @@ function BoardSvg({ board, highlightIds }: { board: BoardKind; highlightIds: Set
         font-family="Syne, sans-serif"
         font-weight="700"
       >
-        {is8266 ? "NodeMCU" : "ESP32 DevKit"}
+        {variant.title}
       </text>
       <text
         x={m.boardX + 16}
@@ -116,7 +123,7 @@ function BoardSvg({ board, highlightIds }: { board: BoardKind; highlightIds: Set
         font-size="9"
         font-family="DM Sans, sans-serif"
       >
-        {is8266 ? "ESP8266 · silkscreen D0–D8" : "DevKit V1 · USB bas"}
+        {variant.subtitle}
       </text>
 
       {pads.map((pad) => {
@@ -190,9 +197,10 @@ export function ComponentWiringSchema({
   board,
   componentIds,
 }: {
-  board: BoardKind;
+  board: BoardRef;
   componentIds: string[];
 }) {
+  const variant = resolveVariant(board);
   const components = componentIds.map(componentById).filter(Boolean) as EspComponent[];
   const wired = components.filter((c) => c.wires.length > 0);
   const m = layoutMetrics(board);
@@ -284,7 +292,7 @@ export function ComponentWiringSchema({
         })}
       </svg>
       <p class="mt-2 px-1 text-xs text-base-content/55">
-        Schéma fidèle au silkscreen {board === "ESP8266" ? "NodeMCU (D0–D8)" : "ESP32-DevKit V1"} — broches alimentations et GPIO réelles.
+        Schéma fidèle au silkscreen {variant.title} — {variant.source}.
       </p>
     </div>
   );
@@ -407,13 +415,22 @@ export function ComponentPicker({
   );
 }
 
-export function WiringGuide({ board, componentIds }: { board: BoardKind; componentIds: string[] }) {
+export function WiringGuide({
+  board,
+  boardId,
+  componentIds,
+}: {
+  board: BoardKind;
+  boardId?: BoardVariantId;
+  componentIds: string[];
+}) {
+  const ref: BoardRef = boardId ?? board;
   const tips = wiringTips(componentIds);
   const components = componentIds.map(componentById).filter(Boolean) as EspComponent[];
 
   return (
     <div class="flex flex-col gap-4">
-      <ComponentWiringSchema board={board} componentIds={componentIds} />
+      <ComponentWiringSchema board={ref} componentIds={componentIds} />
 
       {components.length ? (
         <div class="flex flex-col gap-3">
@@ -431,10 +448,12 @@ export function WiringGuide({ board, componentIds }: { board: BoardKind; compone
               {c.wires.length ? (
                 <ul class="mt-3 flex flex-col gap-1.5 font-mono text-sm">
                   {c.wires.map((w) => {
-                    const gpio = board === "ESP8266" ? w.gpioEsp8266 : w.gpioEsp32;
+                    const gpio = familyOf(ref) === "ESP8266" ? w.gpioEsp8266 : w.gpioEsp32;
+                    const pad = gpio != null ? resolveVariant(ref).pads.find((item) => item.gpio === gpio) : undefined;
                     return (
                       <li key={w.role + w.label} class="rounded-xl bg-base-200/70 px-3 py-2">
                         <span style={{ color: ROLE_COLOR[w.role] }}>{w.label}</span>
+                        {pad ? ` · ${pad.silk}` : ""}
                         {gpio != null ? ` · ${pinLabel(board, gpio)}` : ""}
                       </li>
                     );
@@ -464,6 +483,7 @@ export function WiringGuide({ board, componentIds }: { board: BoardKind; compone
 /** Catalogue plein écran (page Flotte → Composants). */
 export function ComponentsCatalog() {
   const [board, setBoard] = useState<BoardKind>("ESP32");
+  const [boardId, setBoardId] = useState<BoardVariantId>("esp32-devkit-v1-30");
   const [selected, setSelected] = useState<string[]>(["wifi", "mqtt", "ds18b20"]);
 
   return (
@@ -474,18 +494,30 @@ export function ComponentsCatalog() {
             key={kind}
             type="button"
             class={`btn min-h-11 rounded-2xl ${board === kind ? "btn-primary" : "btn-outline"}`}
-            onClick={() => setBoard(kind)}
+            onClick={() => {
+              setBoard(kind);
+              setBoardId(kind === "ESP8266" ? "esp8266-nodemcu" : "esp32-devkit-v1-30");
+            }}
           >
             {kind}
           </button>
         ))}
+        <select
+          class="select select-bordered min-h-11 bg-base-100"
+          value={boardId}
+          onChange={(event) => setBoardId((event.currentTarget as HTMLSelectElement).value as BoardVariantId)}
+        >
+          {variantsFor(board).map((item) => (
+            <option key={item.id} value={item.id}>{item.title}</option>
+          ))}
+        </select>
         <a class="btn btn-outline min-h-11 rounded-2xl" href="/flotte/flash">
           Continuer vers le flash
         </a>
       </div>
 
       <ComponentPicker board={board} selected={selected} onChange={setSelected} />
-      <WiringGuide board={board} componentIds={selected} />
+      <WiringGuide board={board} boardId={boardId} componentIds={selected} />
 
       <p class="text-xs text-base-content/55">
         Catalogue DevForgeESP ({ESP_COMPONENTS.length} modules guidés). Les fiches détaillées restent sur{" "}

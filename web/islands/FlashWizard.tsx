@@ -30,6 +30,12 @@ import {
   type WizardStepId,
 } from "../lib/esp-wiring";
 import { ComponentPicker, WiringGuide } from "./ComponentGuide";
+import {
+  BOARD_VARIANTS,
+  DEFAULT_VARIANT,
+  variantsFor,
+  type BoardVariantId,
+} from "../lib/esp-boards";
 
 function Field({ label, children }: { label: string; children: ComponentChildren }) {
   return (
@@ -204,6 +210,7 @@ export function FlashWizard(props: FlashWizardProps) {
   const [chipName, setChipName] = useState<string | null>(null);
   const [chipError, setChipError] = useState<string | null>(null);
   const [installerOpened, setInstallerOpened] = useState<string | null>(null);
+  const [boardVariant, setBoardVariant] = useState<BoardVariantId>(DEFAULT_VARIANT[props.board]);
 
   const needsDallas =
     needsDallasFromComponents(props.componentIds) || profileNeedsDallas(props.profile);
@@ -236,8 +243,12 @@ export function FlashWizard(props: FlashWizardProps) {
   const usbReady = Boolean(probe && probe.ok);
   const showDriverInstallers = Boolean(probe && !probe.ok);
 
-  function applyBoard(kind: BoardKind) {
+  function applyBoard(kind: BoardKind, variant?: BoardVariantId) {
     props.onBoard(kind);
+    const next = variant && variantsFor(kind).some((item) => item.id === variant)
+      ? variant
+      : DEFAULT_VARIANT[kind];
+    setBoardVariant(next);
     const options = pinOptions(kind);
     if (!options.some((pin) => pin.gpio === props.gpio)) {
       props.onGpio(options[0]?.gpio ?? 4);
@@ -253,7 +264,7 @@ export function FlashWizard(props: FlashWizardProps) {
       if (detected.ok) {
         setChipAuto(detected.family);
         setChipName(detected.name);
-        applyBoard(detected.family);
+        applyBoard(detected.family, DEFAULT_VARIANT[detected.family]);
         props.onStatus(`Carte ${detected.name} détectée`);
         go("board");
       } else {
@@ -519,6 +530,28 @@ export function FlashWizard(props: FlashWizardProps) {
                 : "Le type se lit sur la puce via USB après le test du port. Vous pouvez aussi choisir à la main."}
             </p>
           )}
+          <label class="flex flex-col gap-1.5 text-sm">
+            <span class="font-medium">Modèle de carte</span>
+            <select
+              class="select select-bordered min-h-11 w-full bg-base-100"
+              value={boardVariant}
+              onChange={(event) => {
+                const id = (event.currentTarget as HTMLSelectElement).value as BoardVariantId;
+                const found = BOARD_VARIANTS.find((item) => item.id === id);
+                if (found) applyBoard(found.family, found.id);
+              }}
+            >
+              {BOARD_VARIANTS.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.title} — {item.modules[0]}
+                </option>
+              ))}
+            </select>
+            <span class="text-xs text-base-content/60">
+              {BOARD_VARIANTS.find((item) => item.id === boardVariant)?.subtitle} L’USB identifie la puce, pas le connecteur : un WROOM-32B 30 broches n’a pas le même silkscreen qu’un DevKitC 38 broches.
+            </span>
+          </label>
+
           <div class="grid gap-3 sm:grid-cols-2">
             {(["ESP32", "ESP8266"] as BoardKind[]).map((kind) => {
               const active = props.board === kind;
@@ -610,7 +643,7 @@ export function FlashWizard(props: FlashWizardProps) {
           <p class="text-sm text-base-content/65">
             Suivez le schéma pour chaque module sélectionné, puis branchez l’USB pour flasher.
           </p>
-          <WiringGuide board={props.board} componentIds={props.componentIds} />
+          <WiringGuide board={props.board} boardId={boardVariant} componentIds={props.componentIds} />
           {needsDallas && !props.componentIds.includes("ds18b20") ? (
             <WiringSchema board={props.board} gpio={props.gpio} showDallas />
           ) : null}
@@ -654,7 +687,7 @@ export function FlashWizard(props: FlashWizardProps) {
             </Field>
           ) : null}
           {props.componentIds.length ? (
-            <WiringGuide board={props.board} componentIds={props.componentIds} />
+            <WiringGuide board={props.board} boardId={boardVariant} componentIds={props.componentIds} />
           ) : (
             <WiringSchema board={props.board} gpio={props.gpio} showDallas={needsDallas} />
           )}
