@@ -1,0 +1,20 @@
+{
+	"pid": 199721,
+	"port": 21469,
+	"url": "http://localhost:21469",
+	"urls": {
+		"local": [
+			"http://localhost:21469/"
+		],
+		"network": [
+			"http://172.17.0.6:21469/",
+			"http://172.26.0.5:21469/"
+		],
+		"networkInterfaceNames": [
+			"eth0",
+			"eth1"
+		]
+	},
+	"background": true,
+	"startedAt": "2026-10-09T21:06:05.930Z"
+}
