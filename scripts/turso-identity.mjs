@@ -3,6 +3,7 @@ import { createHash, pbkdf2Sync, randomBytes, timingSafeEqual } from "node:crypt
 const COOKIE = "dfesp_session";
 const ROLES = new Set(["admin", "owner", "staff", "guest"]);
 const SESSION_DAYS = 30;
+const PLATFORM_ADMINS = new Set(["bobdivx@gmail.com"]);
 
 function fail(status, message) {
   const error = new Error(message);
@@ -34,6 +35,10 @@ function cleanEmail(value) {
     !/\s/.test(email);
   if (!ok) throw fail(400, "Adresse email invalide.");
   return email;
+}
+
+function roleForEmail(email) {
+  return PLATFORM_ADMINS.has(email) ? "admin" : "owner";
 }
 
 function cleanPassword(value) {
@@ -116,9 +121,14 @@ export async function ensureIdentity(connection) {
   await seedIdentity(connection);
 }
 
-/** Plus de compte seed : le premier admin se crée via /demarrage. */
-async function seedIdentity(_connection) {
-  /* no-op */
+/** Le compte plateforme reste admin, même s'il a été créé en owner via l'inscription. */
+async function seedIdentity(connection) {
+  for (const email of PLATFORM_ADMINS) {
+    await connection.execute({
+      sql: "UPDATE users SET role = 'admin', disabled = 0 WHERE email = ? AND role != 'admin'",
+      args: [email],
+    });
+  }
 }
 
 export async function setupNeeded() {
@@ -285,10 +295,11 @@ export async function signup(input) {
   if (Number(existing.rows[0].n) > 0) throw fail(400, "Un compte existe déjà avec cet email.");
   const userId = `usr-${Date.now().toString(36)}`;
   const now = new Date().toISOString();
+  const role = roleForEmail(email);
   try {
     await connection.execute({
-      sql: "INSERT INTO users (id, email, name, password_hash, role, disabled, created_at) VALUES (?, ?, ?, ?, 'owner', 0, ?)",
-      args: [userId, email, name, hashPassword(password), now],
+      sql: "INSERT INTO users (id, email, name, password_hash, role, disabled, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)",
+      args: [userId, email, name, hashPassword(password), role, now],
     });
   } catch (error) {
     if (String(error?.message || "").toLowerCase().includes("unique")) {
@@ -314,7 +325,7 @@ export async function createUser(input) {
   const name = required(input?.name, "Le nom", 80);
   const email = cleanEmail(input?.email);
   const password = cleanPassword(input?.password);
-  const role = String(input?.role || "staff");
+  const role = PLATFORM_ADMINS.has(email) ? "admin" : String(input?.role || "staff");
   if (!ROLES.has(role)) throw fail(400, "Rôle inconnu.");
   const userId = `usr-${Date.now().toString(36)}`;
   const now = new Date().toISOString();
@@ -337,14 +348,18 @@ export async function updateUser(id, patch, actorId = "") {
   const userId = String(id || "");
   if (!userId) throw fail(400, "Identifiant manquant.");
   const known = await connection.execute({
-    sql: "SELECT id, role FROM users WHERE id = ?",
+    sql: "SELECT id, role, email FROM users WHERE id = ?",
     args: [userId],
   });
   if (!known.rows[0]) throw fail(404, "Compte introuvable.");
+  const email = String(known.rows[0].email || "");
 
   if (patch?.role != null) {
     const role = String(patch.role);
     if (!ROLES.has(role)) throw fail(400, "Rôle inconnu.");
+    if (PLATFORM_ADMINS.has(email) && role !== "admin") {
+      throw fail(400, "Le compte plateforme reste administrateur.");
+    }
     if (actorId && actorId === userId && role !== "admin") {
       throw fail(400, "Vous ne pouvez pas retirer votre propre accès admin.");
     }
@@ -365,6 +380,9 @@ export async function updateUser(id, patch, actorId = "") {
   }
 
   if (patch?.disabled != null) {
+    if (PLATFORM_ADMINS.has(email) && patch.disabled) {
+      throw fail(400, "Le compte plateforme ne peut pas être désactivé.");
+    }
     if (actorId && actorId === userId && patch.disabled) {
       throw fail(400, "Vous ne pouvez pas désactiver votre propre compte.");
     }
