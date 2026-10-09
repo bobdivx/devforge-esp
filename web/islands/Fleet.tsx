@@ -198,6 +198,25 @@ export function Fleet() {
     }
   }
 
+  async function moveTo(projectId: string) {
+    if (!selected || !projectId) return;
+    setActionBusy("move");
+    setActionMsg(null);
+    try {
+      const next = await apiJson<Device>(`/api/devices/${encodeURIComponent(selected.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ projectId }),
+      });
+      setSelected(next);
+      setActionMsg(projectId === "prj-lab" ? "Renvoyé au lab." : "Passé en production.");
+      await reload();
+    } catch (err) {
+      setActionMsg(err instanceof Error ? err.message : "Déplacement impossible.");
+    } finally {
+      setActionBusy("");
+    }
+  }
+
   async function removeSelected() {
     if (!selected) return;
     const label = selected.name || selected.deviceKey;
@@ -307,9 +326,9 @@ export function Fleet() {
             <Bell size={18} aria-hidden="true" />
             Alertes
           </button>
-          <a class="dock-item" href="/projets">
+          <a class="dock-item" href="/lab">
             <FolderKanban size={18} aria-hidden="true" />
-            Projets
+            Lab
           </a>
           <a class="dock-item" href="/accueil">
             <Ellipsis size={18} aria-hidden="true" />
@@ -387,6 +406,14 @@ export function Fleet() {
             </button>
           </div>
 
+          <div class="flex flex-wrap gap-2">
+            <button class="quick-btn quick-btn-ghost" type="button" disabled={actionBusy !== ""} onClick={() => void moveTo("prj-lab")}>
+              {actionBusy === "move" ? "…" : "Renvoyer au lab"}
+            </button>
+            <a class="quick-btn quick-btn-ghost" href="/projets">
+              Choisir une production
+            </a>
+          </div>
           <a class="quick-btn quick-btn-primary" href={`/flotte/flash?device=${encodeURIComponent(selected.id)}`}>
             Flash USB
           </a>

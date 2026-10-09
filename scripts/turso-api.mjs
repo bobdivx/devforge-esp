@@ -240,10 +240,17 @@ async function routeTurso(req, res, next) {
       json(res, 200, await removeDevice(decodeURIComponent(oneFleetDevice[1])));
       return;
     }
+    if (oneFleetDevice && method === "PATCH") {
+      await requireFleetSession(req);
+      const body = await readJson(req);
+      json(res, 200, await updateDevice(decodeURIComponent(oneFleetDevice[1]), body));
+      return;
+    }
 
     if (path === "/api/projects" && method === "GET") {
       await requireAuthSession(req);
-      json(res, 200, await listProjects());
+      const url = new URL(req.url || "/", "http://local");
+      json(res, 200, await listProjects(url.searchParams.get("stage") || ""));
       return;
     }
 

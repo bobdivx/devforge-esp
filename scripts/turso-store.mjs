@@ -201,7 +201,23 @@ async function migrate() {
   await ensureIdentity(connection);
   await migrateLegacyKeys(connection);
   await seedFirmwares(connection);
+  await seedSpaces(connection);
   startLive();
+}
+
+async function seedSpaces(connection) {
+  try {
+    await connection.execute("ALTER TABLE projects ADD COLUMN stage TEXT NOT NULL DEFAULT 'production'");
+  } catch {
+    /* colonne déjà là */
+  }
+  const now = new Date().toISOString();
+  await connection.execute({
+    sql: "INSERT OR IGNORE INTO projects (id, name, description, created_at, stage) VALUES ('prj-lab', 'Lab', 'Cartes d’essai, flash et radars. Rien ici n’est en production.', ?, 'lab')",
+    args: [now],
+  });
+  await connection.execute("UPDATE projects SET stage = 'production' WHERE stage IS NULL OR stage = ''");
+  await connection.execute("UPDATE devices SET project_id = 'prj-lab' WHERE project_id IS NULL OR project_id = ''");
 }
 
 async function migrateLegacyKeys(connection) {
@@ -585,11 +601,9 @@ export async function addDevice({ name, profile, chip, projectId } = {}) {
   const label = clip(name, 80) || key;
   const kind = clip(profile || "generic", 40) || "generic";
   const board = clip(chip || "", 32);
-  const project = projectId ? String(projectId) : null;
-  if (project) {
-    const known = await db().execute({ sql: "SELECT id FROM projects WHERE id = ?", args: [project] });
-    if (!known.rows[0]) throw fail(400, "Projet inconnu.");
-  }
+  let project = projectId ? String(projectId) : "prj-lab";
+  const known = await db().execute({ sql: "SELECT id FROM projects WHERE id = ?", args: [project] });
+  if (!known.rows[0]) project = "prj-lab";
   const now = new Date().toISOString();
   await db().execute({
     sql: `INSERT INTO devices
@@ -861,17 +875,25 @@ export async function sendDeviceCmd(id, cmd) {
 }
 
 function projectJson(row) {
+  const stage = String(row.stage || "production") === "lab" ? "lab" : "production";
   return {
     id: String(row.id),
     name: String(row.name),
     description: String(row.description || ""),
+    stage,
     createdAt: String(row.created_at),
   };
 }
 
-export async function listProjects() {
+export async function listProjects(stage = "") {
   await ensureTurso();
-  const rows = await db().execute("SELECT id, name, description, created_at FROM projects ORDER BY name");
+  const wanted = stage === "lab" || stage === "production" ? stage : "";
+  const rows = wanted
+    ? await db().execute({
+        sql: "SELECT id, name, description, created_at, stage FROM projects WHERE stage = ? ORDER BY name",
+        args: [wanted],
+      })
+    : await db().execute("SELECT id, name, description, created_at, stage FROM projects ORDER BY stage, name");
   const projects = [];
   for (const row of rows.rows) {
     const stats = await db().execute({
@@ -888,17 +910,18 @@ export async function listProjects() {
   return projects;
 }
 
-export async function addProject({ name, description } = {}) {
+export async function addProject({ name, description, stage } = {}) {
   await ensureTurso();
   const label = clip(name, 80);
   if ([...label].length < 2) throw fail(400, "Le nom est obligatoire.");
+  const space = stage === "lab" ? "lab" : "production";
   const id = `prj-${randomUUID().slice(0, 12)}`;
   const now = new Date().toISOString();
   await db().execute({
-    sql: "INSERT INTO projects (id, name, description, created_at) VALUES (?, ?, ?, ?)",
-    args: [id, label, clip(description || "", 400), now],
+    sql: "INSERT INTO projects (id, name, description, created_at, stage) VALUES (?, ?, ?, ?, ?)",
+    args: [id, label, clip(description || "", 400), now, space],
   });
-  return { id, name: label, description: clip(description || "", 400), createdAt: now, deviceCount: 0, onlineCount: 0 };
+  return { id, name: label, description: clip(description || "", 400), stage: space, createdAt: now, deviceCount: 0, onlineCount: 0 };
 }
 
 export async function updateProject(id, patch = {}) {

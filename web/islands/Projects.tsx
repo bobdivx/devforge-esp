@@ -8,13 +8,14 @@ interface Project {
   id: string;
   name: string;
   description: string;
+  stage?: string;
   deviceCount: number;
   onlineCount: number;
   createdAt: string;
 }
 
-export function Projects() {
-  const guard = useGuard("projets");
+export function Projects({ stage = "production" }: { stage?: "production" | "lab" }) {
+  const guard = useGuard(stage === "lab" ? "flotte" : "projets");
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -24,7 +25,7 @@ export function Projects() {
   const [showCreate, setShowCreate] = useState(false);
 
   async function reload() {
-    const list = await apiJson<Project[]>("/api/projects");
+    const list = await apiJson<Project[]>(`/api/projects?stage=${stage}`);
     setProjects(list);
   }
 
@@ -50,7 +51,7 @@ export function Projects() {
     try {
       await apiJson("/api/projects", {
         method: "POST",
-        body: JSON.stringify({ name, description }),
+        body: JSON.stringify({ name, description, stage }),
       });
       setName("");
       setDescription("");
@@ -71,7 +72,11 @@ export function Projects() {
       <Banner message={error} />
       <div class="flex flex-wrap items-center justify-between gap-3">
         <p class="text-sm text-base-content/65">
-          {projects.length === 0 ? "Aucun projet pour le moment." : `${projects.length} projet${projects.length > 1 ? "s" : ""}`}
+          {projects.length === 0
+            ? stage === "lab"
+              ? "Le lab est vide."
+              : "Aucune installation en production."
+            : `${projects.length} projet${projects.length > 1 ? "s" : ""}`}
         </p>
         <button class="btn btn-primary min-h-11 rounded-2xl" type="button" onClick={() => setShowCreate((v) => !v)}>
           <Plus size={18} aria-hidden="true" />
@@ -109,7 +114,7 @@ export function Projects() {
             tile={{
               href: `/flotte?projet=${encodeURIComponent(project.id)}`,
               title: project.name,
-              hint: project.description || "Projet",
+              hint: project.description || (stage === "lab" ? "Essais" : "Production"),
             }}
             status={
               project.deviceCount === 0
@@ -126,7 +131,9 @@ export function Projects() {
             </span>
             <span class="mt-auto block w-full">
               <span class="block font-display text-base font-bold">Aucun projet</span>
-              <span class="mt-0.5 block text-xs text-base-content/55">Créez-en un pour regrouper la flotte</span>
+              <span class="mt-0.5 block text-xs text-base-content/55">
+                {stage === "lab" ? "Les cartes flashées arrivent ici" : "Créez un site ou une installation"}
+              </span>
             </span>
           </div>
         ) : null}
