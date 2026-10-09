@@ -553,7 +553,23 @@ void serviceSerial() {
     if (c == '\n') {
       serialLine.trim();
       if (serialLine.startsWith("DFESP ")) {
-        if (applyJson(serialLine.substring(6))) {
+        String body = serialLine.substring(6);
+        body.trim();
+        if (body == "status" || body == "STATUS") {
+          Serial.print("DFESP STATE {\"id\":\"");
+          Serial.print(deviceId);
+          Serial.print("\",\"fw\":\"");
+          Serial.print(DFESP_FW_VERSION);
+          Serial.print("\",\"ssid\":\"");
+          Serial.print(ssid);
+          Serial.print("\",\"mqtt\":\"");
+          Serial.print(mqttHost);
+          Serial.print("\",\"wifi\":");
+          Serial.print(WiFi.status() == WL_CONNECTED ? 1 : 0);
+          Serial.print(",\"ip\":\"");
+          Serial.print(WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String(""));
+          Serial.println("\"}");
+        } else if (applyJson(body)) {
           saveConfig();
           Serial.println("DFESP OK");
           scheduleReboot();

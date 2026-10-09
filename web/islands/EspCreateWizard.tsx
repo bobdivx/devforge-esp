@@ -325,7 +325,7 @@ export function EspCreateWizard() {
         <section class="wizard-panel surface p-5 sm:p-6" key="name">
           <p class="page-kicker">Étape 1 · 8</p>
           <h2 class="font-display text-2xl font-bold sm:text-3xl">Comment s’appelle cet ESP ?</h2>
-          <p class="mt-2 text-sm text-base-content/65">Un nom clair pour le retrouver dans la flotte.</p>
+          <p class="mt-2 text-sm text-base-content/65">Un nom clair pour le retrouver dans le lab.</p>
           <Field label="Nom">
             <input
               class="input input-bordered mt-4 min-h-12 w-full rounded-2xl text-base"
@@ -609,7 +609,7 @@ export function EspCreateWizard() {
           ) : null}
           <div class="mt-5 flex flex-wrap gap-2">
             <a class="btn btn-primary min-h-12 rounded-2xl px-6" href="/flotte">
-              Voir la flotte
+              Voir les appareils
             </a>
             <button
               class="btn btn-outline min-h-12 rounded-2xl"

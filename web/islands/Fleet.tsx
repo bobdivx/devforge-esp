@@ -16,6 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { DEVICE_PROFILES } from "../lib/esp-wiring";
 import { apiJson } from "../lib/spaces";
+import { probeUsbDevice } from "../lib/esp32-flash";
 import { DetailSheet, RecordTile, tileGrid } from "./record-tile";
 import { RadarMap, pointsFromTelemetry } from "./RadarMap";
 import { Banner, Loading, Locked, useGuard } from "./Spaces";
@@ -217,6 +218,19 @@ export function Fleet() {
     }
   }
 
+  async function testUsb() {
+    setActionBusy("usb");
+    setActionMsg(null);
+    try {
+      const text = await probeUsbDevice();
+      setActionMsg(text);
+    } catch (err) {
+      setActionMsg(err instanceof Error ? err.message : "Test USB impossible.");
+    } finally {
+      setActionBusy("");
+    }
+  }
+
   async function removeSelected() {
     if (!selected) return;
     const label = selected.name || selected.deviceKey;
@@ -254,7 +268,7 @@ export function Fleet() {
     }
   }
 
-  if (guard.loading || (!ready && !guard.denied)) return <Loading label="Lecture de la flotte…" />;
+  if (guard.loading || (!ready && !guard.denied)) return <Loading label="Lecture des appareils…" />;
   if (guard.denied) return <Locked space="flotte" />;
 
   const chips: { id: Filter; label: string }[] = [
@@ -316,7 +330,7 @@ export function Fleet() {
         <div class="mobile-dock-inner">
           <a class="dock-item is-active" href="/flotte" aria-current="page">
             <Cpu size={18} aria-hidden="true" />
-            Flotte
+            Appareils
           </a>
           <button class="dock-item" type="button" onClick={() => setFilter("online")}>
             <Wifi size={18} aria-hidden="true" />
@@ -414,6 +428,14 @@ export function Fleet() {
               Choisir une production
             </a>
           </div>
+          {!selected.online ? (
+            <p class="rounded-2xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+              Hors ligne : le site ne la voit que si elle publie sur le courtier MQTT (présence, version, mesures). Le Wi‑Fi local seul ne suffit pas. Branchez l’USB pour un test direct.
+            </p>
+          ) : null}
+          <button class="quick-btn quick-btn-ghost" type="button" disabled={actionBusy !== ""} onClick={() => void testUsb()}>
+            {actionBusy === "usb" ? "Lecture USB…" : "Tester en USB"}
+          </button>
           <a class="quick-btn quick-btn-primary" href={`/flotte/flash?device=${encodeURIComponent(selected.id)}`}>
             Flash USB
           </a>

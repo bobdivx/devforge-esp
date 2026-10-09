@@ -41,19 +41,10 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
               </span>
               <span class="truncate font-display text-lg font-bold tracking-tight">DevForgeESP</span>
             </a>
-            <nav class="flex shrink-0 items-center gap-1 text-sm font-medium sm:gap-2" aria-label="Navigation">
+            <nav class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-sm font-medium sm:gap-2" aria-label="Navigation">
               <a
                 class:list={[
-                  "rounded-xl px-2.5 py-2 transition-colors sm:px-3",
-                  path.startsWith("/flotte") ? "bg-teal-soft text-teal" : "text-base-content/65 hover:text-primary",
-                ]}
-                href="/flotte"
-              >
-                Flotte
-              </a>
-              <a
-                class:list={[
-                  "rounded-xl px-2.5 py-2 transition-colors sm:px-3",
+                  "shrink-0 rounded-xl px-2.5 py-2 transition-colors sm:px-3",
                   path.startsWith("/projets") ? "bg-teal-soft text-teal" : "text-base-content/65 hover:text-primary",
                 ]}
                 href="/projets"
@@ -62,7 +53,7 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
               </a>
               <a
                 class:list={[
-                  "rounded-xl px-2.5 py-2 transition-colors sm:px-3",
+                  "shrink-0 rounded-xl px-2.5 py-2 transition-colors sm:px-3",
                   path.startsWith("/lab") ? "bg-teal-soft text-teal" : "text-base-content/65 hover:text-primary",
                 ]}
                 href="/lab"
@@ -71,7 +62,16 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
               </a>
               <a
                 class:list={[
-                  "rounded-xl px-2.5 py-2 transition-colors sm:px-3",
+                  "shrink-0 rounded-xl px-2.5 py-2 transition-colors sm:px-3",
+                  path.startsWith("/flotte") ? "bg-teal-soft text-teal" : "text-base-content/65 hover:text-primary",
+                ]}
+                href="/flotte"
+              >
+                Appareils
+              </a>
+              <a
+                class:list={[
+                  "shrink-0 rounded-xl px-2.5 py-2 transition-colors sm:px-3",
                   path.startsWith("/admin") ? "bg-teal-soft text-teal" : "text-base-content/65 hover:text-primary",
                 ]}
                 href="/admin"
@@ -79,7 +79,7 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
                 Admin
               </a>
               <a
-                class="rounded-xl px-2.5 py-2 text-base-content/65 transition-colors hover:text-primary sm:px-3"
+                class="shrink-0 rounded-xl px-2.5 py-2 text-base-content/65 transition-colors hover:text-primary sm:px-3"
                 href="/connexion"
               >
                 Compte

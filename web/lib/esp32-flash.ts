@@ -426,3 +426,25 @@ export async function flashEsp32(
   }
   return heard;
 }
+
+/** Interroge une carte déjà flashée, branchée en USB. Ne change pas ses réglages. */
+export async function probeUsbDevice(): Promise<string> {
+  const nav = navigator as Navigator & SerialNavigator;
+  if (!nav.serial) throw new Error("Le test USB demande Chrome ou Edge.");
+  const port = await nav.serial.requestPort({ filters: SERIAL_FILTERS });
+  await openSerial(port, 115200);
+  const encoder = new TextEncoder();
+  const writer = port.writable?.getWriter();
+  if (!writer) {
+    await port.close().catch(() => undefined);
+    throw new Error("Port USB illisible.");
+  }
+  await writer.write(encoder.encode("DFESP status\n"));
+  writer.releaseLock();
+  const text = await waitBoot(port, 4000);
+  await port.close().catch(() => undefined);
+  const state = text.match(/DFESP STATE \{.*\}/);
+  if (state) return state[0].replace("DFESP STATE ", "");
+  if (/DFESP ready|DFESP boot|DFESP pret/i.test(text)) return text.trim().slice(-400);
+  throw new Error("La carte n’a pas répondu. Laissez-la branchée, firmware 1.3 ou plus.");
+}
