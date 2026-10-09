@@ -1,5 +1,6 @@
 ---
 import "../styles/global.css";
+import { AccountMenu } from "../islands/AccountMenu";
 
 interface Props {
   title?: string;
@@ -81,13 +82,8 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
               >
                 Admin
               </a>
-              <a
-                class="shrink-0 rounded-xl px-2.5 py-2 text-base-content/65 transition-colors hover:text-primary sm:px-3"
-                href="/connexion"
-              >
-                Compte
-              </a>
             </nav>
+            <AccountMenu client:load />
           </header>
           <main class="enter mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 pb-28 pt-5 sm:gap-5 sm:px-8 sm:pt-7 lg:pb-12">
             <header class="page-header">
