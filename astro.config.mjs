@@ -1,7 +1,6 @@
 import { defineConfig } from "astro/config";
 import preact from "@astrojs/preact";
 import tailwindcss from "@tailwindcss/vite";
-import node from "@astrojs/node";
 import { tursoApiPlugin } from "./scripts/turso-api.mjs";
 
 function tursoPath(url = "") {
@@ -73,8 +72,6 @@ export default defineConfig({
     port: 8081,
     strictPort: true,
   },
-  output: "server",
-  adapter: node({ mode: "hybrid" }),
   integrations: [preact()],
   vite: {
     plugins: [tursoApiPlugin(), tailwindcss()],

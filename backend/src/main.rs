@@ -80,7 +80,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // ESP32 MqttTunnel : GET / + Sec-WebSocket-Protocol: mqtt
         .route("/", get(mqtt_ws_or_index))
         .route("/mqtt", get(mqtt_ws))
-        .fallback_service(ServeDir::new(static_dir).append_index_html_on_directories(true))
+        .fallback_service(
+            ServeDir::new(static_dir)
+                .append_index_html_on_directories(true)
+                .not_found_service(get(flotte_fiche_fallback)),
+        )
         .with_state(state);
 
     let listener = TcpListener::bind(("0.0.0.0", api_port)).await?;
@@ -144,5 +148,36 @@ async fn mqtt_ws_or_index(State(app): State<AppState>, req: Request<Body>) -> Re
         )
             .into_response(),
         Err(_) => Redirect::temporary("/accueil/").into_response(),
+    }
+}
+
+/// Les ids d'appareils ne sont pas connus au build. Astro reste statique ;
+/// /flotte/:id sert le même HTML que /flotte/fiche/.
+async fn flotte_fiche_fallback(req: Request<Body>) -> Response {
+    let path = req.uri().path();
+    let parts: Vec<&str> = path
+        .trim_matches('/')
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .collect();
+    let reserved = ["flash", "composants", "nouveau", "fiche"];
+    let device = parts.len() == 2 && parts[0] == "flotte" && !reserved.contains(&parts[1]);
+    if !device {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let static_dir = PathBuf::from(
+        std::env::var("DFESP_STATIC")
+            .or_else(|_| std::env::var("VIGIE_STATIC"))
+            .unwrap_or_else(|_| "dist".into()),
+    );
+    let file = static_dir.join("flotte/fiche/index.html");
+    match tokio::fs::read(&file).await {
+        Ok(bytes) => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            bytes,
+        )
+            .into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
