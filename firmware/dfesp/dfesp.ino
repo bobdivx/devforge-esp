@@ -36,7 +36,7 @@ static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
 // ESP32 et ESP8266. Sur 8266, MQTT en clair (1883) : le WebSocket TLS ne tient pas en memoire.
 // Bibliotheques : PubSubClient, OneWire, DallasTemperature. Serie 115200.
 
-static const char* DFESP_FW_VERSION = "1.6.0-ld2451";
+static const char* DFESP_FW_VERSION = "1.7.0-ld2451";
 
 static const char* DEFAULT_ID = "";
 static const char* DEFAULT_MQTT = "127.0.0.1";
@@ -567,8 +567,12 @@ bool jsonString(const String& json, const char* key, String& out) {
 bool applyJson(const String& json) {
   String value;
   if (jsonString(json, "id", value) && value.length()) deviceId = value;
+  if (jsonString(json, "device_id", value) && value.length()) deviceId = value;
+  if (jsonString(json, "device_token", value) && value.length()) deviceToken = value;
   if (jsonString(json, "mqtt", value) && value.length()) mqttHost = value;
+  if (jsonString(json, "mqtt_host", value) && value.length()) mqttHost = value;
   if (jsonString(json, "port", value) && value.toInt() > 0) mqttPort = (uint16_t)value.toInt();
+  if (jsonString(json, "mqtt_port", value) && value.toInt() > 0) mqttPort = (uint16_t)value.toInt();
   if (jsonString(json, "gpio", value)) {
     int pin = value.toInt();
     if (pin >= 0 && pin <= GPIO_MAX) gpioPin = pin;

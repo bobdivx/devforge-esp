@@ -74,6 +74,39 @@ DFESP {"cmd":"config","ssid":"MonWiFi","pass":"MonMotDePasse"}
 
 ---
 
+## 🔗 Appairage d'un ESP Déjà Flashé
+
+Si vous avez un ESP32 déjà flashé, connecté en Wi-Fi mais sans identifiant (deviceId vide ou mqtt 127.0.0.1), vous pouvez l'appairer à la console sans reflash.
+
+### Méthode 1 : Via HTTP (IP locale)
+
+1. Trouver l'IP de l'ESP32 sur votre réseau (ex: `10.1.0.60`)
+2. Faire un POST à `/api/config` :
+
+```bash
+curl -X POST http://10.1.0.60/api/config \
+  -d "device_id=mon-esp32" \
+  -d "device_token=abcd1234..." \
+  -d "mqtt_host=devforge-esp.jeser.app" \
+  -d "mqtt_port=1883"
+```
+
+L'ESP redémarre avec la nouvelle config et se connecte à la console.
+
+### Méthode 2 : Via Web Serial (USB)
+
+1. Brancher l'ESP en USB
+2. Ouvrir le moniteur série à 115200 bauds
+3. Envoyer :
+
+```
+DFESP {"cmd":"config","device_id":"mon-esp32","device_token":"abcd...","mqtt_host":"devforge-esp.jeser.app","mqtt_port":1883}
+```
+
+L'ESP parse `DFESP {...}`, enregistre et redémarre.
+
+---
+
 ## 🔄 Mise à Jour OTA
 
 Depuis la tuile ESP32 dans `/flotte` :
