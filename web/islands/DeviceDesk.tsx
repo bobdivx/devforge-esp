@@ -7,6 +7,8 @@ import { apiJson } from "../lib/spaces";
 import { probeUsbDevice } from "../lib/esp32-flash";
 import { RadarMap, pointsFromTelemetry } from "./RadarMap";
 import { Banner, Loading, Locked, useGuard } from "./Spaces";
+import { LiveDesk } from "./LiveDesk";
+import { YamlEditor } from "./YamlEditor";
 
 interface DeskItem {
   at: string;
@@ -54,9 +56,10 @@ interface Desk {
   deviceToken: string;
 }
 
-type Tab = "donnees" | "plan" | "logs" | "reglages" | "schema" | "yaml" | "flash";
+type Tab = "live" | "donnees" | "plan" | "logs" | "reglages" | "schema" | "yaml" | "flash";
 
 const TABS: { id: Tab; label: string }[] = [
+  { id: "live", label: "Live" },
   { id: "donnees", label: "Données" },
   { id: "plan", label: "Banc" },
   { id: "logs", label: "Logs" },
@@ -92,8 +95,8 @@ function resolveDeviceId(deviceId: string): string {
 
 function initialTab(): Tab {
   const loc = browserLocation();
-  const value = (loc ? new URLSearchParams(loc.search).get("onglet") : "") || "donnees";
-  return TABS.some((item) => item.id === value) ? (value as Tab) : "donnees";
+  const value = (loc ? new URLSearchParams(loc.search).get("onglet") : "") || "live";
+  return TABS.some((item) => item.id === value) ? (value as Tab) : "live";
 }
 
 function relativeSeen(value: string | null): string {
@@ -340,6 +343,10 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
 
       {msg ? <p class="text-sm text-base-content/70">{msg}</p> : null}
 
+      {desk && tab === "live" ? (
+        <LiveDesk deviceId={desk.id} localUrl={desk.localUrl} deviceToken={desk.deviceToken} />
+      ) : null}
+
       {desk && tab === "donnees" ? (
         <div class="flex flex-col gap-3">
           <div class="surface p-4">
@@ -515,35 +522,14 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       ) : null}
 
       {desk && tab === "yaml" ? (
-        <div class="flex flex-col gap-3">
-          <p class="text-sm text-base-content/65">
-            Fiche unique, sur le modèle ESPHome : carte, Wi‑Fi, MQTT, API locale, capteurs du profil et câblage.
-          </p>
-          <textarea
-            class="textarea textarea-bordered min-h-96 w-full rounded-2xl font-mono text-sm"
-            value={yaml}
-            onInput={(e) => setYaml((e.currentTarget as HTMLTextAreaElement).value)}
-          />
-          <div class="flex flex-wrap gap-2">
-            <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" onClick={() => setYaml(stubYaml({ ...desk, name, localUrl }))}>
-              Régénérer depuis la fiche
-            </button>
-            <button
-              class="btn btn-primary min-h-11 rounded-2xl"
-              type="button"
-              disabled={busy !== ""}
-              onClick={() => {
-                const parsed = fieldsFromYaml(yaml);
-                void saveSettings({ ...parsed, meta: { yaml } }, "YAML appliqué à la fiche.");
-              }}
-            >
-              Appliquer
-            </button>
-          </div>
-          <p class="text-xs text-base-content/55">
-            Appliquer relit le nom, l’URL locale et le courtier. Le firmware n’est pas recompilé depuis ce texte : le prochain flash USB embarque le jeton et les réglages.
-          </p>
-        </div>
+        <YamlEditor
+          initialYaml={yaml}
+          device={desk}
+          onApply={async (newYaml, patches) => {
+            await saveSettings({ ...patches, meta: { yaml: newYaml } }, "YAML appliqué à la fiche.");
+            setYaml(newYaml);
+          }}
+        />
       ) : null}
 
       {desk && tab === "flash" ? (
