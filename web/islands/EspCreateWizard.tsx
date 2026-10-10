@@ -126,17 +126,14 @@ export function EspCreateWizard() {
       })
       .catch(() => undefined);
     
-    void apiJson<Array<{id: string; ssid: string; priority: number}>>("/api/admin/wifi-secrets")
+    void apiJson<Array<{id: string; ssid: string; password: string; priority: number}>>("/api/admin/wifi-secrets?passwords=true")
       .then((secrets) => {
         if (secrets.length > 0 && !sessionSsid) {
-          const primary = secrets.sort((a, b) => b.priority - a.priority)[0];
+          const sorted = secrets.sort((a, b) => b.priority - a.priority);
+          const primary = sorted[0];
           setWifiSsid(primary.ssid);
+          setWifiPassword(primary.password);
           setDefaultWifiLoaded(true);
-          void apiJson<{password: string}>(`/api/admin/wifi-secrets/${primary.id}`)
-            .then((detail) => {
-              setWifiPassword(detail.password);
-            })
-            .catch(() => undefined);
         } else if (sessionSsid) {
           setWifiSsid(sessionSsid);
           setWifiPassword(sessionPass);

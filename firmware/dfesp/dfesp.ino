@@ -36,7 +36,7 @@ static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
 // ESP32 et ESP8266. Sur 8266, MQTT en clair (1883) : le WebSocket TLS ne tient pas en memoire.
 // Bibliotheques : PubSubClient, OneWire, DallasTemperature. Serie 115200.
 
-static const char* DFESP_FW_VERSION = "2.0.0-ld2451";
+static const char* DFESP_FW_VERSION = "2.1.0-ld2451";
 
 static const char* DEFAULT_ID = "";
 static const char* DEFAULT_MQTT = "127.0.0.1";
@@ -49,6 +49,15 @@ static const char* DEFAULT_PASS = "";
 static const char* DEFAULT_DALLAS = "";
 static const char* DEFAULT_PROBE_NAME = "";
 static const char* DEFAULT_PROBE_ZONE = "";
+
+#define MAX_WIFI_NETWORKS 5
+struct WifiNetwork {
+  char ssid[65];
+  char password[65];
+  int priority;
+};
+WifiNetwork wifiNetworks[MAX_WIFI_NETWORKS];
+int wifiNetworkCount = 0;
 
 #if !defined(ESP8266)
 Preferences prefs;
@@ -631,6 +640,48 @@ void serviceSerial() {
     }
   }
   if (rebootAt != 0 && millis() >= rebootAt) ESP.restart();
+}
+
+bool tryConnectMultiWifi() {
+  if (wifiNetworkCount == 0) {
+    if (ssid.length() > 0) {
+      WiFi.begin(ssid.c_str(), pass.c_str());
+      unsigned long start = millis();
+      while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) {
+        delay(100);
+      }
+      return WiFi.status() == WL_CONNECTED;
+    }
+    return false;
+  }
+  
+  for (int i = 0; i < wifiNetworkCount; i++) {
+    Serial.print("Essai Wi-Fi [");
+    Serial.print(i + 1);
+    Serial.print("/");
+    Serial.print(wifiNetworkCount);
+    Serial.print("] : ");
+    Serial.println(wifiNetworks[i].ssid);
+    
+    WiFi.begin(wifiNetworks[i].ssid, wifiNetworks[i].password);
+    unsigned long start = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - start < 10000) {
+      delay(100);
+    }
+    
+    if (WiFi.status() == WL_CONNECTED) {
+      Serial.print("✓ Connecté : ");
+      Serial.println(wifiNetworks[i].ssid);
+      ssid = String(wifiNetworks[i].ssid);
+      pass = String(wifiNetworks[i].password);
+      return true;
+    }
+    
+    Serial.println("✗ Échec");
+  }
+  
+  Serial.println("Aucun réseau disponible → portail captif");
+  return false;
 }
 
 void handleWifiScan() {
@@ -1407,7 +1458,7 @@ void startStationHttp() {
 }
 
 void serviceRun() {
-  if (ssid.length() == 0) {
+  if (ssid.length() == 0 && wifiNetworkCount == 0) {
     enterPortal();
     return;
   }
@@ -1420,9 +1471,13 @@ void serviceRun() {
 #else
       WiFi.setSleep(false);
 #endif
-      WiFi.begin(ssid.c_str(), pass.c_str());
+      if (!tryConnectMultiWifi()) {
+        Serial.println("Aucun réseau disponible → portail");
+        enterPortal();
+        return;
+      }
       wifiStarted = millis();
-      Serial.println("Connexion Wi-Fi");
+      Serial.println("Connecté Wi-Fi");
     } else if (millis() - wifiStarted > 20000) {
       Serial.println("Wi-Fi absent, ouverture du portail");
       WiFi.disconnect(true);

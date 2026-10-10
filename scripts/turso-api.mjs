@@ -393,7 +393,9 @@ async function routeTurso(req, res, next) {
 
     if (path === "/api/admin/wifi-secrets" && method === "GET") {
       await requireAdmin(req);
-      json(res, 200, await listWifiSecrets());
+      const url = new URL(req.url || "/", "http://local");
+      const includePasswords = url.searchParams.get("passwords") === "true";
+      json(res, 200, includePasswords ? await getAllWifiSecretsDecrypted() : await listWifiSecrets());
       return;
     }
 
