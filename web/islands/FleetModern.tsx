@@ -1,0 +1,201 @@
+/** @jsxImportSource preact */
+import { useEffect, useState } from "preact/hooks";
+import { Plus, Wifi, Activity, AlertTriangle, Search } from "lucide-preact";
+import { LiveTile } from "../components/LiveTile";
+import { EmptyState } from "../components/EmptyState";
+import { apiJson } from "../lib/spaces";
+import { DEVICE_PROFILES } from "../lib/esp-wiring";
+
+interface Device {
+  id: string;
+  deviceKey: string;
+  name: string;
+  projectId: string | null;
+  chip: string;
+  fwVersion: string;
+  profile: string;
+  online: boolean;
+  alerting: boolean;
+  lastSeenAt: string | null;
+}
+
+interface FleetStats {
+  total: number;
+  online: number;
+  offline: number;
+}
+
+type FilterMode = "all" | "online" | "offline" | "alerts";
+
+function profileLabel(id: string): string {
+  return DEVICE_PROFILES.find((item) => item.id === id)?.title ?? id;
+}
+
+function relativeSeen(value: string | null): string {
+  if (!value) return "Jamais vu";
+  const ms = Date.now() - Date.parse(value);
+  if (!Number.isFinite(ms) || ms < 0) return "À l'instant";
+  if (ms < 60_000) return "À l'instant";
+  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)} min`;
+  if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)} h`;
+  return `${Math.floor(ms / 86_400_000)} j`;
+}
+
+export function FleetModern() {
+  const [devices, setDevices] = useState<Device[]>([]);
+  const [stats, setStats] = useState<FleetStats>({ total: 0, online: 0, offline: 0 });
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<FilterMode>("all");
+  const [search, setSearch] = useState("");
+
+  async function load() {
+    try {
+      const data = await apiJson<{ devices: Device[] }>("/api/devices");
+      setDevices(data.devices || []);
+      const online = data.devices.filter((d) => d.online).length;
+      setStats({
+        total: data.devices.length,
+        online,
+        offline: data.devices.length - online,
+      });
+    } catch (err) {
+      console.error("Erreur chargement flotte:", err);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+    const timer = setInterval(load, 10000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const filtered = devices.filter((d) => {
+    if (search) {
+      const term = search.toLowerCase();
+      if (!d.name.toLowerCase().includes(term) && !d.deviceKey.toLowerCase().includes(term)) {
+        return false;
+      }
+    }
+    if (filter === "online") return d.online;
+    if (filter === "offline") return !d.online;
+    if (filter === "alerts") return d.alerting;
+    return true;
+  });
+
+  if (loading) {
+    return (
+      <div class="flex items-center justify-center py-12">
+        <span class="loading loading-spinner loading-lg"></span>
+      </div>
+    );
+  }
+
+  return (
+    <div class="flex flex-col gap-6">
+      {/* Stats */}
+      <div class="grid gap-4 sm:grid-cols-3">
+        <div class="stats shadow">
+          <div class="stat">
+            <div class="stat-title">Total</div>
+            <div class="stat-value text-primary">{stats.total}</div>
+          </div>
+        </div>
+        <div class="stats shadow">
+          <div class="stat">
+            <div class="stat-title">En ligne</div>
+            <div class="stat-value text-success">{stats.online}</div>
+          </div>
+        </div>
+        <div class="stats shadow">
+          <div class="stat">
+            <div class="stat-title">Hors ligne</div>
+            <div class="stat-value text-base-300">{stats.offline}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Filtres */}
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <label class="input input-bordered flex flex-1 items-center gap-2">
+          <Search size={18} />
+          <input
+            type="text"
+            class="grow"
+            placeholder="Rechercher..."
+            value={search}
+            onInput={(e) => setSearch((e.currentTarget as HTMLInputElement).value)}
+          />
+        </label>
+        <div class="join">
+          <button
+            class={`btn join-item ${filter === "all" ? "btn-active" : ""}`}
+            onClick={() => setFilter("all")}
+          >
+            Tous
+          </button>
+          <button
+            class={`btn join-item ${filter === "online" ? "btn-active" : ""}`}
+            onClick={() => setFilter("online")}
+          >
+            En ligne
+          </button>
+          <button
+            class={`btn join-item ${filter === "offline" ? "btn-active" : ""}`}
+            onClick={() => setFilter("offline")}
+          >
+            Hors ligne
+          </button>
+        </div>
+      </div>
+
+      {/* Grille devices */}
+      {filtered.length === 0 && devices.length > 0 ? (
+        <EmptyState
+          icon={<Search size={64} />}
+          title="Aucun appareil trouvé"
+          description="Essayez une autre recherche ou modifiez vos filtres"
+        />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          illustration="devices"
+          title="Aucun appareil"
+          description="Commencez par créer votre premier appareil"
+          action={{ label: "Créer un appareil", href: "/flotte/nouveau" }}
+        />
+      ) : (
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {/* Tuile + */}
+          <LiveTile
+            title="Ajouter un appareil"
+            icon={<Plus size={32} />}
+            variant="add"
+            href="/flotte/nouveau"
+          />
+
+          {/* Devices */}
+          {filtered.map((device) => (
+            <LiveTile
+              key={device.id}
+              title={device.name}
+              href={`/flotte/fiche?id=${device.id}`}
+              icon={device.online ? <Wifi size={24} /> : <Activity size={24} />}
+              status={device.online ? "online" : "offline"}
+              badge={device.alerting ? "Alerte" : undefined}
+              meta={{
+                value: profileLabel(device.profile),
+                lastSeen: device.lastSeenAt ? new Date(device.lastSeenAt) : undefined,
+              }}
+            >
+              <div class="flex flex-col gap-1 text-xs text-base-content/60">
+                <div>{device.chip}</div>
+                <div>{relativeSeen(device.lastSeenAt)}</div>
+              </div>
+            </LiveTile>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

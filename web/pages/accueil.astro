@@ -1,6 +1,6 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
-import { HomeDashboard } from "../islands/HomeDashboard";
+import { HomeDashboardModern } from "../islands/HomeDashboardModern";
 ---
 
 <BaseLayout
@@ -8,5 +8,5 @@ import { HomeDashboard } from "../islands/HomeDashboard";
   kicker="DevForgeESP"
   lede="Statut des cartes en production et au lab, courtier MQTT, et lien Home Assistant."
 >
-  <HomeDashboard client:load />
+  <HomeDashboardModern client:load />
 </BaseLayout>

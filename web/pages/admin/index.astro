@@ -1,6 +1,6 @@
 ---
 import BaseLayout from "../../layouts/BaseLayout.astro";
-import { AdminHome } from "../../islands/AdminHome";
+import { AdminHomeModern } from "../../islands/AdminHomeModern";
 ---
 
 <BaseLayout
@@ -8,5 +8,5 @@ import { AdminHome } from "../../islands/AdminHome";
   kicker="Plateforme"
   lede="Comptes, courtier MQTT, Home Assistant, défauts firmware et artefacts."
 >
-  <AdminHome client:load />
+  <AdminHomeModern client:load />
 </BaseLayout>

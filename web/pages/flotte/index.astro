@@ -1,6 +1,6 @@
 ---
 import BaseLayout from "../../layouts/BaseLayout.astro";
-import { Fleet } from "../../islands/Fleet";
+import { FleetModern } from "../../islands/FleetModern";
 ---
 
 <BaseLayout
@@ -8,5 +8,5 @@ import { Fleet } from "../../islands/Fleet";
   kicker="Lab et production"
   lede="Une carte n’apparaît en ligne que lorsqu’elle publie sur le courtier MQTT."
 >
-  <Fleet client:load />
+  <FleetModern client:load />
 </BaseLayout>
