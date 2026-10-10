@@ -415,6 +415,18 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
           </div>
           {desk.items.length === 0 ? <p class="text-sm text-base-content/55">Aucune mesure à afficher. Un ping ou une lecture remplira le banc.</p> : null}
           {desk.profile === "radar" || desk.profile === "radar2450" ? <RadarMap points={pointsFromTelemetry(desk.items)} /> : null}
+          {desk.profile === "radar" ? (
+            <section class="surface p-4">
+              <p class="page-kicker">Configuration LD2451</p>
+              <h3 class="font-display text-xl font-bold">Profil de détection</h3>
+              <p class="mt-1 text-sm text-base-content/65">Réappliquer le profil présence humaine (portée 10m, 2 directions, vitesse min 0).</p>
+              <div class="mt-3">
+                <button class="btn btn-primary min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("radarconfig", { profile: "human_presence" })}>
+                  Appliquer le profil
+                </button>
+              </div>
+            </section>
+          ) : null}
         </div>
       ) : null}
 

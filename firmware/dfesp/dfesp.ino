@@ -36,7 +36,7 @@ static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
 // ESP32 et ESP8266. Sur 8266, MQTT en clair (1883) : le WebSocket TLS ne tient pas en memoire.
 // Bibliotheques : PubSubClient, OneWire, DallasTemperature. Serie 115200.
 
-static const char* DFESP_FW_VERSION = "2.1.2-ld2451";
+static const char* DFESP_FW_VERSION = "2.2.0-ld2451";
 
 static const char* DEFAULT_ID = "";
 static const char* DEFAULT_MQTT = "127.0.0.1";
@@ -406,6 +406,17 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
     Serial.println(cmd);
     return;
   }
+  if (cmd == "radarconfig") {
+#if !defined(ESP8266)
+    Serial.println("radarconfig demande");
+    String profile;
+    jsonString(body, "profile", profile);
+    if (profile == "human_presence") {
+      radarSetPresenceProfile();
+    }
+#endif
+    return;
+  }
   if (body.indexOf("\"ota\"") < 0 && body.indexOf("ota") < 0 && cmd != "ota") return;
   String url;
   if (!jsonString(body, "url", url) || !url.length()) return;
@@ -694,7 +705,13 @@ void handleWifiScan() {
     json += "\",\"rssi\":";
     json += String(WiFi.RSSI(i));
     json += ",\"secure\":";
-    json += String(WiFi.encryptionType(i) != WIFI_AUTH_OPEN ? "true" : "false");
+    json += String(WiFi.encryptionType(i) != 
+#ifdef ESP32
+      WIFI_AUTH_OPEN
+#else
+      AUTH_OPEN
+#endif
+      ? "true" : "false");
     json += "}";
   }
   json += "]";
@@ -987,6 +1004,8 @@ void enterPortal() {
   portal.on("/api/status", HTTP_GET, handleApiStatus);
   portal.on("/api/sensors", HTTP_GET, handleApiSensors);
   portal.on("/api/radar", HTTP_GET, handleRadar);
+  portal.on("/api/radar/config", HTTP_GET, handleRadarConfig);
+  portal.on("/api/radar/config", HTTP_POST, handleRadarConfig);
   portal.on("/api/config", HTTP_GET, handleApiConfig);
   portal.on("/api/config", HTTP_POST, handleApiConfig);
   portal.on("/api/scan", HTTP_GET, handleWifiScan);
@@ -1091,6 +1110,49 @@ static uint8_t radarLastBytes[8];
 static int radarRxPin = 16;
 static int radarTxPin = 17;
 static int radarPinConfig = 0;
+static bool radarConfigured = false;
+
+struct Ld2451Target {
+  int16_t x;
+  int16_t y;
+  int16_t speed;
+  uint16_t distance;
+  int16_t angle;
+  int16_t snr;
+  uint8_t direction;
+};
+
+static Ld2451Target ld2451Targets[10];
+static int ld2451MaxTargets = 0;
+
+void radarEnterConfig() {
+  uint8_t cmd[] = {0xFF, 0x00, 0x01, 0x00, 0x00, 0x01, 0x0F, 0x00, 0x11, 0xF0};
+  Serial2.write(cmd, 10);
+  Serial2.flush();
+  delay(100);
+}
+
+void radarExitConfig() {
+  uint8_t cmd[] = {0xFF, 0x00, 0x02, 0x00, 0x00, 0x02, 0x0F, 0x00, 0x13, 0xF0};
+  Serial2.write(cmd, 10);
+  Serial2.flush();
+  delay(100);
+}
+
+void radarSetPresenceProfile() {
+  radarEnterConfig();
+  uint8_t maxDist[] = {0xFF, 0x00, 0x07, 0x00, 0x02, 0x00, 0x64, 0x6D, 0x0F, 0xD9, 0xF0};
+  Serial2.write(maxDist, 11);
+  delay(50);
+  uint8_t direction[] = {0xFF, 0x00, 0x08, 0x00, 0x01, 0x02, 0x0F, 0x00, 0x0C, 0xF0};
+  Serial2.write(direction, 10);
+  delay(50);
+  uint8_t minSpeed[] = {0xFF, 0x00, 0x09, 0x00, 0x02, 0x00, 0x00, 0x0B, 0x0F, 0x16, 0xF0};
+  Serial2.write(minSpeed, 11);
+  delay(50);
+  radarExitConfig();
+  Serial.println("LD2451 profil présence : portée 10m, 2 directions, vitesse min 0");
+}
 
 static int16_t ld2450Axis(uint8_t lo, uint8_t hi) {
   uint16_t raw = (uint16_t)lo | ((uint16_t)hi << 8);
@@ -1199,37 +1261,54 @@ static bool parseLd2451() {
     memmove(radarBuf, radarBuf + start, radarLen - start);
     radarLen -= start;
   }
-  if (radarLen < 8) return true;
+  if (radarLen < 10) return true;
   uint16_t len = radarBuf[4] | (radarBuf[5] << 8);
-  if (len > 40) {
+  if (len > 200) {
+    radarFramesBad++;
     radarLen = 0;
     return true;
   }
   int frame = 6 + len + 4;
   if (radarLen < frame) return true;
-  if (radarBuf[6 + len] != 0xF8) {
+  if (radarBuf[6 + len] != 0xF8 || radarBuf[6 + len + 1] != 0xF7 || radarBuf[6 + len + 2] != 0xF6 || radarBuf[6 + len + 3] != 0xF5) {
+    radarFramesBad++;
     radarLen = 0;
     return true;
   }
-  float x[5], y[5], dist[5], speed[5];
-  int toward[5];
+  
+  float x[10], y[10], dist[10], speed[10];
+  int toward[10];
   int count = 0;
-  int n = (len >= 2) ? radarBuf[6] : 0;
-  if (n > 5) n = 5;
-  for (int i = 0; i < n; i++) {
-    const uint8_t* b = radarBuf + 8 + i * 5;
-    if (8 + (i + 1) * 5 > 6 + len) break;
-    int angle = (int)b[0] - 0x80;
-    float d = b[1];
-    if (d <= 0) continue;
-    float rad = angle * 0.0174532925f;
-    x[count] = d * sinf(rad);
-    y[count] = d * cosf(rad);
-    dist[count] = d;
-    speed[count] = b[3];
-    toward[count] = b[2] == 0x01 ? 1 : 0;
+  
+  const uint8_t* payload = radarBuf + 6;
+  int offset = 0;
+  while (offset + 13 <= len && count < 10) {
+    int16_t tx = payload[offset] | (payload[offset + 1] << 8);
+    int16_t ty = payload[offset + 2] | (payload[offset + 3] << 8);
+    int16_t tspeed = payload[offset + 4] | (payload[offset + 5] << 8);
+    uint16_t tdist = payload[offset + 6] | (payload[offset + 7] << 8);
+    int16_t tangle = payload[offset + 8] | (payload[offset + 9] << 8);
+    int16_t tsnr = payload[offset + 10] | (payload[offset + 11] << 8);
+    uint8_t tdir = payload[offset + 12];
+    
+    ld2451Targets[count].x = tx;
+    ld2451Targets[count].y = ty;
+    ld2451Targets[count].speed = tspeed;
+    ld2451Targets[count].distance = tdist;
+    ld2451Targets[count].angle = tangle;
+    ld2451Targets[count].snr = tsnr;
+    ld2451Targets[count].direction = tdir;
+    
+    x[count] = tx / 1000.0f;
+    y[count] = ty / 1000.0f;
+    dist[count] = tdist / 100.0f;
+    speed[count] = tspeed / 100.0f;
+    toward[count] = tdir == 1 ? 1 : 0;
     count++;
+    offset += 13;
   }
+  
+  ld2451MaxTargets = count;
   radarDotCount = count > 5 ? 5 : count;
   strncpy(radarModel, "ld2451", sizeof(radarModel));
   for (int i = 0; i < 5; i++) radarDots[i].on = i < radarDotCount;
@@ -1238,9 +1317,8 @@ static bool parseLd2451() {
   }
   radarSeen = millis();
   radarFramesOk++;
-  publishRadarTargets("ld2451", count, x, y, dist, speed, toward, "km/h");
+  publishRadarTargets("ld2451", count, x, y, dist, speed, toward, "m/s");
   
-  // Log série périodique (1x par seconde max)
   if (millis() - radarLastLog > 1000) {
     radarLastLog = millis();
     Serial.print("RADAR ld2451 targets=");
@@ -1267,6 +1345,11 @@ static void beginRadar() {
   Serial.print(" @ ");
   Serial.print(radarFast ? 256000 : 115200);
   Serial.println(" baud");
+  delay(500);
+  if (!radarConfigured) {
+    radarSetPresenceProfile();
+    radarConfigured = true;
+  }
 }
 
 static void serviceRadar() {
@@ -1369,6 +1452,37 @@ void handleRadar() {
   }
   json += "]}";
   portal.send(200, "application/json; charset=utf-8", json);
+#else
+  portal.send(404, "text/plain", "Radar ESP32 uniquement");
+#endif
+}
+
+void handleRadarConfig() {
+#if !defined(ESP8266)
+  if (portal.method() == HTTP_GET) {
+    String json = "{\"model\":\"ld2451\"";
+    json += ",\"configured\":" + String(radarConfigured ? "true" : "false");
+    json += ",\"max_targets\":" + String(ld2451MaxTargets);
+    json += ",\"profile\":\"human_presence\"";
+    json += ",\"max_distance_m\":10";
+    json += ",\"direction\":\"both\"";
+    json += ",\"min_speed_ms\":0";
+    json += "}";
+    portal.send(200, "application/json; charset=utf-8", json);
+    return;
+  }
+  String reqToken = portal.hasArg("token") ? portal.arg("token") : portal.header("X-Device-Token");
+  bool allowPairing = deviceId.length() == 0 && millis() < 300000;
+  if (!allowPairing && reqToken != deviceToken) {
+    portal.send(403, "application/json; charset=utf-8", "{\"ok\":false,\"msg\":\"Token required\"}");
+    return;
+  }
+  if (portal.hasArg("profile") && portal.arg("profile") == "human_presence") {
+    radarSetPresenceProfile();
+    portal.send(200, "application/json; charset=utf-8", "{\"ok\":true,\"msg\":\"Profil appliqué\"}");
+    return;
+  }
+  portal.send(400, "application/json; charset=utf-8", "{\"ok\":false,\"msg\":\"Profil inconnu\"}");
 #else
   portal.send(404, "text/plain", "Radar ESP32 uniquement");
 #endif
@@ -1495,6 +1609,8 @@ void startStationHttp() {
   portal.on("/api/status", HTTP_GET, handleApiStatus);
   portal.on("/api/sensors", HTTP_GET, handleApiSensors);
   portal.on("/api/radar", HTTP_GET, handleRadar);
+  portal.on("/api/radar/config", HTTP_GET, handleRadarConfig);
+  portal.on("/api/radar/config", HTTP_POST, handleRadarConfig);
   portal.on("/api/config", HTTP_GET, handleApiConfig);
   portal.on("/api/config", HTTP_POST, handleApiConfig);
   portal.on("/api/scan", HTTP_GET, handleWifiScan);
