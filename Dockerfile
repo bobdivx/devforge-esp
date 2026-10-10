@@ -10,8 +10,8 @@ WORKDIR /src
 COPY package.json package-lock.json* ./
 RUN npm ci || npm install
 COPY . .
-# Force rebuild: firmware 2.0.0-ld2451 (1,130,160 bytes, SHA 9071c69a)
-RUN echo "Firmware 2.0.0-ld2451" > /tmp/firmware-version.txt
+# Force rebuild: firmware 2.2.0-ld2451 (1,135,328 bytes, SHA ee63c56)
+RUN echo "Firmware 2.2.0-ld2451 SHA ee63c56" > /tmp/firmware-version.txt
 RUN npx astro build
 # Statique : dist/. Serveur Astro : dist/client. Le lab sert une racine plate.
 RUN mkdir -p /site \
