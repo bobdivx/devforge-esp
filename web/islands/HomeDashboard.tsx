@@ -122,7 +122,13 @@ function ActivityChart({ series }: { series: SeriesPoint[] }) {
       chart?.destroy();
     };
   }, [series]);
-  return <canvas ref={canvasRef} class="h-56 w-full" role="img" aria-label="Messages MQTT des 12 dernières heures" />;
+  // Chart.js (maintainAspectRatio: false) requires a relatively-positioned dedicated parent with explicit height,
+  // otherwise the canvas resize loop grows the page infinitely (requestAnimationFrame violations).
+  return (
+    <div class="relative h-56 w-full">
+      <canvas ref={canvasRef} class="h-full w-full" role="img" aria-label="Messages MQTT des 12 dernières heures" />
+    </div>
+  );
 }
 
 function DeviceDots({ devices }: { devices: DeviceChip[] }) {
