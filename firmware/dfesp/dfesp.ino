@@ -36,7 +36,7 @@ static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
 // ESP32 et ESP8266. Sur 8266, MQTT en clair (1883) : le WebSocket TLS ne tient pas en memoire.
 // Bibliotheques : PubSubClient, OneWire, DallasTemperature. Serie 115200.
 
-static const char* DFESP_FW_VERSION = "1.7.0-ld2451";
+static const char* DFESP_FW_VERSION = "2.0.0-ld2451";
 
 static const char* DEFAULT_ID = "";
 static const char* DEFAULT_MQTT = "127.0.0.1";
@@ -633,79 +633,138 @@ void serviceSerial() {
   if (rebootAt != 0 && millis() >= rebootAt) ESP.restart();
 }
 
+void handleWifiScan() {
+  int n = WiFi.scanNetworks();
+  String json = "[";
+  for (int i = 0; i < n; i++) {
+    if (i > 0) json += ",";
+    json += "{\"ssid\":\"";
+    json += WiFi.SSID(i);
+    json += "\",\"rssi\":";
+    json += String(WiFi.RSSI(i));
+    json += ",\"secure\":";
+    json += String(WiFi.encryptionType(i) != WIFI_AUTH_OPEN ? "true" : "false");
+    json += "}";
+  }
+  json += "]";
+  portal.send(200, "application/json; charset=utf-8", json);
+}
+
+void handleConnect() {
+  if (!portal.hasArg("ssid")) {
+    portal.send(400, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"SSID manquant\"}");
+    return;
+  }
+  String targetSsid = portal.arg("ssid");
+  String targetPass = portal.hasArg("pass") ? portal.arg("pass") : "";
+  probeName = portal.hasArg("name") ? portal.arg("name") : probeName;
+  probeZone = portal.hasArg("place") ? portal.arg("place") : probeZone;
+  clipField(probeName, 40);
+  clipField(probeZone, 40);
+  
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(targetSsid.c_str(), targetPass.c_str());
+  
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) {
+    delay(100);
+  }
+  
+  if (WiFi.status() == WL_CONNECTED) {
+    ssid = targetSsid;
+    pass = targetPass;
+    saveConfig();
+    String json = "{\"ok\":true,\"ip\":\"";
+    json += WiFi.localIP().toString();
+    json += "\"}";
+    portal.send(200, "application/json; charset=utf-8", json);
+    scheduleReboot();
+  } else {
+    String error = "Connexion échouée";
+    if (WiFi.status() == WL_NO_SSID_AVAIL) error = "Réseau introuvable";
+    else if (WiFi.status() == WL_CONNECT_FAILED) error = "Mauvais mot de passe";
+    String json = "{\"ok\":false,\"error\":\"";
+    json += error;
+    json += "\"}";
+    portal.send(200, "application/json; charset=utf-8", json);
+    WiFi.mode(WIFI_AP);
+    WiFi.softAP(portalSsid().c_str());
+  }
+}
+
 String pageHtml() {
   String html = F("<!doctype html><html lang=fr><head><meta charset=utf-8>");
   html += F("<meta name=viewport content=\"width=device-width,initial-scale=1,viewport-fit=cover\">");
-  html += F("<title>DevForgeESP</title><style>");
-  html += F(":root{--ink:#0f172a;--mist:#eef3f7;--line:#d5dee8;--teal:#0d6e63;--teal-soft:#d9f3ee;--card:#fff}");
-  html += F("*{box-sizing:border-box}body{margin:0;min-height:100dvh;font-family:system-ui,-apple-system,Segoe UI,sans-serif;");
-  html += F("color:var(--ink);background:radial-gradient(900px 420px at 10% -10%,rgba(13,110,99,.14),transparent 55%),");
-  html += F("radial-gradient(700px 360px at 100% 0%,rgba(2,132,199,.10),transparent 50%),var(--mist)}");
-  html += F(".wrap{max-width:26rem;margin:0 auto;padding:1.25rem 1rem 2.5rem}");
-  html += F(".brand{font-size:2rem;font-weight:800;letter-spacing:-.03em;margin:0 0 .25rem}");
-  html += F(".lead{margin:0 0 1.1rem;color:#475569;line-height:1.45;font-size:.95rem}");
-  html += F(".card{background:var(--card);border:1px solid var(--line);border-radius:1.25rem;padding:1.15rem 1.1rem 1.25rem;");
-  html += F("box-shadow:0 10px 30px rgba(15,23,42,.06)}");
-  html += F(".chip{display:inline-flex;align-items:center;gap:.35rem;padding:.25rem .65rem;border-radius:999px;");
-  html += F("background:var(--teal-soft);color:var(--teal);font-size:.78rem;font-weight:600;margin-bottom:.85rem}");
-  html += F("label{display:block;font-size:.82rem;font-weight:600;margin:.85rem 0 .35rem}");
-  html += F("input{width:100%;min-height:2.85rem;border:1px solid var(--line);border-radius:.875rem;padding:.7rem .85rem;");
-  html += F("font-size:1.05rem;background:#fff;color:var(--ink)}input:focus{outline:2px solid rgba(13,110,99,.35);border-color:var(--teal)}");
-  html += F("button,.btn{display:block;width:100%;margin-top:1.15rem;min-height:3rem;border:0;border-radius:.875rem;");
-  html += F("background:var(--teal);color:#ecfdf8;font-size:1.05rem;font-weight:700;cursor:pointer;text-align:center;");
-  html += F("text-decoration:none;line-height:3rem;padding:0}");
-  html += F(".btn-ghost{margin-top:.65rem;background:transparent;color:var(--teal);border:1px solid var(--teal)}");
-  html += F(".hint{margin:1rem 0 0;font-size:.8rem;color:#64748b;line-height:1.4}");
-  html += F(".meta{margin:.75rem 0 0;padding-top:.75rem;border-top:1px solid var(--line);font-size:.8rem;color:#64748b}");
-  html += F(".meta b{color:var(--ink);font-weight:600}.bus{margin:.5rem 0 0;padding-left:1.1rem;color:#475569;font-size:.85rem}");
-  html += F(".ok{color:#15803d}.warn{color:#b45309}.bad{color:#b91c1c}");
-  html += F("</style></head><body><div class=wrap>");
-  html += F("<p class=brand>DevForgeESP</p>");
-  html += F("<p class=lead>Configurez cette sonde : nom, emplacement, puis le Wi?Fi de ltablissement.</p>");
-  html += F("<div class=card><span class=chip>Configuration</span>");
-  html += F("<form method=post action=/save>");
-  html += F("<label for=name>Nom de la sonde</label>");
-  html += F("<input id=name name=name maxlength=40 placeholder=\"Chambre froide positive\" value=\"");
+  html += F("<title>Configuration DevForgeESP</title><style>");
+  html += F(":root{--ink:#0f172a;--line:#d5dee8;--teal:#0d6e63;--soft:#d9f3ee;--card:#fff;--bg:#eef3f7}");
+  html += F("*{box-sizing:border-box;margin:0}body{min-height:100dvh;font:16px/1.4 system-ui,sans-serif;");
+  html += F("color:var(--ink);background:radial-gradient(900px 420px at 10% -10%,rgba(13,110,99,.14),transparent),var(--bg);padding:1rem}");
+  html += F(".w{max-width:28rem;margin:0 auto}.t{font-size:1.8rem;font-weight:800;margin-bottom:.25rem}");
+  html += F(".s{margin-bottom:1rem;color:#475569;font-size:.9rem}");
+  html += F(".c{background:var(--card);border:1px solid var(--line);border-radius:1.2rem;padding:1.2rem;margin-bottom:1rem;");
+  html += F("box-shadow:0 10px 30px rgba(15,23,42,.06)}h2{font-size:1.1rem;font-weight:700;margin-bottom:.85rem}");
+  html += F("label{display:block;font-size:.85rem;font-weight:600;margin:.75rem 0 .35rem}");
+  html += F("input{width:100%;min-height:2.75rem;border:1px solid var(--line);border-radius:.875rem;padding:.65rem .85rem;");
+  html += F("font-size:1rem;background:#fff}input:focus{outline:2px solid rgba(13,110,99,.35);border-color:var(--teal)}");
+  html += F("button{width:100%;min-height:2.75rem;border:0;border-radius:.875rem;background:var(--teal);");
+  html += F("color:#ecfdf8;font-size:1rem;font-weight:700;cursor:pointer;margin-top:.85rem}");
+  html += F("button:disabled{opacity:.5}.g{background:#f1f5f9;color:var(--ink);font-weight:600}");
+  html += F(".n{display:flex;align-items:center;gap:.65rem;padding:.7rem .85rem;border:1px solid var(--line);");
+  html += F("border-radius:.875rem;cursor:pointer;margin-bottom:.5rem;background:#fff}");
+  html += F(".n:hover,.n.a{border-color:var(--teal);background:var(--soft)}");
+  html += F(".si{font-size:1.2rem}.lo{font-size:.95rem;color:#64748b}.na{flex:1;font-weight:600;font-size:.95rem}");
+  html += F(".rs{font-size:.8rem;color:#64748b}.pw{display:flex;gap:.5rem}.pw input{flex:1}.pw button{width:auto;padding:0 1rem}");
+  html += F(".st{padding:.75rem;border-radius:.875rem;margin-top:.85rem;font-size:.88rem;text-align:center}");
+  html += F(".st.i{background:#dbeafe;color:#1e40af}.st.o{background:#dcfce7;color:#15803d}.st.e{background:#fee2e2;color:#b91c1c}");
+  html += F(".h{margin-top:.75rem;font-size:.8rem;color:#64748b;line-height:1.4}");
+  html += F(".sp{display:inline-block;width:1rem;height:1rem;border:2px solid #fff;border-top-color:transparent;");
+  html += F("border-radius:50%;animation:s .6s linear infinite}@keyframes s{to{transform:rotate(360deg)}}");
+  html += F("</style></head><body><div class=w><p class=t>DevForgeESP</p>");
+  html += F("<p class=s>Connectez cette sonde au Wi-Fi pour la piloter depuis DevForge ESP.</p>");
+  
+  html += F("<div class=c><h2>Réseaux Wi-Fi</h2><div id=nets></div>");
+  html += F("<button onclick=scan()>⟳ Rafraîchir</button>");
+  html += F("<label style=\"margin-top:1rem\">Réseau caché</label>");
+  html += F("<input id=man placeholder=\"Nom du réseau\" maxlength=64></div>");
+  
+  html += F("<div class=c><h2>Configuration</h2>");
+  html += F("<label>Nom de la sonde</label>");
+  html += F("<input id=nom maxlength=40 placeholder=\"Chambre froide\" value=\"");
   html += esc(probeName);
-  html += F("\">");
-  html += F("<label for=place>Emplacement</label>");
-  html += F("<input id=place name=place maxlength=40 placeholder=\"Cuisine  Rserve\" value=\"");
+  html += F("\"><label>Emplacement</label>");
+  html += F("<input id=lieu maxlength=40 placeholder=\"Cuisine — Réserve\" value=\"");
   html += esc(probeZone);
-  html += F("\">");
-  html += F("<label for=ssid>Wi?Fi</label>");
-  html += F("<input id=ssid name=ssid required autocomplete=off maxlength=64 placeholder=\"Nom du rseau\" value=\"");
-  html += esc(ssid);
-  html += F("\">");
-  html += F("<label for=pass>Mot de passe Wi?Fi</label>");
-  html += F("<input id=pass name=pass type=password autocomplete=new-password maxlength=64 placeholder=\"Mot de passe\">");
-  html += F("<button type=submit>Enregistrer et rejoindre DevForgeESP</button></form>");
-  html += F("<a class=\"btn btn-ghost\" href=/diag>Diagnostic (Dallas)</a>");
-  html += F("<p class=hint>Aprs enregistrement, la carte redmarre et envoie nom + emplacement  DevForgeESP.</p>");
-  html += F("<div class=meta>Identifiant <b>");
-  html += deviceId.length() ? esc(deviceId) : String("en attente du flash USB");
-  html += F("</b>");
-  if (!deviceId.length()) {
-    html += F("<br><span class=warn>Sans identifiant, la carte ne peut pas rejoindre DevForgeESP. Reflashez-la une fois en USB depuis ladmin.</span>");
-  }
-  html += F("<br>Sondes Dallas");
-  if (slotCount == 0) {
-    html += F("<ul class=bus><li>Aucune pour le moment  utilisez Diagnostic ou branchez-les.</li></ul>");
-  } else {
-    html += F("<ul class=bus>");
-    for (int i = 0; i < slotCount; i++) {
-      char rom[17];
-      formatRom(slots[i].addr, rom);
-      html += F("<li>");
-      html += esc(String(slots[i].label));
-      html += "  ";
-      html += rom;
-      html += F("</li>");
-    }
-    html += F("</ul>");
-  }
-  html += F("<p class=hint>Secours : http://192.168.4.1</p></div></div></div></body></html>");
+  html += F("\"><label>Mot de passe Wi-Fi</label>");
+  html += F("<div class=pw><input id=pw type=password maxlength=64 placeholder=\"Mot de passe\">");
+  html += F("<button type=button class=g onclick=\"let p=document.getElementById('pw');");
+  html += F("p.type=p.type=='password'?'text':'password';this.textContent=p.type=='password'?'Voir':'✓'\">Voir</button></div>");
+  html += F("<button onclick=conn()>Se connecter</button><div id=st></div>");
+  html += F("<p class=h>ID <b>");
+  html += deviceId.length() ? esc(deviceId) : String("attribué au premier flash");
+  html += F("</b> · <a href=/diag style=\"color:var(--teal)\">Diagnostic Dallas</a></p></div>");
+  
+  html += F("<script>let sel='';function net(s,r,sec){let d=document.createElement('div');d.className='n';");
+  html += F("d.onclick=()=>{document.querySelectorAll('.n').forEach(n=>n.classList.remove('a'));");
+  html += F("d.classList.add('a');sel=s;document.getElementById('man').value=s};");
+  html += F("let sig=r>-50?'▂▄▆█':r>-60?'▂▄▆☐':r>-70?'▂▄☐☐':'▂☐☐☐';");
+  html += F("d.innerHTML='<span class=si>'+sig+'</span><span class=na>'+s+'</span>'+");
+  html += F("'<span class=rs>'+r+' dBm</span>'+(sec?'<span class=lo>🔒</span>':'');return d}");
+  html += F("function scan(){let c=document.getElementById('nets');c.innerHTML='<p style=\"text-align:center;color:#64748b\">Scan…</p>';");
+  html += F("fetch('/api/scan').then(r=>r.json()).then(list=>{c.innerHTML='';");
+  html += F("list.sort((a,b)=>b.rssi-a.rssi).forEach(w=>c.appendChild(net(w.ssid,w.rssi,w.secure)))})}");
+  html += F("function conn(){let s=document.getElementById('man').value||sel,p=document.getElementById('pw').value,");
+  html += F("n=document.getElementById('nom').value,l=document.getElementById('lieu').value,st=document.getElementById('st');");
+  html += F("if(!s){st.className='st e';st.textContent='Choisissez un réseau';return}");
+  html += F("st.className='st i';st.innerHTML='<span class=sp></span> Connexion…';");
+  html += F("fetch('/connect',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},");
+  html += F("body:'ssid='+encodeURIComponent(s)+'&pass='+encodeURIComponent(p)+'&name='+encodeURIComponent(n)+'&place='+encodeURIComponent(l)})");
+  html += F(".then(r=>r.json()).then(d=>{if(d.ok){st.className='st o';");
+  html += F("st.innerHTML='✓ Connecté ! IP '+d.ip+'<br><a href=\"https://devforge-esp.jeser.app/flotte\" style=\"color:#15803d;font-weight:700\">→ Ouvrir la console</a>'}");
+  html += F("else{st.className='st e';st.textContent='✗ '+d.error}}).catch(()=>{st.className='st e';st.textContent='Erreur réseau'})}");
+  html += F("scan();</script></div></body></html>");
   return html;
 }
+
 
 String diagHtml() {
   scanDallas();
@@ -879,6 +938,8 @@ void enterPortal() {
   portal.on("/api/radar", HTTP_GET, handleRadar);
   portal.on("/api/config", HTTP_GET, handleApiConfig);
   portal.on("/api/config", HTTP_POST, handleApiConfig);
+  portal.on("/api/scan", HTTP_GET, handleWifiScan);
+  portal.on("/connect", HTTP_POST, handleConnect);
   portal.on("/generate_204", HTTP_GET, handleRoot);
   portal.on("/hotspot-detect.html", HTTP_GET, handleRoot);
   portal.on("/connecttest.txt", HTTP_GET, handleRoot);
