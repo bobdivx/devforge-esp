@@ -36,7 +36,7 @@ static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
 // ESP32 et ESP8266. Sur 8266, MQTT en clair (1883) : le WebSocket TLS ne tient pas en memoire.
 // Bibliotheques : PubSubClient, OneWire, DallasTemperature. Serie 115200.
 
-static const char* DFESP_FW_VERSION = "1.4.0-ld2451";
+static const char* DFESP_FW_VERSION = "1.4.1-ld2451";
 
 static const char* DEFAULT_ID = "";
 static const char* DEFAULT_MQTT = "127.0.0.1";
@@ -870,6 +870,7 @@ void enterPortal() {
   dns.start(53, "*", WiFi.softAPIP());
   portal.on("/", HTTP_GET, handleRoot);
   portal.on("/diag", HTTP_GET, handleDiag);
+  portal.on("/api/radar", HTTP_GET, handleRadar);
   portal.on("/generate_204", HTTP_GET, handleRoot);
   portal.on("/hotspot-detect.html", HTTP_GET, handleRoot);
   portal.on("/connecttest.txt", HTTP_GET, handleRoot);
@@ -962,6 +963,9 @@ static int radarLen = 0;
 static bool radarFast = false;
 static unsigned long radarSeen = 0;
 static unsigned long radarSent = 0;
+static unsigned long radarFramesOk = 0;
+static unsigned long radarFramesBad = 0;
+static unsigned long radarLastLog = 0;
 
 static int16_t ld2450Axis(uint8_t lo, uint8_t hi) {
   uint16_t raw = (uint16_t)lo | ((uint16_t)hi << 8);
@@ -1038,7 +1042,20 @@ static bool parseLd2450() {
     radarDots[i].x = x[i]; radarDots[i].y = y[i]; radarDots[i].dist = dist[i]; radarDots[i].speed = speed[i];
   }
   radarSeen = millis();
+  radarFramesOk++;
   publishRadarTargets("ld2450", count, x, y, dist, speed, toward, "m/s");
+  
+  // Log série périodique (1x par seconde max)
+  if (millis() - radarLastLog > 1000) {
+    radarLastLog = millis();
+    Serial.print("RADAR ld2450 targets=");
+    Serial.print(count);
+    Serial.print(" frames_ok=");
+    Serial.print(radarFramesOk);
+    Serial.print(" frames_bad=");
+    Serial.println(radarFramesBad);
+  }
+  
   memmove(radarBuf, radarBuf + 30, radarLen - 30);
   radarLen -= 30;
   return true;
@@ -1095,7 +1112,20 @@ static bool parseLd2451() {
     radarDots[i].x = x[i]; radarDots[i].y = y[i]; radarDots[i].dist = dist[i]; radarDots[i].speed = speed[i];
   }
   radarSeen = millis();
+  radarFramesOk++;
   publishRadarTargets("ld2451", count, x, y, dist, speed, toward, "km/h");
+  
+  // Log série périodique (1x par seconde max)
+  if (millis() - radarLastLog > 1000) {
+    radarLastLog = millis();
+    Serial.print("RADAR ld2451 targets=");
+    Serial.print(count);
+    Serial.print(" frames_ok=");
+    Serial.print(radarFramesOk);
+    Serial.print(" frames_bad=");
+    Serial.println(radarFramesBad);
+  }
+  
   memmove(radarBuf, radarBuf + frame, radarLen - frame);
   radarLen -= frame;
   return true;
@@ -1112,7 +1142,10 @@ static void serviceRadar() {
     radarBuf[radarLen++] = (uint8_t)Serial2.read();
   }
   bool known = radarFast ? parseLd2450() : parseLd2451();
-  if (!known && radarLen > 120) radarLen = 0;
+  if (!known && radarLen > 120) {
+    radarFramesBad++;
+    radarLen = 0;
+  }
   if (radarSeen == 0) radarSeen = millis();
   if (millis() - radarSeen > 3000) {
     radarFast = !radarFast;
@@ -1122,6 +1155,29 @@ static void serviceRadar() {
   }
 }
 #endif
+
+void handleRadar() {
+#if !defined(ESP8266)
+  String json = "{\"model\":\"" + String(radarModel) + "\"";
+  json += ",\"baud\":" + String(radarFast ? 256000 : 115200);
+  json += ",\"frames_ok\":" + String(radarFramesOk);
+  json += ",\"frames_bad\":" + String(radarFramesBad);
+  json += ",\"target_count\":" + String(radarDotCount);
+  json += ",\"targets\":[";
+  for (int i = 0; i < radarDotCount; i++) {
+    if (i > 0) json += ",";
+    json += "{\"x\":" + String(radarDots[i].x, 2);
+    json += ",\"y\":" + String(radarDots[i].y, 2);
+    json += ",\"dist\":" + String(radarDots[i].dist, 2);
+    json += ",\"speed\":" + String(radarDots[i].speed, 2);
+    json += ",\"on\":" + String(radarDots[i].on ? "true" : "false") + "}";
+  }
+  json += "]}";
+  portal.send(200, "application/json", json);
+#else
+  portal.send(404, "text/plain", "Radar ESP32 uniquement");
+#endif
+}
 
 void publishTelemetry(const char* metricsJson) {
   if (deviceId.length() == 0) return;
@@ -1193,6 +1249,7 @@ void startStationHttp() {
   if (stationHttp || portalOn) return;
   portal.on("/", HTTP_GET, handleRoot);
   portal.on("/diag", HTTP_GET, handleDiag);
+  portal.on("/api/radar", HTTP_GET, handleRadar);
   portal.on("/save", HTTP_POST, handleSave);
   portal.begin();
   stationHttp = true;
