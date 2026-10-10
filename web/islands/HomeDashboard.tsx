@@ -75,7 +75,7 @@ function ActivityChart({ series }: { series: SeriesPoint[] }) {
     void import("chart.js/auto").then(({ default: Chart }) => {
       if (cancelled || !canvasRef.current) return;
       chart = new Chart(canvasRef.current, {
-        type: "line",
+        type: "bar",
         data: {
           labels: series.map((point) => {
             const at = new Date(`${point.at}:00:00.000Z`);
@@ -85,22 +85,18 @@ function ActivityChart({ series }: { series: SeriesPoint[] }) {
             {
               label: "Production",
               data: series.map((point) => point.production),
-              borderColor: "#0d6e63",
-              backgroundColor: "rgba(13, 110, 99, 0.14)",
-              fill: true,
-              tension: 0.35,
-              pointRadius: 0,
-              borderWidth: 2,
+              backgroundColor: "#0d6e63",
+              borderRadius: 4,
+              barPercentage: 0.7,
+              categoryPercentage: 0.8,
             },
             {
               label: "Lab",
               data: series.map((point) => point.lab),
-              borderColor: "#0284c7",
-              backgroundColor: "rgba(2, 132, 199, 0.1)",
-              fill: true,
-              tension: 0.35,
-              pointRadius: 0,
-              borderWidth: 2,
+              backgroundColor: "#0284c7",
+              borderRadius: 4,
+              barPercentage: 0.7,
+              categoryPercentage: 0.8,
             },
           ],
         },
@@ -108,11 +104,22 @@ function ActivityChart({ series }: { series: SeriesPoint[] }) {
           responsive: true,
           maintainAspectRatio: false,
           plugins: {
-            legend: { display: true, labels: { boxWidth: 10, usePointStyle: true } },
+            legend: {
+              display: true,
+              position: "top",
+              labels: { boxWidth: 8, padding: 8, font: { size: 11 }, usePointStyle: true },
+            },
           },
           scales: {
-            x: { grid: { display: false }, ticks: { maxTicksLimit: 6 } },
-            y: { beginAtZero: true, ticks: { precision: 0 } },
+            x: {
+              grid: { display: false },
+              ticks: { maxTicksLimit: 6, font: { size: 10 } },
+            },
+            y: {
+              beginAtZero: true,
+              ticks: { precision: 0, font: { size: 10 } },
+              grid: { color: "rgba(0,0,0,0.04)" },
+            },
           },
         },
       });
@@ -122,10 +129,8 @@ function ActivityChart({ series }: { series: SeriesPoint[] }) {
       chart?.destroy();
     };
   }, [series]);
-  // Chart.js (maintainAspectRatio: false) requires a relatively-positioned dedicated parent with explicit height,
-  // otherwise the canvas resize loop grows the page infinitely (requestAnimationFrame violations).
   return (
-    <div class="relative h-56 w-full">
+    <div class="relative h-32 w-full">
       <canvas ref={canvasRef} class="h-full w-full" role="img" aria-label="Messages MQTT des 12 dernières heures" />
     </div>
   );
@@ -285,11 +290,11 @@ export function HomeDashboard() {
           </span>
         </button>
 
-        <section class="surface dash-wide p-4">
-          <div class="mb-3 flex items-end justify-between gap-3">
+        <section class="surface dash-wide p-3">
+          <div class="mb-2 flex items-end justify-between gap-3">
             <div>
               <p class="page-kicker">Activité</p>
-              <h2 class="font-display text-xl font-bold">Messages des 12 dernières heures</h2>
+              <h2 class="font-display text-base font-bold">Messages (12 h)</h2>
             </div>
             <p class="text-xs text-base-content/55">
               {dash ? `${dash.production.alerting + dash.lab.alerting} alerte${dash.production.alerting + dash.lab.alerting > 1 ? "s" : ""}` : ""}
