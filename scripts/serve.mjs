@@ -129,13 +129,13 @@ function proxyUpgrade(req, socket, head) {
     headers: req.headers,
   });
   upstream.on("upgrade", (incoming, proxySocket, proxyHead) => {
-    let raw = `HTTP/1.1 ${incoming.statusCode} ${incoming.statusMessage}\\r\\n`;
+    let raw = `HTTP/1.1 ${incoming.statusCode} ${incoming.statusMessage}\r\n`;
     for (const [name, value] of Object.entries(incoming.headers)) {
       if (Array.isArray(value)) {
-        for (const item of value) raw += `${name}: ${item}\\r\\n`;
-      } else if (value != null) raw += `${name}: ${value}\\r\\n`;
+        for (const item of value) raw += `${name}: ${item}\r\n`;
+      } else if (value != null) raw += `${name}: ${value}\r\n`;
     }
-    socket.write(`${raw}\\r\\n`);
+    socket.write(`${raw}\r\n`);
     if (proxyHead.length) socket.write(proxyHead);
     if (head.length) proxySocket.write(head);
     proxySocket.pipe(socket);
