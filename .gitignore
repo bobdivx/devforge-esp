@@ -12,3 +12,4 @@ backend/data/
 *.log
 .tools/
 .firmware-build/
+firmware/dfesp-native/.pio

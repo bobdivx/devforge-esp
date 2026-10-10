@@ -22,6 +22,9 @@ static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
 #include <PubSubClient.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
+#if !defined(ESP8266)
+#include "LD2451.h"
+#endif
 
 // Nud DevForgeESP. Au premier demarrage sans Wi-Fi, la carte ouvre un reseau
 // DFESP-xxxx : le telephone y saisit le Wi-Fi de l'etablissement.
@@ -31,7 +34,7 @@ static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
 // ESP32 et ESP8266. Sur 8266, MQTT en clair (1883) : le WebSocket TLS ne tient pas en memoire.
 // Bibliotheques : PubSubClient, OneWire, DallasTemperature. Serie 115200.
 
-static const char* DFESP_FW_VERSION = "1.3.0";
+static const char* DFESP_FW_VERSION = "1.4.0-ld2451";
 
 static const char* DEFAULT_ID = "";
 static const char* DEFAULT_MQTT = "127.0.0.1";
