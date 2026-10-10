@@ -36,7 +36,7 @@ static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
 // ESP32 et ESP8266. Sur 8266, MQTT en clair (1883) : le WebSocket TLS ne tient pas en memoire.
 // Bibliotheques : PubSubClient, OneWire, DallasTemperature. Serie 115200.
 
-static const char* DFESP_FW_VERSION = "2.1.0-ld2451";
+static const char* DFESP_FW_VERSION = "2.1.2-ld2451";
 
 static const char* DEFAULT_ID = "";
 static const char* DEFAULT_MQTT = "127.0.0.1";
@@ -1086,6 +1086,11 @@ static unsigned long radarSent = 0;
 static unsigned long radarFramesOk = 0;
 static unsigned long radarFramesBad = 0;
 static unsigned long radarLastLog = 0;
+static unsigned long radarBytesTotal = 0;
+static uint8_t radarLastBytes[8];
+static int radarRxPin = 16;
+static int radarTxPin = 17;
+static int radarPinConfig = 0;
 
 static int16_t ld2450Axis(uint8_t lo, uint8_t hi) {
   uint16_t raw = (uint16_t)lo | ((uint16_t)hi << 8);
@@ -1252,26 +1257,51 @@ static bool parseLd2451() {
 }
 
 static void beginRadar() {
-  Serial2.begin(radarFast ? 256000 : 115200, SERIAL_8N1, RADAR_RX, RADAR_TX);
+  Serial2.begin(radarFast ? 256000 : 115200, SERIAL_8N1, radarRxPin, radarTxPin);
   radarLen = 0;
-  Serial.println(radarFast ? "Radar UART2 256000 (LD2450)" : "Radar UART2 115200 (LD2451)");
+  for (int i = 0; i < 8; i++) radarLastBytes[i] = 0;
+  Serial.print("Radar RX=");
+  Serial.print(radarRxPin);
+  Serial.print(" TX=");
+  Serial.print(radarTxPin);
+  Serial.print(" @ ");
+  Serial.print(radarFast ? 256000 : 115200);
+  Serial.println(" baud");
 }
 
 static void serviceRadar() {
   while (Serial2.available() && radarLen < (int)sizeof(radarBuf)) {
-    radarBuf[radarLen++] = (uint8_t)Serial2.read();
+    uint8_t b = (uint8_t)Serial2.read();
+    radarBuf[radarLen++] = b;
+    radarBytesTotal++;
+    for (int i = 0; i < 7; i++) radarLastBytes[i] = radarLastBytes[i + 1];
+    radarLastBytes[7] = b;
   }
   bool known = radarFast ? parseLd2450() : parseLd2451();
   if (!known && radarLen > 120) {
     radarFramesBad++;
     radarLen = 0;
   }
-  if (radarSeen == 0) radarSeen = millis();
-  if (millis() - radarSeen > 3000) {
-    radarFast = !radarFast;
+  if (radarSeen == 0 && radarBytesTotal > 0) radarSeen = millis();
+  if (radarBytesTotal > 50 && millis() - radarSeen > 5000 && radarFramesOk == 0) {
     Serial2.end();
+    radarPinConfig++;
+    if (radarPinConfig % 4 == 1) {
+      radarRxPin = 17; radarTxPin = 16;
+      Serial.println("Test broches inversées RX=17/TX=16");
+    } else if (radarPinConfig % 4 == 2) {
+      radarRxPin = 16; radarTxPin = 17; radarFast = true;
+      Serial.println("Test 256000 baud RX=16/TX=17");
+    } else if (radarPinConfig % 4 == 3) {
+      radarRxPin = 17; radarTxPin = 16;
+      Serial.println("Test 256000 baud RX=17/TX=16");
+    } else {
+      radarRxPin = 16; radarTxPin = 17; radarFast = false;
+      Serial.println("Retour config initiale RX=16/TX=17 @ 115200");
+    }
     beginRadar();
     radarSeen = millis();
+    radarBytesTotal = 0;
   }
 }
 #endif
@@ -1315,10 +1345,19 @@ void handleApiSensors() {
 void handleRadar() {
 #if !defined(ESP8266)
   String json = "{\"model\":\"" + String(radarModel) + "\"";
+  json += ",\"rx_pin\":" + String(radarRxPin);
+  json += ",\"tx_pin\":" + String(radarTxPin);
   json += ",\"baud\":" + String(radarFast ? 256000 : 115200);
+  json += ",\"pin_config\":" + String(radarPinConfig);
   json += ",\"frames_ok\":" + String(radarFramesOk);
   json += ",\"frames_bad\":" + String(radarFramesBad);
-  json += ",\"target_count\":" + String(radarDotCount);
+  json += ",\"bytes_total\":" + String(radarBytesTotal);
+  json += ",\"last_bytes\":\"";
+  for (int i = 0; i < 8; i++) {
+    if (radarLastBytes[i] < 16) json += "0";
+    json += String(radarLastBytes[i], HEX);
+  }
+  json += "\",\"target_count\":" + String(radarDotCount);
   json += ",\"targets\":[";
   for (int i = 0; i < radarDotCount; i++) {
     if (i > 0) json += ",";
@@ -1329,7 +1368,7 @@ void handleRadar() {
     json += ",\"on\":" + String(radarDots[i].on ? "true" : "false") + "}";
   }
   json += "]}";
-  portal.send(200, "application/json", json);
+  portal.send(200, "application/json; charset=utf-8", json);
 #else
   portal.send(404, "text/plain", "Radar ESP32 uniquement");
 #endif
@@ -1337,6 +1376,12 @@ void handleRadar() {
 
 void handleApiConfig() {
   if (portal.method() == HTTP_POST) {
+    String reqToken = portal.hasArg("token") ? portal.arg("token") : portal.header("X-Device-Token");
+    bool allowPairing = deviceId.length() == 0 && millis() < 300000;
+    if (!allowPairing && reqToken != deviceToken) {
+      portal.send(403, "application/json; charset=utf-8", "{\"ok\":false,\"msg\":\"Token required\"}");
+      return;
+    }
     bool changed = false;
     if (portal.hasArg("device_id")) {
       deviceId = portal.arg("device_id");
@@ -1359,10 +1404,10 @@ void handleApiConfig() {
     }
     if (changed) {
       saveConfig();
-      portal.send(200, "application/json", "{\"ok\":true,\"msg\":\"Config updated\"}");
+      portal.send(200, "application/json; charset=utf-8", "{\"ok\":true,\"msg\":\"Config updated\"}");
       scheduleReboot();
     } else {
-      portal.send(400, "application/json", "{\"ok\":false,\"msg\":\"No fields\"}");
+      portal.send(400, "application/json; charset=utf-8", "{\"ok\":false,\"msg\":\"No fields\"}");
     }
   } else {
     String json = "{\"device_id\":\"" + deviceId + "\"";
@@ -1370,8 +1415,10 @@ void handleApiConfig() {
     json += ",\"mqtt_port\":" + String(mqttPort);
     json += ",\"ssid\":\"" + ssid + "\"";
     json += ",\"probe_name\":\"" + probeName + "\"";
-    json += ",\"probe_zone\":\"" + probeZone + "\"}";
-    portal.send(200, "application/json", json);
+    json += ",\"probe_zone\":\"" + probeZone + "\"";
+    json += ",\"pairing_allowed\":" + String((deviceId.length() == 0 && millis() < 300000) ? "true" : "false");
+    json += ",\"uptime_ms\":" + String(millis()) + "}";
+    portal.send(200, "application/json; charset=utf-8", json);
   }
 }
 
@@ -1450,6 +1497,7 @@ void startStationHttp() {
   portal.on("/api/radar", HTTP_GET, handleRadar);
   portal.on("/api/config", HTTP_GET, handleApiConfig);
   portal.on("/api/config", HTTP_POST, handleApiConfig);
+  portal.on("/api/scan", HTTP_GET, handleWifiScan);
   portal.on("/save", HTTP_POST, handleSave);
   portal.begin();
   stationHttp = true;
@@ -1532,6 +1580,9 @@ void setup() {
 
 void loop() {
   serviceSerial();
+#if !defined(ESP8266)
+  serviceRadar();
+#endif
   if (!bench && millis() >= nextScan) {
     nextScan = millis() + 4000UL;
     scanDallas();
