@@ -328,8 +328,7 @@ export function Fleet() {
               actions={[
                 {
                   label: "OTA",
-                  onClick: (e) => {
-                    e?.preventDefault();
+                  onClick: () => {
                     setSelected(device);
                     void runOta();
                   },
@@ -337,8 +336,7 @@ export function Fleet() {
                 },
                 {
                   label: "Reboot",
-                  onClick: (e) => {
-                    e?.preventDefault();
+                  onClick: () => {
                     setSelected(device);
                     void runCmd("reboot");
                   },

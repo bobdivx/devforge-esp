@@ -200,8 +200,11 @@ export function LiveTile({
             {actions.map((action, i) => (
               <button
                 key={i}
-                onClick={(e) => {
-                  e.stopPropagation();
+                onClick={(e: any) => {
+                  if (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }
                   action.onClick();
                 }}
                 class={`
