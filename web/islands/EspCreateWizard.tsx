@@ -29,6 +29,7 @@ import { boardBlurb, pinOptions, type BoardKind, type DeviceProfile } from "../l
 import { apiJson } from "../lib/spaces";
 import { ComponentPicker, WiringGuide } from "./ComponentGuide";
 import { Banner, Field, Loading, Locked, useGuard } from "./Spaces";
+import { AnimatedWiring } from "./AnimatedWiring";
 
 type StepId = "name" | "board" | "purpose" | "hardware" | "wiring" | "network" | "flash" | "done";
 
@@ -500,6 +501,7 @@ export function EspCreateWizard() {
             Suivez le schéma ({board}). Puis branchez l’USB pour flasher.
           </p>
           <WiringGuide board={board} componentIds={componentIds} />
+          <AnimatedWiring board={board} componentIds={componentIds} />
           {needsDallas ? (
             <Field label="Broche DATA">
               <select
