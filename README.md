@@ -1,18 +1,29 @@
-# DevForgeESP
+# DevForge ESP
 
-Console web pour **provisionner, flasher, configurer et piloter** des ESP (ESP32, ESP8266…) — flotte multi-projets / multi-firmwares.
+Console web moderne pour **flasher, configurer et piloter** des ESP32/ESP8266 — flotte IoT temps réel avec radar HLK-LD2451.
 
-Stack : **Astro + Preact**, Tailwind + DaisyUI, Chart.js, lucide-preact, **Turso**, broker MQTT lab Rust.
+**Stack :** Astro + Preact, Tailwind + DaisyUI, Turso, MQTT broker Rust, arduino-cli
 
-## Démarrage
+**Production :** https://devforge-esp.jeser.app
+
+## ⚡ Démarrage Rapide
 
 ```bash
-cp .env.example .env   # renseigner TURSO_AUTH_TOKEN
+cp .env.example .env   # Configurer TURSO_AUTH_TOKEN
 npm install
-npm run dev            # http://0.0.0.0:8080 — MQTT TCP :1883 + WS /mqtt
+npm run dev            # http://localhost:8080
 ```
 
-Compte admin seed : `admin@devforge.local` / `Admin123!`
+**Compte admin :** `admin@devforge.local` / `Admin123!`
+
+## 📚 Documentation
+
+Voir **[docs/GUIDE.md](docs/GUIDE.md)** pour :
+- Flash ESP32 + radar LD2451 via navigateur
+- Câblage GPIO16/GPIO17
+- Configuration WiFi
+- OTA firmware
+- Dépannage
 
 ### MQTT (TCP + WebSocket)
 
@@ -33,15 +44,25 @@ Le broker lab Rust accepte les deux ; Docker proxifie les upgrades WebSocket.
    ```
 3. Tuile live → OTA admin (URL HTTPS publique, jamais localhost)
 
-## Firmware
+## 🔧 Firmware
 
-Bins sous `public/firmware/` (+ `esp8266/`). Le site compile tout seul si le sketch est plus récent que le binaire (démarrage, Docker, ou Admin → Firmwares → Compiler). Rebuild manuel :
+**Binaires :** `public/firmware/dfesp.bin` (ESP32 1.1MB) + `esp8266/dfesp.bin` (446KB)
 
+**Compilation :**
 ```bash
-npm run firmware:build   # arduino-cli requis
+npm run firmware:build   # Utilise arduino-cli
 ```
 
-Sketch : `firmware/dfesp/dfesp.ino` — protocole série `DFESP {json}`, topics `dfesp/device/{id}/telemetry` et `/cmd`, AP `DFESP-{4}`.
+**Fonctionnalités :**
+- ✅ ESP32 + ESP8266
+- ✅ Radar HLK-LD2451 (ESP32 uniquement, UART2 256000 bauds)
+- ✅ Capteurs Dallas DS18B20
+- ✅ MQTT over TLS + WebSocket
+- ✅ OTA HTTPS
+- ✅ Portail captif WiFi
+- ✅ API JSON via HTTP local
+
+**Version actuelle :** `1.4.0-ld2451`
 
 ## Docker / DevForge
 
@@ -56,10 +77,18 @@ docker run -p 8080:8080 -p 1883:1883 \
 - MQTT lab : **1883** (ESP réels)
 - Prod data : **Turso only**
 
-## Architecture
+## 🏗️ Architecture
 
-| Couche | Rôle |
-|--------|------|
-| Turso + scripts Node | Source de vérité devices / auth / ingest MQTT |
-| Rust `dfesp` | Broker MQTT lab + `/api/health` |
-| Astro islands Preact | UI tuiles (Flotte, Projets, Admin) |
+| Composant | Description |
+|-----------|-------------|
+| **Web** | Astro static + Preact islands |
+| **Backend** | Node.js API (`scripts/turso-api.mjs`) |
+| **Database** | Turso (SQLite edge) |
+| **MQTT** | Broker Rust lab (TCP 1883 + WS) |
+| **Firmware** | C++ Arduino (ESP32/ESP8266) |
+
+**UX :**
+- LiveTile : tuiles animées temps réel (statut online, RSSI, sparklines)
+- Toast : notifications système
+- EmptyState : états vides illustrés
+- Web Serial : flash ESP32 direct navigateur
