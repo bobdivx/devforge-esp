@@ -61,18 +61,31 @@ rust?.on("exit", (code) => {
 process.on("SIGTERM", () => shutdown(0));
 process.on("SIGINT", () => shutdown(0));
 
+function httpGet(url, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(url, (res) => {
+      let data = '';
+      res.on('data', chunk => data += chunk);
+      res.on('end', () => resolve({ statusCode: res.statusCode, body: data }));
+    });
+    req.on('error', reject);
+    req.setTimeout(timeoutMs, () => {
+      req.destroy();
+      reject(new Error('timeout'));
+    });
+  });
+}
+
 async function waitForRust() {
   if (!rust) return;
   for (let attempt = 0; attempt < 60; attempt += 1) {
     try {
-      const response = await fetch(`http://127.0.0.1:${internalPort}/api/health`, {
-        signal: AbortSignal.timeout(1000),
-      });
-      if (response.ok) return;
-    } catch {
+      const res = await httpGet(`http://127.0.0.1:${internalPort}/api/health`, 1000);
+      if (res.statusCode === 200) return;
+    } catch (_) {
       /* starting */
     }
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await new Promise(resolve => setTimeout(resolve, 500));
   }
   console.warn("Service lab interne ne répond pas — poursuite Turso.");
 }
@@ -116,13 +129,13 @@ function proxyUpgrade(req, socket, head) {
     headers: req.headers,
   });
   upstream.on("upgrade", (incoming, proxySocket, proxyHead) => {
-    let raw = `HTTP/1.1 ${incoming.statusCode} ${incoming.statusMessage}\r\n`;
+    let raw = `HTTP/1.1 ${incoming.statusCode} ${incoming.statusMessage}\\r\\n`;
     for (const [name, value] of Object.entries(incoming.headers)) {
       if (Array.isArray(value)) {
-        for (const item of value) raw += `${name}: ${item}\r\n`;
-      } else if (value != null) raw += `${name}: ${value}\r\n`;
+        for (const item of value) raw += `${name}: ${item}\\r\\n`;
+      } else if (value != null) raw += `${name}: ${value}\\r\\n`;
     }
-    socket.write(`${raw}\r\n`);
+    socket.write(`${raw}\\r\\n`);
     if (proxyHead.length) socket.write(proxyHead);
     if (head.length) proxySocket.write(head);
     proxySocket.pipe(socket);
