@@ -56,6 +56,7 @@ export const ADMIN_TILES: Tile[] = [
   { href: "/admin", title: "Administration", hint: "Menu" },
   { href: "/admin/comptes", title: "Comptes", hint: "Utilisateurs" },
   { href: "/admin/mqtt", title: "MQTT", hint: "Courtier et test" },
+  { href: "/admin/wifi", title: "Wi-Fi par défaut", hint: "Secrets chiffrés" },
   { href: "/admin/home-assistant", title: "Home Assistant", hint: "Jeton et lien" },
   { href: "/admin/reglages", title: "Réglages", hint: "Défauts firmware" },
   { href: "/admin/firmwares", title: "Firmwares", hint: "Artefacts OTA" },

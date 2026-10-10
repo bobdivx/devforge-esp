@@ -5,6 +5,7 @@ import { loadDotEnv } from "./load-dotenv.mjs";
 import { brokerConnectOptions, brokerUrl } from "./mqtt-url.mjs";
 import { mqttStatus as probeMqttStatus } from "./mqtt-probe.mjs";
 import { ensureIdentity } from "./turso-identity.mjs";
+import { encrypt, decrypt } from "./crypto.mjs";
 
 export const ONLINE_MS = 45000;
 export const FIRMWARE_VERSION = "1.0.0";
@@ -1026,4 +1027,88 @@ export async function mqttStatus(options = {}) {
     fresh: Boolean(options.fresh),
     timeoutMs: options.timeoutMs,
   });
+}
+
+export async function listWifiSecrets() {
+  await ensureTurso();
+  const rows = await db().execute("SELECT id, ssid, priority FROM wifi_secrets ORDER BY priority DESC");
+  return rows.rows.map(row => ({
+    id: String(row.id || ""),
+    ssid: String(row.ssid || ""),
+    priority: Number(row.priority || 0),
+    passwordMasked: "••••••••",
+  }));
+}
+
+export async function getWifiSecret(id) {
+  await ensureTurso();
+  const row = await db().execute({
+    sql: "SELECT id, ssid, password_encrypted, priority FROM wifi_secrets WHERE id = ?",
+    args: [id],
+  });
+  if (row.rows.length === 0) return null;
+  const data = row.rows[0];
+  return {
+    id: String(data.id || ""),
+    ssid: String(data.ssid || ""),
+    password: decrypt(String(data.password_encrypted || "")),
+    priority: Number(data.priority || 0),
+  };
+}
+
+export async function getAllWifiSecretsDecrypted() {
+  await ensureTurso();
+  const rows = await db().execute("SELECT id, ssid, password_encrypted, priority FROM wifi_secrets ORDER BY priority DESC");
+  return rows.rows.map(row => ({
+    id: String(row.id || ""),
+    ssid: String(row.ssid || ""),
+    password: decrypt(String(row.password_encrypted || "")),
+    priority: Number(row.priority || 0),
+  }));
+}
+
+export async function saveWifiSecret(data) {
+  await ensureTurso();
+  const id = data.id || crypto.randomUUID();
+  const ssid = String(data.ssid || "").trim().slice(0, 64);
+  if (!ssid) throw new Error("SSID requis");
+  
+  const currentRow = await db().execute({
+    sql: "SELECT password_encrypted FROM wifi_secrets WHERE id = ?",
+    args: [id],
+  });
+  
+  let passwordEncrypted;
+  if (data.password && data.password !== "UNCHANGED") {
+    passwordEncrypted = encrypt(String(data.password).slice(0, 64));
+  } else if (currentRow.rows.length > 0) {
+    passwordEncrypted = String(currentRow.rows[0].password_encrypted || "");
+  } else {
+    throw new Error("Mot de passe requis pour nouveau réseau");
+  }
+  
+  const priority = Number(data.priority ?? 0);
+  const now = Math.floor(Date.now() / 1000);
+  
+  await db().execute({
+    sql: `INSERT INTO wifi_secrets (id, ssid, password_encrypted, priority, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            ssid = excluded.ssid,
+            password_encrypted = excluded.password_encrypted,
+            priority = excluded.priority,
+            updated_at = excluded.updated_at`,
+    args: [id, ssid, passwordEncrypted, priority, now, now],
+  });
+  
+  return { id, ssid, priority };
+}
+
+export async function deleteWifiSecret(id) {
+  await ensureTurso();
+  await db().execute({
+    sql: "DELETE FROM wifi_secrets WHERE id = ?",
+    args: [id],
+  });
+  return { ok: true };
 }

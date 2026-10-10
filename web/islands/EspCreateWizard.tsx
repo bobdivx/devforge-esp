@@ -97,6 +97,8 @@ export function EspCreateWizard() {
   const [wifiPassword, setWifiPassword] = useState("");
   const [dallas, setDallas] = useState<DallasProbe[]>([]);
   const [doneMessage, setDoneMessage] = useState("");
+  const [useDefaultWifi, setUseDefaultWifi] = useState(true);
+  const [defaultWifiLoaded, setDefaultWifiLoaded] = useState(false);
 
   const [hostOs] = useState(() => detectHostOs());
   const [probing, setProbing] = useState(false);
@@ -111,8 +113,9 @@ export function EspCreateWizard() {
 
   useEffect(() => {
     if (guard.loading || guard.denied) return;
-    setWifiSsid(sessionStorage.getItem(WIFI_SSID_KEY) || "");
-    setWifiPassword(sessionStorage.getItem(WIFI_PASS_KEY) || "");
+    const sessionSsid = sessionStorage.getItem(WIFI_SSID_KEY) || "";
+    const sessionPass = sessionStorage.getItem(WIFI_PASS_KEY) || "";
+    
     void apiJson<Settings>("/api/admin/settings")
       .then((s) => {
         setMqttHost(s.mqttHost || "127.0.0.1");
@@ -122,6 +125,30 @@ export function EspCreateWizard() {
         setBench(s.bench);
       })
       .catch(() => undefined);
+    
+    void apiJson<Array<{id: string; ssid: string; priority: number}>>("/api/admin/wifi-secrets")
+      .then((secrets) => {
+        if (secrets.length > 0 && !sessionSsid) {
+          const primary = secrets.sort((a, b) => b.priority - a.priority)[0];
+          setWifiSsid(primary.ssid);
+          setDefaultWifiLoaded(true);
+          void apiJson<{password: string}>(`/api/admin/wifi-secrets/${primary.id}`)
+            .then((detail) => {
+              setWifiPassword(detail.password);
+            })
+            .catch(() => undefined);
+        } else if (sessionSsid) {
+          setWifiSsid(sessionSsid);
+          setWifiPassword(sessionPass);
+          setUseDefaultWifi(false);
+        }
+      })
+      .catch(() => {
+        if (sessionSsid) {
+          setWifiSsid(sessionSsid);
+          setWifiPassword(sessionPass);
+        }
+      });
 
     const existingId = new URL(location.href).searchParams.get("device");
     if (!existingId) return;
@@ -553,9 +580,17 @@ export function EspCreateWizard() {
           <p class="page-kicker">Étape 6 · 8</p>
           <h2 class="font-display text-2xl font-bold sm:text-3xl">Préparer le flash</h2>
           <p class="mt-2 text-sm text-base-content/65">
-            Wi‑Fi optionnel. Si vide, la carte ouvre un portail au nom de son identifiant (dfesp-…).
+            {defaultWifiLoaded ? "Wi-Fi par défaut prérempli. Modifiez si besoin ou laissez vide pour portail captif." : "Wi‑Fi optionnel. Si vide, la carte ouvre un portail au nom de son identifiant (dfesp-…)."}
           </p>
           <div class="mt-4 flex flex-col gap-3">
+            {defaultWifiLoaded ? (
+              <div class="rounded-2xl border border-success/40 bg-success/10 px-4 py-3">
+                <p class="text-sm font-semibold text-success">✓ Wi-Fi par défaut chargé</p>
+                <p class="mt-1 text-xs text-base-content/70">
+                  SSID : <strong>{wifiSsid}</strong> · Mot de passe prérempli
+                </p>
+              </div>
+            ) : null}
             <Field label="SSID Wi‑Fi (optionnel)">
               <input
                 class="input input-bordered min-h-12 w-full rounded-2xl"

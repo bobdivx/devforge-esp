@@ -42,6 +42,11 @@ import {
   setFirmwareStable,
   updateDevice,
   updateProject,
+  listWifiSecrets,
+  getWifiSecret,
+  getAllWifiSecretsDecrypted,
+  saveWifiSecret,
+  deleteWifiSecret,
 } from "./turso-store.mjs";
 
 function json(res, status, body, headers) {
@@ -122,6 +127,8 @@ function isApiPath(path) {
     path.startsWith("/api/admin/devices/") ||
     path === "/api/admin/settings" ||
     path === "/api/admin/mqtt-test" ||
+    path === "/api/admin/wifi-secrets" ||
+    path.startsWith("/api/admin/wifi-secrets/") ||
     path === "/api/admin/firmwares" ||
     path === "/api/admin/firmware/build" ||
     path.startsWith("/api/admin/firmwares/") ||
@@ -381,6 +388,36 @@ async function routeTurso(req, res, next) {
         host: target.mqttHost,
         port: target.mqttPort,
       });
+      return;
+    }
+
+    if (path === "/api/admin/wifi-secrets" && method === "GET") {
+      await requireAdmin(req);
+      json(res, 200, await listWifiSecrets());
+      return;
+    }
+
+    if (path === "/api/admin/wifi-secrets" && method === "POST") {
+      await requireAdmin(req);
+      const body = await readJson(req);
+      json(res, 200, await saveWifiSecret(body));
+      return;
+    }
+
+    const oneWifiSecret = path.match(/^\/api\/admin\/wifi-secrets\/([^/]+)$/);
+    if (oneWifiSecret && method === "GET") {
+      await requireAdmin(req);
+      const data = await getWifiSecret(decodeURIComponent(oneWifiSecret[1]));
+      if (!data) {
+        json(res, 404, { error: "Réseau Wi-Fi introuvable." });
+        return;
+      }
+      json(res, 200, data);
+      return;
+    }
+    if (oneWifiSecret && method === "DELETE") {
+      await requireAdmin(req);
+      json(res, 200, await deleteWifiSecret(decodeURIComponent(oneWifiSecret[1])));
       return;
     }
 

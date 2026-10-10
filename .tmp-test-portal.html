@@ -1,0 +1,69 @@
+<!doctype html><html lang=fr><head><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Configuration DevForgeESP</title><style>
+:root{--ink:#0f172a;--line:#d5dee8;--teal:#0d6e63;--soft:#d9f3ee;--card:#fff;--bg:#eef3f7}
+*{box-sizing:border-box;margin:0}body{min-height:100dvh;font:16px/1.4 system-ui,sans-serif;
+color:var(--ink);background:radial-gradient(900px 420px at 10% -10%,rgba(13,110,99,.14),transparent),var(--bg);padding:1rem}
+.w{max-width:28rem;margin:0 auto}.t{font-size:1.8rem;font-weight:800;margin-bottom:.25rem}
+.s{margin-bottom:1rem;color:#475569;font-size:.9rem}
+.c{background:var(--card);border:1px solid var(--line);border-radius:1.2rem;padding:1.2rem;margin-bottom:1rem;
+box-shadow:0 10px 30px rgba(15,23,42,.06)}h2{font-size:1.1rem;font-weight:700;margin-bottom:.85rem}
+label{display:block;font-size:.85rem;font-weight:600;margin:.75rem 0 .35rem}
+input{width:100%;min-height:2.75rem;border:1px solid var(--line);border-radius:.875rem;padding:.65rem .85rem;
+font-size:1rem;background:#fff}input:focus{outline:2px solid rgba(13,110,99,.35);border-color:var(--teal)}
+button{width:100%;min-height:2.75rem;border:0;border-radius:.875rem;background:var(--teal);
+color:#ecfdf8;font-size:1rem;font-weight:700;cursor:pointer;margin-top:.85rem}
+button:disabled{opacity:.5}.g{background:#f1f5f9;color:var(--ink);font-weight:600}
+.n{display:flex;align-items:center;gap:.65rem;padding:.7rem .85rem;border:1px solid var(--line);
+border-radius:.875rem;cursor:pointer;margin-bottom:.5rem;background:#fff}
+.n:hover,.n.a{border-color:var(--teal);background:var(--soft)}
+.si{font-size:1.2rem}.lo{font-size:.95rem;color:#64748b}.na{flex:1;font-weight:600;font-size:.95rem}
+.rs{font-size:.8rem;color:#64748b}.pw{display:flex;gap:.5rem}.pw input{flex:1}.pw button{width:auto;padding:0 1rem}
+.st{padding:.75rem;border-radius:.875rem;margin-top:.85rem;font-size:.88rem;text-align:center}
+.st.i{background:#dbeafe;color:#1e40af}.st.o{background:#dcfce7;color:#15803d}.st.e{background:#fee2e2;color:#b91c1c}
+.h{margin-top:.75rem;font-size:.8rem;color:#64748b;line-height:1.4}
+.sp{display:inline-block;width:1rem;height:1rem;border:2px solid #fff;border-top-color:transparent;
+border-radius:50%;animation:s .6s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
+</style></head><body><div class=w><p class=t>DevForgeESP</p>
+<p class=s>Connectez cette sonde au Wi-Fi pour la piloter depuis DevForge ESP.</p>
+
+<div class=c><h2>Réseaux Wi-Fi</h2><div id=nets></div>
+<button onclick=scan()>⟳ Rafraîchir</button>
+<label style="margin-top:1rem">Réseau caché</label>
+<input id=man placeholder="Nom du réseau" maxlength=64></div>
+
+<div class=c><h2>Configuration</h2>
+<label>Nom de la sonde</label>
+<input id=nom maxlength=40 placeholder="Chambre froide" value="">
+<label>Emplacement</label>
+<input id=lieu maxlength=40 placeholder="Cuisine — Réserve" value="">
+<label>Mot de passe Wi-Fi</label>
+<div class=pw><input id=pw type=password maxlength=64 placeholder="Mot de passe">
+<button type=button class=g onclick="let p=document.getElementById('pw');
+p.type=p.type=='password'?'text':'password';this.textContent=p.type=='password'?'Voir':'✓'">Voir</button></div>
+<button onclick=conn()>Se connecter</button><div id=st></div>
+<p class=h>ID <b>test-esp32</b> · <a href=/diag style="color:var(--teal)">Diagnostic Dallas</a></p></div>
+
+<script>let sel='';
+const mockNets = [
+  {ssid:"Box-Fibre-5G",rssi:-42,secure:true},
+  {ssid:"WiFi-Bureau",rssi:-58,secure:true},
+  {ssid:"Invités",rssi:-65,secure:false},
+  {ssid:"ESP-LAB",rssi:-72,secure:true}
+];
+function net(s,r,sec){let d=document.createElement('div');d.className='n';
+d.onclick=()=>{document.querySelectorAll('.n').forEach(n=>n.classList.remove('a'));
+d.classList.add('a');sel=s;document.getElementById('man').value=s};
+let sig=r>-50?'▂▄▆█':r>-60?'▂▄▆☐':r>-70?'▂▄☐☐':'▂☐☐☐';
+d.innerHTML='<span class=si>'+sig+'</span><span class=na>'+s+'</span>'+
+'<span class=rs>'+r+' dBm</span>'+(sec?'<span class=lo>🔒</span>':'');return d}
+function scan(){let c=document.getElementById('nets');c.innerHTML='<p style="text-align:center;color:#64748b">Scan…</p>';
+setTimeout(()=>{c.innerHTML='';mockNets.sort((a,b)=>b.rssi-a.rssi).forEach(w=>c.appendChild(net(w.ssid,w.rssi,w.secure)))},500)}
+function conn(){let s=document.getElementById('man').value||sel,p=document.getElementById('pw').value,
+n=document.getElementById('nom').value,l=document.getElementById('lieu').value,st=document.getElementById('st');
+if(!s){st.className='st e';st.textContent='Choisissez un réseau';return}
+st.className='st i';st.innerHTML='<span class=sp></span> Connexion…';
+setTimeout(()=>{st.className='st o';
+st.innerHTML='✓ Connecté ! IP 192.168.1.42<br><a href="https://devforge-esp.jeser.app/flotte" style="color:#15803d;font-weight:700">→ Ouvrir la console</a>'},1500)}
+scan();
+</script></div></body></html>

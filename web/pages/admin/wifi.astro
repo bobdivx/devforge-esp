@@ -1,0 +1,12 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { WifiSecretsAdmin } from "../../islands/WifiSecretsAdmin";
+---
+
+<BaseLayout
+  title="Wi-Fi par défaut"
+  kicker="Administration"
+  lede="Réseaux Wi-Fi avec secrets chiffrés (façon ESPHome) pour préremplissage automatique."
+>
+  <WifiSecretsAdmin client:load />
+</BaseLayout>
