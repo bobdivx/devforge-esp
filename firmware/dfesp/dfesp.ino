@@ -36,7 +36,7 @@ static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
 // ESP32 et ESP8266. Sur 8266, MQTT en clair (1883) : le WebSocket TLS ne tient pas en memoire.
 // Bibliotheques : PubSubClient, OneWire, DallasTemperature. Serie 115200.
 
-static const char* DFESP_FW_VERSION = "1.5.0-ld2451";
+static const char* DFESP_FW_VERSION = "1.6.0-ld2451";
 
 static const char* DEFAULT_ID = "";
 static const char* DEFAULT_MQTT = "127.0.0.1";
@@ -873,6 +873,8 @@ void enterPortal() {
   portal.on("/api/status", HTTP_GET, handleApiStatus);
   portal.on("/api/sensors", HTTP_GET, handleApiSensors);
   portal.on("/api/radar", HTTP_GET, handleRadar);
+  portal.on("/api/config", HTTP_GET, handleApiConfig);
+  portal.on("/api/config", HTTP_POST, handleApiConfig);
   portal.on("/generate_204", HTTP_GET, handleRoot);
   portal.on("/hotspot-detect.html", HTTP_GET, handleRoot);
   portal.on("/connecttest.txt", HTTP_GET, handleRoot);
@@ -1217,6 +1219,46 @@ void handleRadar() {
 #endif
 }
 
+void handleApiConfig() {
+  if (portal.method() == HTTP_POST) {
+    bool changed = false;
+    if (portal.hasArg("device_id")) {
+      deviceId = portal.arg("device_id");
+      clipField(deviceId, 40);
+      changed = true;
+    }
+    if (portal.hasArg("device_token")) {
+      deviceToken = portal.arg("device_token");
+      clipField(deviceToken, 64);
+      changed = true;
+    }
+    if (portal.hasArg("mqtt_host")) {
+      mqttHost = portal.arg("mqtt_host");
+      clipField(mqttHost, 64);
+      changed = true;
+    }
+    if (portal.hasArg("mqtt_port")) {
+      mqttPort = portal.arg("mqtt_port").toInt();
+      changed = true;
+    }
+    if (changed) {
+      saveConfig();
+      portal.send(200, "application/json", "{\"ok\":true,\"msg\":\"Config updated\"}");
+      scheduleReboot();
+    } else {
+      portal.send(400, "application/json", "{\"ok\":false,\"msg\":\"No fields\"}");
+    }
+  } else {
+    String json = "{\"device_id\":\"" + deviceId + "\"";
+    json += ",\"mqtt_host\":\"" + mqttHost + "\"";
+    json += ",\"mqtt_port\":" + String(mqttPort);
+    json += ",\"ssid\":\"" + ssid + "\"";
+    json += ",\"probe_name\":\"" + probeName + "\"";
+    json += ",\"probe_zone\":\"" + probeZone + "\"}";
+    portal.send(200, "application/json", json);
+  }
+}
+
 void publishTelemetry(const char* metricsJson) {
   if (deviceId.length() == 0) return;
   String topic = String("dfesp/device/") + deviceId + "/telemetry";
@@ -1290,6 +1332,8 @@ void startStationHttp() {
   portal.on("/api/status", HTTP_GET, handleApiStatus);
   portal.on("/api/sensors", HTTP_GET, handleApiSensors);
   portal.on("/api/radar", HTTP_GET, handleRadar);
+  portal.on("/api/config", HTTP_GET, handleApiConfig);
+  portal.on("/api/config", HTTP_POST, handleApiConfig);
   portal.on("/save", HTTP_POST, handleSave);
   portal.begin();
   stationHttp = true;
