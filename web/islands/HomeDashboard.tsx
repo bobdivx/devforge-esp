@@ -136,6 +136,58 @@ function ActivityChart({ series }: { series: SeriesPoint[] }) {
   );
 }
 
+function DonutChart({ series }: { series: SeriesPoint[] }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const totalProd = series.reduce((sum, p) => sum + p.production, 0);
+  const totalLab = series.reduce((sum, p) => sum + p.lab, 0);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let chart: { destroy: () => void } | null = null;
+    let cancelled = false;
+    void import("chart.js/auto").then(({ default: Chart }) => {
+      if (cancelled || !canvasRef.current) return;
+      chart = new Chart(canvasRef.current, {
+        type: "doughnut",
+        data: {
+          labels: ["Production", "Lab"],
+          datasets: [
+            {
+              data: [totalProd, totalLab],
+              backgroundColor: ["#0d6e63", "#0284c7"],
+              borderWidth: 0,
+              hoverOffset: 4,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: "65%",
+          plugins: {
+            legend: {
+              display: true,
+              position: "bottom",
+              labels: { boxWidth: 8, padding: 6, font: { size: 10 }, usePointStyle: true },
+            },
+          },
+        },
+      });
+    });
+    return () => {
+      cancelled = true;
+      chart?.destroy();
+    };
+  }, [totalProd, totalLab]);
+
+  return (
+    <div class="relative h-32 w-full max-w-[10rem] mx-auto">
+      <canvas ref={canvasRef} class="h-full w-full" role="img" aria-label="Répartition des messages Production / Lab" />
+    </div>
+  );
+}
+
 function DeviceDots({ devices }: { devices: DeviceChip[] }) {
   if (devices.length === 0) return <p class="text-xs text-base-content/55">Aucun appareil dans cet espace.</p>;
   return (
@@ -300,7 +352,18 @@ export function HomeDashboard() {
               {dash ? `${dash.production.alerting + dash.lab.alerting} alerte${dash.production.alerting + dash.lab.alerting > 1 ? "s" : ""}` : ""}
             </p>
           </div>
-          {dash ? <ActivityChart series={dash.series} /> : <p class="text-sm text-base-content/60">Connectez-vous pour voir l’activité.</p>}
+          {dash ? (
+            <div class="flex flex-col gap-4 sm:flex-row sm:items-center">
+              <div class="min-w-0 flex-1">
+                <ActivityChart series={dash.series} />
+              </div>
+              <div class="w-full shrink-0 sm:w-40">
+                <DonutChart series={dash.series} />
+              </div>
+            </div>
+          ) : (
+            <p class="text-sm text-base-content/60">Connectez-vous pour voir l’activité.</p>
+          )}
         </section>
       </div>
 
