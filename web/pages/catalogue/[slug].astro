@@ -2,10 +2,12 @@
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { EsphomeDeviceDetail } from "../../islands/EsphomeDeviceDetail";
 
-export const prerender = false;
-
 const { slug } = Astro.params;
 const title = `Device ${slug}`;
+
+export async function getStaticPaths() {
+  return [];
+}
 ---
 
 <BaseLayout title={title} description="Détail appareil ESPHome">

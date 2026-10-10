@@ -6,14 +6,15 @@ import { loadDotEnv } from "./load-dotenv.mjs";
 
 loadDotEnv();
 
-import("./firmware-job.mjs")
-  .then(({ startFirmwareBuild, firmwareStatus }) => {
-    if (firmwareStatus().stale) {
-      console.log("Binaire firmware périmé — compilation lancée.");
-      startFirmwareBuild();
-    }
-  })
-  .catch((err) => console.warn("Compilation firmware ignorée:", err instanceof Error ? err.message : err));
+// Firmware auto-build disabled in production (use pre-built binaries from Docker build)
+// import("./firmware-job.mjs")
+//   .then(({ startFirmwareBuild, firmwareStatus }) => {
+//     if (firmwareStatus().stale) {
+//       console.log("Binaire firmware périmé — compilation lancée.");
+//       startFirmwareBuild();
+//     }
+//   })
+//   .catch((err) => console.warn("Compilation firmware ignorée:", err instanceof Error ? err.message : err));
 
 function staticRoot() {
   const base = process.env.DFESP_STATIC || "/app/dist";

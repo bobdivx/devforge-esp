@@ -29,6 +29,8 @@ COPY --from=web /src/node_modules /app/node_modules
 COPY --from=web /src/scripts /app/scripts
 COPY --from=web /src/package.json /app/package.json
 COPY --from=web /src/public /app/public
+# Force firmware binaries at runtime (prevent auto-recompile overwrite)
+ENV SKIP_FIRMWARE_BUILD=1
 ENV PORT=8080
 ENV DFESP_STATIC=/app/dist
 ENV DFESP_BIN=/app/dfesp
