@@ -1,14 +1,14 @@
 {
-	"pid": 199721,
-	"port": 21469,
-	"url": "http://localhost:21469",
+	"pid": 35729,
+	"port": 21018,
+	"url": "http://localhost:21018",
 	"urls": {
 		"local": [
-			"http://localhost:21469/"
+			"http://localhost:21018/"
 		],
 		"network": [
-			"http://172.17.0.6:21469/",
-			"http://172.26.0.5:21469/"
+			"http://172.17.0.7:21018/",
+			"http://172.26.0.5:21018/"
 		],
 		"networkInterfaceNames": [
 			"eth0",
@@ -16,5 +16,5 @@
 		]
 	},
 	"background": true,
-	"startedAt": "2026-10-09T21:06:05.930Z"
+	"startedAt": "2026-10-10T16:46:52.548Z"
 }
