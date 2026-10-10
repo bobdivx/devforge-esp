@@ -36,7 +36,7 @@ static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
 // ESP32 et ESP8266. Sur 8266, MQTT en clair (1883) : le WebSocket TLS ne tient pas en memoire.
 // Bibliotheques : PubSubClient, OneWire, DallasTemperature. Serie 115200.
 
-static const char* DFESP_FW_VERSION = "1.4.1-ld2451";
+static const char* DFESP_FW_VERSION = "1.5.0-ld2451";
 
 static const char* DEFAULT_ID = "";
 static const char* DEFAULT_MQTT = "127.0.0.1";
@@ -870,6 +870,8 @@ void enterPortal() {
   dns.start(53, "*", WiFi.softAPIP());
   portal.on("/", HTTP_GET, handleRoot);
   portal.on("/diag", HTTP_GET, handleDiag);
+  portal.on("/api/status", HTTP_GET, handleApiStatus);
+  portal.on("/api/sensors", HTTP_GET, handleApiSensors);
   portal.on("/api/radar", HTTP_GET, handleRadar);
   portal.on("/generate_204", HTTP_GET, handleRoot);
   portal.on("/hotspot-detect.html", HTTP_GET, handleRoot);
@@ -1156,6 +1158,42 @@ static void serviceRadar() {
 }
 #endif
 
+void handleApiStatus() {
+  String json = "{\"device_id\":\"" + deviceId + "\"";
+  json += ",\"fw_version\":\"" + String(DFESP_FW_VERSION) + "\"";
+  json += ",\"chip\":\"" + String(DFESP_CHIP) + "\"";
+  json += ",\"uptime_ms\":" + String(millis());
+  json += ",\"free_heap\":" + String(ESP.getFreeHeap());
+  json += ",\"wifi_ssid\":\"" + WiFi.SSID() + "\"";
+  json += ",\"wifi_rssi\":" + String(WiFi.RSSI());
+  json += ",\"wifi_ip\":\"" + WiFi.localIP().toString() + "\"";
+  json += ",\"mqtt_enabled\":true";
+  json += ",\"mqtt_connected\":" + String(mqttClient.connected() ? "true" : "false");
+  json += "}";
+  portal.send(200, "application/json", json);
+}
+
+void handleApiSensors() {
+  if (sensors && slotCount > 0) {
+    sensors->requestTemperatures();
+  }
+  
+  String json = "{\"sensors\":[";
+  for (int i = 0; i < slotCount; i++) {
+    if (i > 0) json += ",";
+    char rom[17];
+    formatRom(slots[i].addr, rom);
+    float temp = sensors ? sensors->getTempC(slots[i].addr) : -127.0;
+    json += "{\"id\":\"" + String(rom) + "\"";
+    json += ",\"name\":\"" + String(slots[i].label) + "\"";
+    json += ",\"type\":\"temperature\"";
+    json += ",\"value\":" + String(temp, 2);
+    json += ",\"unit\":\"°C\"}";
+  }
+  json += "]}";
+  portal.send(200, "application/json", json);
+}
+
 void handleRadar() {
 #if !defined(ESP8266)
   String json = "{\"model\":\"" + String(radarModel) + "\"";
@@ -1249,6 +1287,8 @@ void startStationHttp() {
   if (stationHttp || portalOn) return;
   portal.on("/", HTTP_GET, handleRoot);
   portal.on("/diag", HTTP_GET, handleDiag);
+  portal.on("/api/status", HTTP_GET, handleApiStatus);
+  portal.on("/api/sensors", HTTP_GET, handleApiSensors);
   portal.on("/api/radar", HTTP_GET, handleRadar);
   portal.on("/save", HTTP_POST, handleSave);
   portal.begin();

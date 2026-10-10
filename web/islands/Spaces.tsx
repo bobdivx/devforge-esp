@@ -1,6 +1,6 @@
 /** @jsxImportSource preact */
 import type { ComponentChildren } from "preact";
-import { Cpu, FolderKanban, Home, Radio, Settings2, Shield, Usb, Users, Package, Settings, User } from "lucide-preact";
+import { Cpu, FolderKanban, Home, Radio, Settings2, Shield, Usb, Users } from "lucide-preact";
 import { useEffect, useState } from "preact/hooks";
 import {
   ADMIN_TILES,
@@ -12,7 +12,6 @@ import {
   type SessionPayload,
   type Tile,
 } from "../lib/spaces";
-import { LiveTile } from "../components/LiveTile";
 
 type Tone = "ok" | "warn" | "bad" | "muted";
 type Accent = "teal" | "sky" | "amber" | "rose" | "lime" | "slate";
@@ -278,20 +277,13 @@ export function HomeSpaces() {
       <div class="tile-grid">
         {SPACE_TILES.map((tile) => {
           const state = statusOf(tile);
-          const icons: Record<string, any> = {
-            "Flotte": <Cpu size={24} />,
-            "Projets": <FolderKanban size={24} />,
-            "Administration": <Shield size={24} />,
-          };
-          
           return (
-            <LiveTile
+            <AppTile
               key={tile.href}
-              title={tile.title}
-              href={state.locked ? undefined : tile.href}
-              icon={icons[tile.title] || <Shield size={24} />}
-              status={state.tone === "warn" ? "warning" : state.tone === "ok" ? "online" : "offline"}
-              meta={{ value: state.status }}
+              tile={tile}
+              locked={state.locked}
+              tone={state.tone}
+              status={state.status}
             />
           );
         })}
@@ -311,24 +303,10 @@ export function HomeSpaces() {
 }
 
 export function AdminHubTiles() {
-  const icons: Record<string, any> = {
-    "Comptes": <User size={24} />,
-    "MQTT": <Radio size={24} />,
-    "Home Assistant": <Home size={24} />,
-    "Réglages": <Settings size={24} />,
-    "Firmwares": <Package size={24} />,
-  };
-  
   return (
     <div class="tile-grid">
       {ADMIN_TILES.filter((tile) => tile.href !== "/admin").map((tile) => (
-        <LiveTile
-          key={tile.href}
-          title={tile.title}
-          href={tile.href}
-          icon={icons[tile.title] || <Settings size={24} />}
-          meta={{ value: tile.hint }}
-        />
+        <AppTile key={tile.href} tile={tile} status={tile.hint} tone="ok" />
       ))}
     </div>
   );

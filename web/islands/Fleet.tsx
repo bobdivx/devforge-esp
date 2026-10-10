@@ -20,8 +20,6 @@ import { probeUsbDevice } from "../lib/esp32-flash";
 import { DetailSheet, RecordTile, tileGrid } from "./record-tile";
 import { RadarMap, pointsFromTelemetry } from "./RadarMap";
 import { Banner, Loading, Locked, useGuard } from "./Spaces";
-import { LiveTile } from "../components/LiveTile";
-import { EmptyState } from "../components/EmptyState";
 import { showToast } from "../components/Toast";
 
 interface Device {
@@ -311,48 +309,28 @@ export function Fleet() {
       </div>
 
       <div class={tileGrid}>
-        {filtered.map((device) => {
-          const uptime = device.lastSeenAt ? Math.floor((Date.now() - Date.parse(device.lastSeenAt)) / 1000) : undefined;
-          return (
-            <LiveTile
-              key={device.id}
-              title={device.name}
-              href={`/flotte/${encodeURIComponent(device.id)}`}
-              icon={<Cpu size={24} />}
-              status={device.online ? "online" : "offline"}
-              badge={device.fwVersion || undefined}
-              meta={{
-                uptime,
-                value: profileLabel(device.profile),
-              }}
-              actions={[
-                {
-                  label: "OTA",
-                  onClick: () => {
-                    setSelected(device);
-                    void runOta();
-                  },
-                  variant: "primary",
-                },
-                {
-                  label: "Reboot",
-                  onClick: () => {
-                    setSelected(device);
-                    void runCmd("reboot");
-                  },
-                  variant: "ghost",
-                },
-              ]}
-            />
-          );
-        })}
-
-        <LiveTile
-          title="Nouvel ESP"
-          href="/flotte/flash"
-          icon={<Plus size={28} />}
-          variant="add"
-        />
+        {filtered.map((device) => (
+          <RecordTile
+            key={device.id}
+            icon={<Cpu size={18} aria-hidden="true" />}
+            title={device.name}
+            hint={`${profileLabel(device.profile)} · ${device.deviceKey}`}
+            value={device.online ? "En ligne" : "Hors ligne"}
+            danger={device.alerting}
+            warn={!device.online}
+            actionLabel="Ouvrir"
+            onAction={() => location.assign(`/flotte/${encodeURIComponent(device.id)}`)}
+            onClick={() => location.assign(`/flotte/${encodeURIComponent(device.id)}`)}
+          />
+        ))}
+        
+        <a href="/flotte/flash" class="hub-tile" style="min-height: 11.75rem;">
+          <Plus size={32} class="mx-auto text-base-content/40" aria-hidden="true" />
+          <span class="mt-auto block w-full text-center">
+            <span class="block font-display text-base font-bold">Nouvel ESP</span>
+            <span class="mt-0.5 block text-xs text-base-content/55">Flash wizard</span>
+          </span>
+        </a>
       </div>
 
       {filtered.length === 0 && filter !== "tous" ? (
@@ -366,11 +344,6 @@ export function Fleet() {
           }}
         />
       ) : null}
-
-      <a class="fab-manual no-print" href="/flotte/flash">
-        <Plus size={18} aria-hidden="true" />
-        Nouvel ESP
-      </a>
 
       <nav class="mobile-dock no-print lg:hidden" aria-label="Raccourcis flotte">
         <div class="mobile-dock-inner">
