@@ -1,0 +1,57 @@
+{
+  "timestamp": "2026-10-10T22:09:42.547Z",
+  "url": "https://devforge-esp.jeser.app",
+  "tested": 8,
+  "ok": 1,
+  "error": 7,
+  "pages": [
+    {
+      "page": "home",
+      "path": "/",
+      "status": "OK",
+      "httpStatus": "200"
+    },
+    {
+      "page": "login",
+      "path": "/connexion",
+      "status": "ERROR",
+      "httpStatus": "307"
+    },
+    {
+      "page": "accueil",
+      "path": "/accueil",
+      "status": "ERROR",
+      "httpStatus": "307"
+    },
+    {
+      "page": "flotte",
+      "path": "/flotte",
+      "status": "ERROR",
+      "httpStatus": "307"
+    },
+    {
+      "page": "flash",
+      "path": "/flotte/flash",
+      "status": "ERROR",
+      "httpStatus": "307"
+    },
+    {
+      "page": "composants",
+      "path": "/flotte/composants",
+      "status": "ERROR",
+      "httpStatus": "307"
+    },
+    {
+      "page": "projets",
+      "path": "/projets",
+      "status": "ERROR",
+      "httpStatus": "307"
+    },
+    {
+      "page": "admin",
+      "path": "/admin",
+      "status": "ERROR",
+      "httpStatus": "307"
+    }
+  ]
+}
