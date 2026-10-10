@@ -530,6 +530,51 @@ async function routeTurso(req, res, next) {
       return;
     }
 
+    // ESP Relay: relayer requêtes HTTP vers ESP locaux (contournement Mixed Content)
+    if (p === "/api/esp-relay" && req.method === "POST") {
+      const payload = await readJson(req);
+      const { espUrl, path: espPath, method = "GET", headers: espHeaders = {}, body: espBody } = payload;
+      
+      if (!espUrl || !espPath) {
+        json(res, 400, { error: "espUrl et path requis" });
+        return;
+      }
+      
+      // Sécurité: seulement IP privées (pas de SSRF vers internet)
+      const urlObj = new URL(espPath, espUrl);
+      const host = urlObj.hostname;
+      const isPrivate = /^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|127\.|localhost)/.test(host);
+      
+      if (!isPrivate) {
+        json(res, 403, { error: "Seules les IP privées sont autorisées" });
+        return;
+      }
+      
+      try {
+        const espResponse = await fetch(urlObj.toString(), {
+          method,
+          headers: { ...espHeaders, "Content-Type": "application/json" },
+          body: espBody ? JSON.stringify(espBody) : undefined,
+          signal: AbortSignal.timeout(8000),
+        });
+        
+        const data = await espResponse.text();
+        json(res, 200, {
+          ok: espResponse.ok,
+          status: espResponse.status,
+          data,
+          headers: Object.fromEntries(espResponse.headers.entries()),
+        });
+      } catch (error) {
+        json(res, 200, {
+          ok: false,
+          status: 0,
+          error: error instanceof Error ? error.message : "Request failed",
+        });
+      }
+      return;
+    }
+
     json(res, 404, { error: "Adresse inconnue." });
   } catch (error) {
     const status = Number(error?.status) || 500;
