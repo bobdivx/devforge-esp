@@ -1,11 +1,11 @@
 {
   "chip": "ESP8266",
-  "version": "1.0.0",
+  "version": "2.2.0",
   "flashMode": "dout",
   "flashFreq": "40m",
   "parts": [
     {
-      "url": "/firmware/esp8266/dfesp.bin",
+      "url": "/firmware/esp8266/dfesp.bin?v=2.2.0",
       "address": 0
     }
   ]

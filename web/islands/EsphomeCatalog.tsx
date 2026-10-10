@@ -1,6 +1,6 @@
 /** @jsxImportSource preact */
 import { useEffect, useState } from "preact/hooks";
-import { Search, Filter, ExternalLink, Zap } from "lucide-preact";
+import { Search, Filter, ExternalLink, Zap, ArrowLeft, Copy, CheckCircle } from "lucide-preact";
 import { apiJson } from "../lib/spaces";
 
 interface CatalogDevice {
@@ -14,6 +14,165 @@ interface CatalogDevice {
   source_url: string;
 }
 
+interface DeviceDetail extends CatalogDevice {
+  yaml_content: string;
+}
+
+function EsphomeDeviceDetailInline({ slug, onBack }: { slug: string; onBack: () => void }) {
+  const [device, setDevice] = useState<DeviceDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const data = await apiJson<{ device: DeviceDetail }>(`/api/esphome/catalog/${slug}`);
+        setDevice(data.device);
+      } catch (err) {
+        console.error("Erreur chargement device:", err);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [slug]);
+
+  async function copyYaml() {
+    if (!device?.yaml_content) return;
+    try {
+      await navigator.clipboard.writeText(device.yaml_content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      console.error("Erreur copie:", err);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div class="flex items-center justify-center py-12">
+        <span class="loading loading-spinner loading-lg"></span>
+      </div>
+    );
+  }
+
+  if (!device) {
+    return (
+      <div class="surface flex flex-col items-center gap-3 py-12">
+        <p class="text-lg text-base-content/55">Appareil introuvable</p>
+        <button onClick={onBack} class="btn btn-primary rounded-2xl">
+          <ArrowLeft size={18} /> Retour au catalogue
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div class="flex flex-col gap-6">
+      <div class="flex items-center gap-3">
+        <button onClick={onBack} class="btn btn-ghost btn-sm rounded-2xl">
+          <ArrowLeft size={18} />
+        </button>
+        <h1 class="font-display text-3xl font-bold">{device.name}</h1>
+      </div>
+
+      <div class="grid gap-6 lg:grid-cols-2">
+        <div class="surface flex flex-col gap-4 p-6">
+          {device.image_url ? (
+            <img
+              src={device.image_url}
+              alt={device.name}
+              class="h-64 w-full rounded-xl object-contain"
+            />
+          ) : (
+            <div class="flex h-64 items-center justify-center rounded-xl bg-base-200">
+              <Zap size={48} class="text-base-content/25" />
+            </div>
+          )}
+          
+          <div class="flex flex-col gap-2">
+            {device.manufacturer ? (
+              <div>
+                <span class="text-sm font-semibold text-base-content/65">Fabricant</span>
+                <p class="font-medium">{device.manufacturer}</p>
+              </div>
+            ) : null}
+            {device.chip ? (
+              <div>
+                <span class="text-sm font-semibold text-base-content/65">Puce</span>
+                <p class="font-medium">{device.chip}</p>
+              </div>
+            ) : null}
+            {device.device_type ? (
+              <div>
+                <span class="text-sm font-semibold text-base-content/65">Type</span>
+                <p class="font-medium">{device.device_type}</p>
+              </div>
+            ) : null}
+          </div>
+
+          <a
+            href={device.source_url}
+            target="_blank"
+            rel="noopener"
+            class="btn btn-outline btn-sm rounded-2xl"
+          >
+            <ExternalLink size={16} />
+            Source esphome-devices
+          </a>
+        </div>
+
+        <div class="surface flex flex-col gap-4 p-6">
+          <div class="flex items-center justify-between">
+            <h2 class="font-display text-xl font-bold">Configuration YAML</h2>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm rounded-2xl"
+              onClick={copyYaml}
+            >
+              {copied ? (
+                <>
+                  <CheckCircle size={16} />
+                  Copié
+                </>
+              ) : (
+                <>
+                  <Copy size={16} />
+                  Copier
+                </>
+              )}
+            </button>
+          </div>
+
+          {device.yaml_content ? (
+            <pre class="overflow-x-auto rounded-xl bg-base-200 p-4 text-sm">
+              <code>{device.yaml_content}</code>
+            </pre>
+          ) : (
+            <p class="text-base-content/55">YAML non disponible</p>
+          )}
+        </div>
+      </div>
+
+      <div class="rounded-2xl bg-base-200 p-4 text-center text-sm text-base-content/65">
+        Configuration issue de{" "}
+        <a href={device.source_url} target="_blank" rel="noopener" class="link link-primary">
+          esphome-devices
+        </a>
+        {" · "}
+        Licence{" "}
+        <a
+          href="https://www.gnu.org/licenses/gpl-3.0.html"
+          target="_blank"
+          rel="noopener"
+          class="link link-primary"
+        >
+          GPL-3.0
+        </a>
+      </div>
+    </div>
+  );
+}
+
 export function EsphomeCatalog() {
   const [devices, setDevices] = useState<CatalogDevice[]>([]);
   const [filtered, setFiltered] = useState<CatalogDevice[]>([]);
@@ -21,6 +180,13 @@ export function EsphomeCatalog() {
   const [search, setSearch] = useState("");
   const [chipFilter, setChipFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
+  const [detailSlug, setDetailSlug] = useState<string | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const d = params.get("d");
+    if (d) setDetailSlug(d);
+  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -59,6 +225,16 @@ export function EsphomeCatalog() {
   const chips = Array.from(new Set(devices.map((d) => d.chip).filter(Boolean))).sort();
   const types = Array.from(new Set(devices.map((d) => d.device_type).filter(Boolean))).sort();
 
+  function openDetail(slug: string) {
+    setDetailSlug(slug);
+    window.history.pushState({}, "", `/catalogue?d=${slug}`);
+  }
+
+  function closeDetail() {
+    setDetailSlug(null);
+    window.history.pushState({}, "", "/catalogue");
+  }
+
   if (loading) {
     return (
       <div class="flex items-center justify-center py-12">
@@ -67,8 +243,32 @@ export function EsphomeCatalog() {
     );
   }
 
+  if (detailSlug) {
+    return <EsphomeDeviceDetailInline slug={detailSlug} onBack={closeDetail} />;
+  }
+
   return (
     <div>
+      {/* Header */}
+      <div class="mb-6">
+        <h1 class="font-display text-3xl font-bold">Catalogue ESPHome</h1>
+        <p class="mt-2 text-base-content/65">
+          Plus de 786 appareils du commerce compatibles — prises, ampoules, capteurs, interrupteurs.
+          Configurations prêtes à flasher.
+        </p>
+        <p class="mt-1 text-sm text-base-content/55">
+          Source :{" "}
+          <a
+            href="https://github.com/esphome/esphome-devices"
+            target="_blank"
+            rel="noopener"
+            class="link link-primary"
+          >
+            esphome-devices
+          </a>
+          {" · "}Licence GPL-3.0
+        </p>
+      </div>
       {/* Filtres */}
       <div class="mb-6 flex flex-col gap-3 sm:flex-row">
         <label class="input input-bordered flex flex-1 items-center gap-2 rounded-2xl">
@@ -116,10 +316,10 @@ export function EsphomeCatalog() {
       ) : (
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {filtered.map((device) => (
-            <a
+            <button
               key={device.id}
-              href={`/catalogue/${device.slug}`}
-              class="surface group flex flex-col gap-3 p-4 transition-all hover:shadow-lg"
+              onClick={() => openDetail(device.slug)}
+              class="surface group flex flex-col gap-3 p-4 text-left transition-all hover:shadow-lg"
             >
               {device.image_url ? (
                 <img
@@ -159,7 +359,7 @@ export function EsphomeCatalog() {
                   <ExternalLink size={16} />
                 </a>
               </div>
-            </a>
+            </button>
           ))}
         </div>
       )}

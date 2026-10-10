@@ -4,25 +4,12 @@ import { EsphomeCatalog } from "../../islands/EsphomeCatalog";
 
 const title = "Catalogue ESPHome";
 const description = "786+ appareils compatibles ESPHome";
+
+// Détail device via query param ?d=slug (client-side)
 ---
 
 <BaseLayout title={title} description={description}>
   <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-    <div class="mb-6">
-      <h1 class="font-display text-3xl font-bold">Catalogue ESPHome</h1>
-      <p class="mt-2 text-base-content/65">
-        Plus de 786 appareils du commerce compatibles — prises, ampoules, capteurs, interrupteurs.
-        Configurations prêtes à flasher.
-      </p>
-      <p class="mt-1 text-sm text-base-content/55">
-        Source : 
-        <a href="https://github.com/esphome/esphome-devices" target="_blank" rel="noopener" class="link link-primary">
-          esphome-devices
-        </a>
-        · Licence GPL-3.0
-      </p>
-    </div>
-    
     <EsphomeCatalog client:load />
   </main>
 </BaseLayout>

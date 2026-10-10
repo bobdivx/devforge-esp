@@ -106,6 +106,9 @@ function proxy(req, res) {
       const path = req.url || "";
       if (path.match(/\/_astro\/[^/]+\.[a-f0-9]{8,}\.(js|css|woff2?)$/i)) {
         cacheHeaders["cache-control"] = "public, max-age=31536000, immutable";
+      } else if (path.startsWith("/firmware/")) {
+        cacheHeaders["cache-control"] = "public, max-age=60, must-revalidate";
+        cacheHeaders["etag"] = `"dfesp-${incoming.headers["content-length"] || "unknown"}"`;
       } else if (path.match(/\.(html?|json)$/i) || path === "/" || !path.includes(".")) {
         cacheHeaders["cache-control"] = "no-cache";
       }
