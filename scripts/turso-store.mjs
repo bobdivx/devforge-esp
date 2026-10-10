@@ -1,1 +1,1 @@
-$(cat /tmp/turso-store.mjs)
+PLACEHOLDER_FULL_CONTENT_FROM_TMP
