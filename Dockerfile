@@ -9,9 +9,9 @@ FROM node:22-bookworm AS web
 WORKDIR /src
 COPY package.json package-lock.json* ./
 RUN npm ci || npm install
+# Firmware binaires d'abord (pour invalidation cache si changés)
+COPY public/firmware ./public/firmware
 COPY . .
-# Firmware déjà compilé dans repo, skip compilation Docker
-# RUN node scripts/firmware-job.mjs --run || echo "Compilation firmware reportée au démarrage"
 RUN npx astro build
 # Statique : dist/. Serveur Astro : dist/client. Le lab sert une racine plate.
 RUN mkdir -p /site \
