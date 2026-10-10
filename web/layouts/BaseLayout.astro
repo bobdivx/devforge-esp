@@ -77,6 +77,15 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
               <a
                 class:list={[
                   "shrink-0 rounded-lg px-2.5 py-1.5 transition-colors sm:px-3",
+                  path.startsWith("/catalogue") ? "bg-teal-soft text-teal" : "text-base-content/60 hover:text-primary",
+                ]}
+                href="/catalogue"
+              >
+                Catalogue
+              </a>
+              <a
+                class:list={[
+                  "shrink-0 rounded-lg px-2.5 py-1.5 transition-colors sm:px-3",
                   path.startsWith("/admin") ? "bg-teal-soft text-teal" : "text-base-content/60 hover:text-primary",
                 ]}
                 href="/admin"

@@ -77,6 +77,17 @@ docker run -p 8080:8080 -p 1883:1883 \
 - MQTT lab : **1883** (ESP réels)
 - Prod data : **Turso only**
 
+## 📚 Catalogue ESPHome
+
+DevForge ESP intègre le catalogue [esphome-devices](https://github.com/esphome/esphome-devices) (786+ appareils du commerce).
+
+**Licence :** GPL-3.0 (configurations esphome-devices uniquement, voir [LICENSE-ESPHOME.txt](public/LICENSE-ESPHOME.txt))
+
+Chaque fiche du catalogue inclut :
+- Attribution et lien vers la source esphome-devices
+- Configuration YAML prête à compiler
+- Bouton "Créer depuis ce modèle"
+
 ## 🏗️ Architecture
 
 | Composant | Description |

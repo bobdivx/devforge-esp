@@ -47,6 +47,8 @@ import {
   getAllWifiSecretsDecrypted,
   saveWifiSecret,
   deleteWifiSecret,
+  listEsphomeCatalog,
+  getEsphomeDevice,
 } from "./turso-store.mjs";
 
 function json(res, status, body, headers) {
@@ -316,6 +318,23 @@ async function routeTurso(req, res, next) {
       if (body.url) extra.url = String(body.url).slice(0, 240);
       if (body.state != null) extra.state = body.state;
       json(res, 200, await sendDeviceCmd(decodeURIComponent(fleetCmd[1]), body.cmd || body.command, extra));
+      return;
+    }
+
+    if (path === "/api/esphome/catalog" && method === "GET") {
+      await requireAuthSession(req);
+      const url = new URL(req.url || "/", "http://local");
+      const search = url.searchParams.get("q") || "";
+      const chip = url.searchParams.get("chip") || "";
+      const type = url.searchParams.get("type") || "";
+      json(res, 200, await listEsphomeCatalog({ search, chip, type }));
+      return;
+    }
+    
+    const catalogDevice = path.match(/^\/api\/esphome\/catalog\/([^/]+)$/);
+    if (catalogDevice && method === "GET") {
+      await requireAuthSession(req);
+      json(res, 200, await getEsphomeDevice(decodeURIComponent(catalogDevice[1])));
       return;
     }
 

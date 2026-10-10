@@ -204,7 +204,53 @@ async function migrate() {
   await seedFirmwares(connection);
   await seedSpaces(connection);
   await ensureIntegrations(connection);
+  await migrateEsphomeSchema(connection);
   startLive();
+}
+
+async function migrateEsphomeSchema(connection) {
+  await connection.executeMultiple(`
+    CREATE TABLE IF NOT EXISTS esphome_catalog (
+      id TEXT PRIMARY KEY,
+      slug TEXT UNIQUE NOT NULL,
+      name TEXT NOT NULL,
+      manufacturer TEXT,
+      device_type TEXT,
+      chip TEXT,
+      image_url TEXT,
+      yaml_content TEXT,
+      source_url TEXT NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS esphome_catalog_chip ON esphome_catalog (chip);
+    CREATE INDEX IF NOT EXISTS esphome_catalog_type ON esphome_catalog (device_type);
+    
+    CREATE TABLE IF NOT EXISTS esphome_components (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      category TEXT,
+      bus TEXT,
+      yaml_example TEXT,
+      docs_url TEXT,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS esphome_components_category ON esphome_components (category);
+    CREATE INDEX IF NOT EXISTS esphome_components_bus ON esphome_components (bus);
+    
+    CREATE TABLE IF NOT EXISTS esphome_firmwares (
+      id TEXT PRIMARY KEY,
+      device_id TEXT NOT NULL,
+      yaml_content TEXT NOT NULL,
+      binary_data BLOB,
+      compile_log TEXT,
+      compile_status TEXT DEFAULT 'pending',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(device_id) REFERENCES devices(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS esphome_firmwares_device ON esphome_firmwares (device_id);
+    CREATE INDEX IF NOT EXISTS esphome_firmwares_status ON esphome_firmwares (compile_status);
+  `);
 }
 
 async function ensureIntegrations(connection) {
@@ -1111,4 +1157,63 @@ export async function deleteWifiSecret(id) {
     args: [id],
   });
   return { ok: true };
+}
+
+export async function listEsphomeCatalog(options = {}) {
+  await ensureTurso();
+  let sql = "SELECT id, slug, name, manufacturer, device_type, chip, image_url, source_url FROM esphome_catalog WHERE 1=1";
+  const args = [];
+  
+  if (options.search) {
+    sql += " AND (name LIKE ? OR manufacturer LIKE ? OR device_type LIKE ?)";
+    const term = `%${options.search}%`;
+    args.push(term, term, term);
+  }
+  if (options.chip) {
+    sql += " AND chip LIKE ?";
+    args.push(`%${options.chip}%`);
+  }
+  if (options.type) {
+    sql += " AND device_type LIKE ?";
+    args.push(`%${options.type}%`);
+  }
+  
+  sql += " ORDER BY name ASC LIMIT 500";
+  
+  const result = await db().execute({ sql, args });
+  return {
+    devices: result.rows.map((row) => ({
+      id: String(row.id),
+      slug: String(row.slug),
+      name: String(row.name || ""),
+      manufacturer: String(row.manufacturer || ""),
+      device_type: String(row.device_type || ""),
+      chip: String(row.chip || ""),
+      image_url: String(row.image_url || ""),
+      source_url: String(row.source_url || ""),
+    })),
+  };
+}
+
+export async function getEsphomeDevice(slug) {
+  await ensureTurso();
+  const result = await db().execute({
+    sql: "SELECT * FROM esphome_catalog WHERE slug = ?",
+    args: [slug],
+  });
+  if (result.rows.length === 0) throw fail(404, "Appareil introuvable.");
+  const row = result.rows[0];
+  return {
+    device: {
+      id: String(row.id),
+      slug: String(row.slug),
+      name: String(row.name || ""),
+      manufacturer: String(row.manufacturer || ""),
+      device_type: String(row.device_type || ""),
+      chip: String(row.chip || ""),
+      image_url: String(row.image_url || ""),
+      yaml_content: String(row.yaml_content || ""),
+      source_url: String(row.source_url || ""),
+    },
+  };
 }

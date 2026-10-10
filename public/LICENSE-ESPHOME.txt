@@ -1,0 +1,30 @@
+ESPHome Device Catalog Attribution
+===================================
+
+The device configurations in the DevForge ESP catalog are sourced from:
+
+  esphome-devices
+  https://github.com/esphome/esphome-devices
+
+These configurations are licensed under the GNU General Public License v3.0 (GPL-3.0).
+
+Full license text: https://www.gnu.org/licenses/gpl-3.0.html
+
+DevForge ESP uses these configurations in accordance with the GPL-3.0 license terms:
+- Attribution is provided on each device page
+- Source links to the original esphome-devices repository are included
+- No modifications are made to the original device configurations
+
+DevForge ESP itself (excluding the esphome-devices catalog data) is licensed under the MIT License.
+
+---
+
+GNU GENERAL PUBLIC LICENSE
+Version 3, 29 June 2007
+
+Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
+
+Everyone is permitted to copy and distribute verbatim copies
+of this license document, but changing it is not allowed.
+
+[Full GPL-3.0 license text available at: https://www.gnu.org/licenses/gpl-3.0.html]
