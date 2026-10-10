@@ -1,1 +1,1010 @@
-$(cat /tmp/current-store.mjs)
+import { randomBytes, randomUUID } from "node:crypto";
+import { createClient } from "@libsql/client";
+import mqtt from "mqtt";
+import { loadDotEnv } from "./load-dotenv.mjs";
+import { brokerConnectOptions, brokerUrl } from "./mqtt-url.mjs";
+import { mqttStatus as probeMqttStatus } from "./mqtt-probe.mjs";
+import { ensureIdentity } from "./turso-identity.mjs";
+
+export const ONLINE_MS = 45000;
+export const FIRMWARE_VERSION = "1.0.0";
+
+const DEVICE_DEFAULTS = {
+  mqttHost: process.env.DFESP_MQTT_HOST || "127.0.0.1",
+  mqttPort: 1883,
+  gpio: 4,
+  periodSec: 15,
+  bench: false,
+};
+
+let client;
+let ready;
+let ticking = false;
+/** @type {Map<string, number>} */
+const mqttSeen = new Map();
+let remoteBroker = null;
+let localBroker = null;
+let remoteTarget = "";
+let lastPruneAt = 0;
+
+function fail(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+export function db() {
+  if (!client) {
+    const url = process.env.TURSO_DATABASE_URL;
+    const authToken = process.env.TURSO_AUTH_TOKEN;
+    if (!url || !authToken) throw fail(503, "Base distante non configurée.");
+    client = createClient({ url, authToken });
+  }
+  return client;
+}
+
+export async function ensureTurso() {
+  loadDotEnv();
+  DEVICE_DEFAULTS.mqttHost = process.env.DFESP_MQTT_HOST || DEVICE_DEFAULTS.mqttHost || "127.0.0.1";
+  ready ??= migrate();
+  return ready;
+}
+
+function fresh(iso) {
+  const at = Date.parse(String(iso || ""));
+  return Number.isFinite(at) && Date.now() - at < ONLINE_MS;
+}
+
+function round1(value) {
+  return Math.round(Number(value) * 10) / 10;
+}
+
+function clampInt(value, min, max, fallback) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(number)));
+}
+
+function hasField(input, key) {
+  return input != null && Object.prototype.hasOwnProperty.call(input, key);
+}
+
+function parseJson(value, fallback) {
+  if (value == null || value === "") return fallback;
+  if (typeof value === "object") return value;
+  try {
+    return JSON.parse(String(value));
+  } catch {
+    return fallback;
+  }
+}
+
+function clip(value, max) {
+  return String(value ?? "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+    .trim()
+    .slice(0, max);
+}
+
+function normalizeMqttHost(value) {
+  let raw = String(value ?? "").trim().toLowerCase();
+  // Accepte hostname seul, ou URL mqtt:// / mqtts:// / ws:// / wss://
+  raw = raw.replace(/^(mqtts?|wss?|tcp):\/\//, "");
+  // Partie avant le chemin
+  let host = raw.split("/")[0];
+  // Enlève le port éventuel (host:port). Ignore userinfo si présent.
+  if (host.includes("@")) host = host.split("@").pop() || host;
+  if (host.includes(":")) host = host.split(":")[0];
+  host = host.trim();
+  if (
+    !/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)*$/.test(host) &&
+    host !== "127.0.0.1" &&
+    host !== "::1"
+  ) {
+    throw fail(400, "Adresse MQTT invalide.");
+  }
+  return host;
+}
+
+export function isDfespDeviceKey(key) {
+  const value = String(key || "").toLowerCase();
+  return value.startsWith("dfesp-") || value.startsWith("vigie-") || value.startsWith("esp32-");
+}
+
+export function deviceKeyOf(raw) {
+  let key = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .slice(0, 32)
+    .replace(/[^a-z0-9._-]/g, "");
+  key = key.replace(/^(dfesp-|vigie-|esp32-)/, "");
+  if (!key) key = randomUUID().slice(0, 8);
+  return `dfesp-${key}`.slice(0, 40);
+}
+
+function deviceTopic(deviceKey, kind = "telemetry") {
+  return `dfesp/device/${deviceKey}/${kind}`;
+}
+
+function busAddressOf(value) {
+  const hex = String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/^0x/, "")
+    .replace(/[^0-9a-f]/g, "");
+  return hex.length >= 8 && hex.length <= 32 ? hex : "";
+}
+
+async function migrate() {
+  const connection = db();
+  await connection.executeMultiple(`
+    CREATE TABLE IF NOT EXISTS projects (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS devices (
+      id TEXT PRIMARY KEY,
+      device_key TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      project_id TEXT,
+      chip TEXT NOT NULL DEFAULT '',
+      fw_version TEXT NOT NULL DEFAULT '',
+      profile TEXT NOT NULL DEFAULT 'generic',
+      online INTEGER NOT NULL DEFAULT 0,
+      last_seen_at TEXT,
+      wifi TEXT,
+      mqtt_host TEXT,
+      gpio_map TEXT,
+      meta TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS devices_project ON devices (project_id);
+    CREATE TABLE IF NOT EXISTS device_telemetry (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      device_id TEXT NOT NULL,
+      at TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      key TEXT NOT NULL,
+      value TEXT,
+      unit TEXT,
+      tags TEXT,
+      raw TEXT
+    );
+    CREATE INDEX IF NOT EXISTS telemetry_device_at ON device_telemetry (device_id, at);
+    CREATE TABLE IF NOT EXISTS device_bus_nodes (
+      device_id TEXT NOT NULL,
+      bus TEXT NOT NULL,
+      address TEXT NOT NULL,
+      label TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (device_id, bus, address)
+    );
+    CREATE TABLE IF NOT EXISTS firmware_artifacts (
+      id TEXT PRIMARY KEY,
+      chip TEXT NOT NULL,
+      version TEXT NOT NULL,
+      path TEXT NOT NULL,
+      stable INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS device_settings (
+      id TEXT PRIMARY KEY,
+      mqtt_host TEXT NOT NULL,
+      mqtt_port INTEGER NOT NULL,
+      gpio INTEGER NOT NULL,
+      period_sec INTEGER NOT NULL,
+      bench INTEGER NOT NULL
+    );
+  `);
+  await connection.execute({
+    sql: "INSERT OR IGNORE INTO device_settings (id, mqtt_host, mqtt_port, gpio, period_sec, bench) VALUES ('default', ?, ?, ?, ?, 0)",
+    args: [DEVICE_DEFAULTS.mqttHost, DEVICE_DEFAULTS.mqttPort, DEVICE_DEFAULTS.gpio, DEVICE_DEFAULTS.periodSec],
+  });
+  await ensureIdentity(connection);
+  await migrateLegacyKeys(connection);
+  await seedFirmwares(connection);
+  await seedSpaces(connection);
+  await ensureIntegrations(connection);
+  startLive();
+}
+
+async function ensureIntegrations(connection) {
+  for (const column of ["ha_url TEXT", "ha_token TEXT"]) {
+    try {
+      await connection.execute(`ALTER TABLE device_settings ADD COLUMN ${column}`);
+    } catch {
+      /* colonne déjà là */
+    }
+  }
+}
+
+async function seedSpaces(connection) {
+  try {
+    await connection.execute("ALTER TABLE projects ADD COLUMN stage TEXT NOT NULL DEFAULT 'production'");
+  } catch {
+    /* colonne déjà là */
+  }
+  const now = new Date().toISOString();
+  await connection.execute({
+    sql: "INSERT OR IGNORE INTO projects (id, name, description, created_at, stage) VALUES ('prj-lab', 'Lab', 'Cartes d’essai, flash et radars. Rien ici n’est en production.', ?, 'lab')",
+    args: [now],
+  });
+  await connection.execute("UPDATE projects SET stage = 'production' WHERE stage IS NULL OR stage = ''");
+  await connection.execute("UPDATE devices SET project_id = 'prj-lab' WHERE project_id IS NULL OR project_id = ''");
+}
+
+async function migrateLegacyKeys(connection) {
+  const rows = await connection.execute(
+    "SELECT id, name, device_key FROM devices WHERE device_key LIKE 'vigie-%' OR device_key LIKE 'esp32-%'",
+  );
+  for (const row of rows.rows) {
+    const oldKey = String(row.device_key || "");
+    const nextKey = deviceKeyOf(oldKey);
+    if (!nextKey || nextKey === oldKey) continue;
+    const taken = await connection.execute({
+      sql: "SELECT id FROM devices WHERE device_key = ? AND id != ?",
+      args: [nextKey, row.id],
+    });
+    if (taken.rows[0]) continue;
+    const oldName = String(row.name || "");
+    const nextName = oldName === oldKey ? nextKey : oldName;
+    await connection.execute({
+      sql: "UPDATE devices SET device_key = ?, name = ? WHERE id = ?",
+      args: [nextKey, nextName, row.id],
+    });
+  }
+}
+
+async function seedFirmwares(connection) {
+  const count = await connection.execute("SELECT COUNT(*) AS n FROM firmware_artifacts");
+  if (Number(count.rows[0].n) > 0) return;
+  const now = new Date().toISOString();
+  await connection.batch(
+    [
+      {
+        sql: "INSERT INTO firmware_artifacts (id, chip, version, path, stable, created_at) VALUES (?, 'esp32', ?, '/firmware/dfesp.bin', 1, ?)",
+        args: [`fw-esp32-${FIRMWARE_VERSION}`, FIRMWARE_VERSION, now],
+      },
+      {
+        sql: "INSERT INTO firmware_artifacts (id, chip, version, path, stable, created_at) VALUES (?, 'esp8266', ?, '/firmware/esp8266/dfesp.bin', 1, ?)",
+        args: [`fw-esp8266-${FIRMWARE_VERSION}`, FIRMWARE_VERSION, now],
+      },
+    ],
+    "write",
+  );
+}
+
+function attachIngest(socket) {
+  socket.on("connect", () => {
+    socket.subscribe("dfesp/#");
+    socket.subscribe("vigie/#");
+  });
+  socket.on("message", (_topic, payload) => {
+    void ingestMqtt(payload).catch(() => undefined);
+  });
+  socket.on("error", () => undefined);
+}
+
+function mqttPublish(topic, payload) {
+  const msg = typeof payload === "string" ? payload : JSON.stringify(payload);
+  let ok = false;
+  if (remoteBroker?.connected) {
+    remoteBroker.publish(topic, msg);
+    ok = true;
+  }
+  if (localBroker?.connected) {
+    localBroker.publish(topic, msg);
+    ok = true;
+  }
+  return ok;
+}
+
+async function syncRemoteBroker() {
+  const settings = await readDeviceSettings();
+  const host = settings.mqttHost;
+  if (host === "127.0.0.1" || host === "localhost" || host === "::1") {
+    if (remoteBroker) {
+      remoteBroker.end(true);
+      remoteBroker = null;
+      remoteTarget = "";
+    }
+    return;
+  }
+  const target = brokerUrl(host, settings.mqttPort);
+  if (target === remoteTarget && remoteBroker) return;
+  if (remoteBroker) remoteBroker.end(true);
+  remoteTarget = target;
+  remoteBroker = mqtt.connect(
+    target,
+    brokerConnectOptions(host, settings.mqttPort, {
+      reconnectPeriod: 8000,
+      connectTimeout: 5000,
+      clientId: `dfesp-${Math.random().toString(16).slice(2, 10)}`,
+    }),
+  );
+  attachIngest(remoteBroker);
+}
+
+function startLive() {
+  if (ticking) return;
+  ticking = true;
+  const timer = setInterval(() => {
+    void tickOnline().catch(() => undefined);
+  }, 5000);
+  timer.unref?.();
+  const watch = setInterval(() => {
+    void syncRemoteBroker().catch(() => undefined);
+  }, 20000);
+  watch.unref?.();
+  try {
+    localBroker = mqtt.connect("mqtt://127.0.0.1:1883", {
+      reconnectPeriod: 4000,
+      connectTimeout: 3000,
+      clientId: `dfesp-local-${Math.random().toString(16).slice(2, 8)}`,
+    });
+    attachIngest(localBroker);
+  } catch {
+    /* courtier local optionnel */
+  }
+  void syncRemoteBroker().catch(() => undefined);
+}
+
+async function tickOnline() {
+  const connection = db();
+  const rows = await connection.execute("SELECT id, last_seen_at, online FROM devices");
+  const statements = [];
+  for (const row of rows.rows) {
+    const id = String(row.id);
+    const heard = Date.now() - (mqttSeen.get(id) || 0) < ONLINE_MS || fresh(row.last_seen_at);
+    const should = heard ? 1 : 0;
+    if (Number(row.online) !== should) {
+      statements.push({ sql: "UPDATE devices SET online = ? WHERE id = ?", args: [should, id] });
+    }
+  }
+  if (statements.length) await connection.batch(statements, "write");
+  if (Date.now() - lastPruneAt > 6 * 3600 * 1000) {
+    lastPruneAt = Date.now();
+    await pruneTelemetry(connection).catch(() => undefined);
+  }
+}
+
+async function pruneTelemetry(connection = db()) {
+  const count = await connection.execute("SELECT COUNT(*) AS n FROM device_telemetry");
+  if (Number(count.rows[0].n) <= 20000) return;
+  await connection.execute(`
+    DELETE FROM device_telemetry WHERE id IN (
+      SELECT id FROM device_telemetry ORDER BY id ASC LIMIT 5000
+    )
+  `);
+}
+
+export async function findDeviceRow(deviceRef) {
+  const key = String(deviceRef || "").trim();
+  if (!key) return null;
+  const normalized = isDfespDeviceKey(key) ? deviceKeyOf(key) : key;
+  const found = await db().execute({
+    sql: `SELECT id, device_key, name, project_id, chip, fw_version, profile, online, last_seen_at,
+                 wifi, mqtt_host, gpio_map, meta, created_at
+          FROM devices
+          WHERE device_key = ? OR device_key = ? OR id = ?`,
+    args: [key, normalized, key],
+  });
+  return found.rows[0] || null;
+}
+
+function deviceJson(row) {
+  const meta = parseJson(row.meta, {});
+  const lastSeen = row.last_seen_at ? String(row.last_seen_at) : null;
+  const heard = Date.now() - (mqttSeen.get(String(row.id)) || 0) < ONLINE_MS || fresh(lastSeen);
+  const online = heard || Number(row.online) !== 0;
+  const alerting = Boolean(meta.alerting || meta.alert);
+  const key = String(row.device_key);
+  return {
+    id: String(row.id),
+    deviceKey: key,
+    name: String(row.name),
+    projectId: row.project_id ? String(row.project_id) : null,
+    chip: String(row.chip || ""),
+    fwVersion: String(row.fw_version || ""),
+    profile: String(row.profile || "generic"),
+    online,
+    alerting,
+    lastSeenAt: lastSeen,
+    wifi: parseJson(row.wifi, null),
+    mqttHost: row.mqtt_host ? String(row.mqtt_host) : null,
+    gpioMap: parseJson(row.gpio_map, null),
+    meta,
+    topic: deviceTopic(key, "telemetry"),
+    cmdTopic: deviceTopic(key, "cmd"),
+    temperatureTopic: `dfesp/device/${key}/temperature`,
+    createdAt: String(row.created_at),
+    latestFirmware: FIRMWARE_VERSION,
+  };
+}
+
+async function insertTelemetry(connection, deviceId, at, kind, key, value, unit, tags, raw) {
+  await connection.execute({
+    sql: `INSERT INTO device_telemetry (device_id, at, kind, key, value, unit, tags, raw)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      deviceId,
+      at,
+      kind,
+      key,
+      value == null ? null : String(value),
+      unit || null,
+      tags ? JSON.stringify(tags) : null,
+      raw ? JSON.stringify(raw) : null,
+    ],
+  });
+}
+
+async function upsertBusNode(connection, deviceId, bus, address, label) {
+  const addr = busAddressOf(address);
+  if (!addr) return;
+  const cleanBus = clip(bus || "dallas", 32) || "dallas";
+  const cleanLabel = clip(label || "", 40);
+  await connection.execute({
+    sql: `INSERT INTO device_bus_nodes (device_id, bus, address, label) VALUES (?, ?, ?, ?)
+          ON CONFLICT(device_id, bus, address) DO UPDATE SET
+            label = CASE
+              WHEN excluded.label != '' AND (device_bus_nodes.label = '' OR device_bus_nodes.label IS NULL)
+              THEN excluded.label
+              ELSE device_bus_nodes.label
+            END`,
+    args: [deviceId, cleanBus, addr, cleanLabel],
+  });
+}
+
+/**
+ * Ingest générique : ne refuse jamais faute d'adresse Dallas.
+ * Accepte metrics[] / events[] ou clés top-level (temp_c, key/value).
+ */
+export async function ingestMqtt(payload) {
+  let body;
+  if (payload && typeof payload === "object" && !Buffer.isBuffer(payload) && !(payload instanceof Uint8Array)) {
+    body = payload;
+  } else {
+    try {
+      body = JSON.parse(String(payload ?? ""));
+    } catch {
+      return;
+    }
+  }
+  if (!body || typeof body !== "object") return;
+
+  const deviceRef = String(body.device_id || body.deviceId || body.id || "").trim();
+  if (!deviceRef) return;
+
+  await ensureTurso();
+  const row = await findDeviceRow(deviceRef);
+  if (!row) return;
+
+  const id = String(row.id);
+  const at = new Date().toISOString();
+  mqttSeen.set(id, Date.now());
+
+  const fw = clip(body.fw || body.version || body.fw_version || "", 24);
+  const chip = String(body.chip || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "")
+    .slice(0, 16);
+  const rssi = Number(body.rssi);
+  const meta = parseJson(row.meta, {});
+  if (Number.isFinite(rssi)) meta.rssi = Math.round(rssi);
+  if (fw) meta.fw = fw;
+  if (chip) meta.chip = chip;
+  if (body.probe_name || body.probeName) meta.probeName = clip(body.probe_name || body.probeName, 80);
+  if (body.zone || body.location || body.place) meta.zone = clip(body.zone || body.location || body.place, 80);
+
+  const connection = db();
+  await connection.execute({
+    sql: `UPDATE devices SET
+            online = 1,
+            last_seen_at = ?,
+            fw_version = CASE WHEN ? != '' THEN ? ELSE fw_version END,
+            chip = CASE WHEN ? != '' THEN ? ELSE chip END,
+            meta = ?
+          WHERE id = ?`,
+    args: [at, fw, fw, chip, chip, JSON.stringify(meta), id],
+  });
+
+  const metrics = Array.isArray(body.metrics) ? body.metrics : null;
+  const events = Array.isArray(body.events) ? body.events : null;
+  let wrote = false;
+
+  if (metrics) {
+    for (const item of metrics) {
+      if (!item || typeof item !== "object") continue;
+      const key = clip(item.key || item.name || "metric", 64) || "metric";
+      const value = item.value ?? item.val ?? null;
+      const unit = clip(item.unit || "", 24);
+      const tags = item.tags && typeof item.tags === "object" ? item.tags : {};
+      await insertTelemetry(connection, id, at, "metric", key, value, unit, tags, item);
+      wrote = true;
+      const address = tags.address || item.address;
+      if (address && (key === "temp_c" || key === "temperature" || unit === "°C" || unit === "C")) {
+        await upsertBusNode(connection, id, tags.bus || "dallas", address, item.label || item.name || "");
+      }
+    }
+  }
+
+  if (events) {
+    for (const item of events) {
+      if (!item || typeof item !== "object") continue;
+      const key = clip(item.key || item.name || item.type || "event", 64) || "event";
+      const value = item.value ?? item.message ?? null;
+      const tags = item.tags && typeof item.tags === "object" ? item.tags : {};
+      await insertTelemetry(connection, id, at, "event", key, value, null, tags, item);
+      wrote = true;
+      if (key === "alert" || tags.severity === "warn" || tags.severity === "error") {
+        meta.alerting = true;
+      }
+    }
+  }
+
+  const temp = Number(body.temp_c ?? body.temperature);
+  if (Number.isFinite(temp)) {
+    const tags = {};
+    const address = body.address || body.rom;
+    if (address) tags.address = busAddressOf(address) || String(address);
+    await insertTelemetry(connection, id, at, "metric", "temp_c", round1(temp), "°C", tags, body);
+    wrote = true;
+    if (address) {
+      await upsertBusNode(connection, id, "dallas", address, body.probe_name || body.probeName || "");
+    }
+  }
+
+  if (!wrote && body.key) {
+    const key = clip(body.key, 64) || "value";
+    await insertTelemetry(connection, id, at, "metric", key, body.value ?? body.val ?? null, clip(body.unit || "", 24), {}, body);
+  }
+
+  if (meta.alerting) {
+    await connection.execute({
+      sql: "UPDATE devices SET meta = ? WHERE id = ?",
+      args: [JSON.stringify(meta), id],
+    });
+  }
+}
+
+async function readDeviceSettings() {
+  const rows = await db().execute(
+    "SELECT mqtt_host, mqtt_port, gpio, period_sec, bench FROM device_settings WHERE id = 'default'",
+  );
+  const row = rows.rows[0];
+  if (!row) return { ...DEVICE_DEFAULTS };
+  return {
+    mqttHost: String(row.mqtt_host || DEVICE_DEFAULTS.mqttHost),
+    mqttPort: Number(row.mqtt_port) || DEVICE_DEFAULTS.mqttPort,
+    gpio: Number(row.gpio),
+    periodSec: Number(row.period_sec) || DEVICE_DEFAULTS.periodSec,
+    bench: Number(row.bench) !== 0,
+  };
+}
+
+export async function deviceSettings() {
+  await ensureTurso();
+  return readDeviceSettings();
+}
+
+export function checkedMqttTarget(input) {
+  return {
+    mqttHost: normalizeMqttHost(input?.mqttHost),
+    mqttPort: clampInt(input?.mqttPort, 1, 65535, DEVICE_DEFAULTS.mqttPort),
+  };
+}
+
+export async function saveDeviceSettings(input) {
+  await ensureTurso();
+  const current = await readDeviceSettings();
+  const mqttHost = hasField(input, "mqttHost") ? normalizeMqttHost(input.mqttHost) : current.mqttHost;
+  const mqttPort = hasField(input, "mqttPort")
+    ? clampInt(input.mqttPort, 1, 65535, current.mqttPort)
+    : current.mqttPort;
+  const gpio = hasField(input, "gpio") ? clampInt(input.gpio, 0, 39, current.gpio) : current.gpio;
+  const periodSec = hasField(input, "periodSec")
+    ? clampInt(input.periodSec, 5, 300, current.periodSec)
+    : current.periodSec;
+  const bench = hasField(input, "bench") ? (input.bench ? 1 : 0) : current.bench ? 1 : 0;
+  await db().execute({
+    sql: `INSERT INTO device_settings (id, mqtt_host, mqtt_port, gpio, period_sec, bench)
+          VALUES ('default', ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            mqtt_host = excluded.mqtt_host,
+            mqtt_port = excluded.mqtt_port,
+            gpio = excluded.gpio,
+            period_sec = excluded.period_sec,
+            bench = excluded.bench`,
+    args: [mqttHost, mqttPort, gpio, periodSec, bench],
+  });
+  await syncRemoteBroker().catch(() => undefined);
+  return readDeviceSettings();
+}
+
+export async function homeAssistantSettings() {
+  await ensureTurso();
+  const rows = await db().execute("SELECT ha_url, ha_token FROM device_settings WHERE id = 'default'");
+  const row = rows.rows[0] || {};
+  return {
+    url: String(row.ha_url || ""),
+    token: String(row.ha_token || ""),
+  };
+}
+
+export async function saveHomeAssistant(input) {
+  await ensureTurso();
+  const current = await homeAssistantSettings();
+  const url = hasField(input, "url") ? clip(input.url, 200) : current.url;
+  const token = hasField(input, "token") ? clip(input.token, 200) : current.token;
+  await db().execute({
+    sql: `UPDATE device_settings SET ha_url = ?, ha_token = ? WHERE id = 'default'`,
+    args: [url, token],
+  });
+  return homeAssistantSettings();
+}
+
+export async function probeHomeAssistant(options = {}) {
+  const settings = await homeAssistantSettings();
+  const url = (options.url != null ? String(options.url) : settings.url).trim().replace(/\/$/, "");
+  const token = options.token != null ? String(options.token) : settings.token;
+  if (!url || !token) {
+    return { configured: false, ok: false, state: "missing", url, version: "", location: "", message: "URL ou jeton manquant." };
+  }
+  try {
+    const response = await fetch(`${url}/api/`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(options.timeoutMs || 4000),
+    });
+    if (!response.ok) {
+      return { configured: true, ok: false, state: "down", url, version: "", location: "", message: `HTTP ${response.status}` };
+    }
+    const body = await response.json().catch(() => ({}));
+    return {
+      configured: true,
+      ok: true,
+      state: "up",
+      url,
+      version: String(body.version || ""),
+      location: String(body.location_name || body.location || ""),
+      message: "Home Assistant répond.",
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      ok: false,
+      state: "unreachable",
+      url,
+      version: "",
+      location: "",
+      message: err instanceof Error ? err.message : "Injoignable.",
+    };
+  }
+}
+
+export async function listDevices(projectId) {
+  await ensureTurso();
+  const rows = projectId
+    ? await db().execute({
+        sql: "SELECT * FROM devices WHERE project_id = ? ORDER BY name",
+        args: [projectId],
+      })
+    : await db().execute("SELECT * FROM devices ORDER BY name");
+  return rows.rows.map(deviceJson);
+}
+
+export async function addDevice(input) {
+  await ensureTurso();
+  const name = clip(input?.name, 80) || "Appareil";
+  const profile = clip(input?.profile, 32) || "generic";
+  const chip = clip(input?.chip, 16) || "";
+  const projectId = clip(input?.projectId, 40) || null;
+  const id = randomUUID();
+  const deviceKey = deviceKeyOf(input?.deviceKey || name);
+  const now = new Date().toISOString();
+  await db().execute({
+    sql: `INSERT INTO devices (id, device_key, name, project_id, chip, profile, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    args: [id, deviceKey, name, projectId, chip, profile, now],
+  });
+  return deviceJson((await findDeviceRow(id)) || { id, device_key: deviceKey, name, project_id: projectId, chip, profile, created_at: now });
+}
+
+export async function updateDevice(deviceRef, patch) {
+  await ensureTurso();
+  const row = await findDeviceRow(deviceRef);
+  if (!row) throw fail(404, "Appareil inconnu.");
+  const name = hasField(patch, "name") ? clip(patch.name, 80) || String(row.name) : String(row.name);
+  const profile = hasField(patch, "profile") ? clip(patch.profile, 32) || String(row.profile) : String(row.profile);
+  const chip = hasField(patch, "chip") ? clip(patch.chip, 16) : String(row.chip || "");
+  const projectId = hasField(patch, "projectId") ? clip(patch.projectId, 40) || null : row.project_id ? String(row.project_id) : null;
+  const mqttHost = hasField(patch, "mqttHost") ? normalizeMqttHost(patch.mqttHost) : row.mqtt_host ? String(row.mqtt_host) : null;
+  await db().execute({
+    sql: `UPDATE devices SET name = ?, profile = ?, chip = ?, project_id = ?, mqtt_host = ? WHERE id = ?`,
+    args: [name, profile, chip, projectId, mqttHost, row.id],
+  });
+  return deviceJson((await findDeviceRow(row.id)) || row);
+}
+
+export async function removeDevice(deviceRef) {
+  await ensureTurso();
+  const row = await findDeviceRow(deviceRef);
+  if (!row) throw fail(404, "Appareil inconnu.");
+  await db().execute({ sql: "DELETE FROM devices WHERE id = ?", args: [row.id] });
+  await db().execute({ sql: "DELETE FROM device_telemetry WHERE device_id = ?", args: [row.id] });
+  await db().execute({ sql: "DELETE FROM device_bus_nodes WHERE device_id = ?", args: [row.id] });
+  return { ok: true };
+}
+
+export async function listProjects(stage) {
+  await ensureTurso();
+  const rows = stage
+    ? await db().execute({
+        sql: "SELECT * FROM projects WHERE stage = ? ORDER BY name",
+        args: [stage],
+      })
+    : await db().execute("SELECT * FROM projects ORDER BY name");
+  const projects = [];
+  for (const row of rows.rows) {
+    const counts = await db().execute({
+      sql: "SELECT COUNT(*) AS total, SUM(CASE WHEN online = 1 THEN 1 ELSE 0 END) AS online FROM devices WHERE project_id = ?",
+      args: [row.id],
+    });
+    const total = Number(counts.rows[0]?.total) || 0;
+    const online = Number(counts.rows[0]?.online) || 0;
+    projects.push({
+      id: String(row.id),
+      name: String(row.name),
+      description: String(row.description || ""),
+      stage: String(row.stage || "production"),
+      createdAt: String(row.created_at),
+      deviceCount: total,
+      onlineCount: online,
+    });
+  }
+  return projects;
+}
+
+export async function addProject(input) {
+  await ensureTurso();
+  const name = clip(input?.name, 80) || "Projet";
+  const description = clip(input?.description, 400) || "";
+  const id = `prj-${randomUUID().slice(0, 8)}`;
+  const now = new Date().toISOString();
+  await db().execute({
+    sql: "INSERT INTO projects (id, name, description, created_at) VALUES (?, ?, ?, ?)",
+    args: [id, name, description, now],
+  });
+  return { id, name, description, stage: "production", createdAt: now, deviceCount: 0, onlineCount: 0 };
+}
+
+export async function updateProject(id, patch) {
+  await ensureTurso();
+  const rows = await db().execute({ sql: "SELECT * FROM projects WHERE id = ?", args: [id] });
+  const row = rows.rows[0];
+  if (!row) throw fail(404, "Projet inconnu.");
+  const name = hasField(patch, "name") ? clip(patch.name, 80) || String(row.name) : String(row.name);
+  const description = hasField(patch, "description") ? clip(patch.description, 400) : String(row.description || "");
+  const stage = hasField(patch, "stage") ? (String(patch.stage) === "lab" ? "lab" : "production") : String(row.stage || "production");
+  await db().execute({
+    sql: "UPDATE projects SET name = ?, description = ?, stage = ? WHERE id = ?",
+    args: [name, description, stage, id],
+  });
+  return { id, name, description, stage, createdAt: String(row.created_at) };
+}
+
+export async function removeProject(id) {
+  await ensureTurso();
+  await db().execute({ sql: "UPDATE devices SET project_id = 'prj-lab' WHERE project_id = ?", args: [id] });
+  await db().execute({ sql: "DELETE FROM projects WHERE id = ?", args: [id] });
+  return { ok: true };
+}
+
+export async function listTelemetry(deviceRef, options = {}) {
+  await ensureTurso();
+  const row = await findDeviceRow(deviceRef);
+  if (!row) throw fail(404, "Appareil inconnu.");
+  const limit = Math.min(500, Math.max(1, Number(options.limit) || 40));
+  const kind = options.kind ? String(options.kind) : "";
+  const rows = kind
+    ? await db().execute({
+        sql: "SELECT * FROM device_telemetry WHERE device_id = ? AND kind = ? ORDER BY at DESC LIMIT ?",
+        args: [row.id, kind, limit],
+      })
+    : await db().execute({
+        sql: "SELECT * FROM device_telemetry WHERE device_id = ? ORDER BY at DESC LIMIT ?",
+        args: [row.id, limit],
+      });
+  return rows.rows.map((item) => ({
+    id: Number(item.id),
+    at: String(item.at),
+    kind: String(item.kind),
+    key: String(item.key),
+    value: item.value,
+    unit: item.unit,
+    tags: parseJson(item.tags, null),
+  }));
+}
+
+export async function deviceJournal(deviceRef) {
+  return listTelemetry(deviceRef, { limit: 200 });
+}
+
+export async function listBusNodes(deviceRef) {
+  await ensureTurso();
+  const row = await findDeviceRow(deviceRef);
+  if (!row) throw fail(404, "Appareil inconnu.");
+  const rows = await db().execute({
+    sql: "SELECT * FROM device_bus_nodes WHERE device_id = ? ORDER BY bus, address",
+    args: [row.id],
+  });
+  return rows.rows.map((node) => ({
+    bus: String(node.bus),
+    address: String(node.address),
+    label: String(node.label || ""),
+  }));
+}
+
+export async function saveBusNodes(deviceRef, nodes) {
+  await ensureTurso();
+  const row = await findDeviceRow(deviceRef);
+  if (!row) throw fail(404, "Appareil inconnu.");
+  const connection = db();
+  await connection.execute({ sql: "DELETE FROM device_bus_nodes WHERE device_id = ?", args: [row.id] });
+  for (const node of Array.isArray(nodes) ? nodes : []) {
+    await upsertBusNode(connection, row.id, node.bus, node.address, node.label);
+  }
+  return listBusNodes(deviceRef);
+}
+
+export async function sendDeviceCmd(deviceRef, command) {
+  await ensureTurso();
+  const row = await findDeviceRow(deviceRef);
+  if (!row) throw fail(404, "Appareil inconnu.");
+  const cmd = clip(command, 80);
+  if (!cmd) throw fail(400, "Commande vide.");
+  const topic = deviceTopic(String(row.device_key), "cmd");
+  const ok = mqttPublish(topic, { cmd, at: new Date().toISOString() });
+  return { ok, topic };
+}
+
+export async function requestDeviceOta(deviceRef, options = {}) {
+  await ensureTurso();
+  const row = await findDeviceRow(deviceRef);
+  if (!row) throw fail(404, "Appareil inconnu.");
+  const chip = clip(options.chip || row.chip, 16) || "esp32";
+  const origin = clip(options.origin, 200) || "";
+  const topic = deviceTopic(String(row.device_key), "cmd");
+  const payload = { cmd: "ota", chip, origin, at: new Date().toISOString() };
+  const ok = mqttPublish(topic, payload);
+  return { ok, topic, payload };
+}
+
+export async function listFirmwares() {
+  await ensureTurso();
+  const rows = await db().execute("SELECT * FROM firmware_artifacts ORDER BY created_at DESC");
+  return rows.rows.map((row) => ({
+    id: String(row.id),
+    chip: String(row.chip),
+    version: String(row.version),
+    path: String(row.path),
+    stable: Number(row.stable) !== 0,
+    createdAt: String(row.created_at),
+  }));
+}
+
+export async function setFirmwareStable(id) {
+  await ensureTurso();
+  const rows = await db().execute({ sql: "SELECT chip FROM firmware_artifacts WHERE id = ?", args: [id] });
+  const row = rows.rows[0];
+  if (!row) throw fail(404, "Firmware inconnu.");
+  await db().execute({ sql: "UPDATE firmware_artifacts SET stable = 0 WHERE chip = ?", args: [row.chip] });
+  await db().execute({ sql: "UPDATE firmware_artifacts SET stable = 1 WHERE id = ?", args: [id] });
+  return listFirmwares();
+}
+
+export async function fleetStats() {
+  await ensureTurso();
+  const devices = await listDevices();
+  const online = devices.filter((device) => device.online).length;
+  return {
+    total: devices.length,
+    online,
+    offline: devices.length - online,
+    alerting: devices.filter((device) => device.alerting).length,
+  };
+}
+
+function hourBuckets(hours) {
+  const now = new Date();
+  now.setMinutes(0, 0, 0);
+  const buckets = [];
+  for (let i = hours - 1; i >= 0; i--) {
+    const at = new Date(now.getTime() - i * 3600_000).toISOString().slice(0, 13);
+    buckets.push({ at, production: 0, lab: 0 });
+  }
+  return buckets;
+}
+
+export async function dashboardSnapshot() {
+  await ensureTurso();
+  const devices = await listDevices();
+  const projects = await listProjects();
+  const stageOf = new Map(projects.map((project) => [project.id, project.stage === "lab" ? "lab" : "production"]));
+  function pack(stage) {
+    const list = devices.filter((device) => (stageOf.get(device.projectId) || "production") === stage);
+    return {
+      online: list.filter((device) => device.online).length,
+      offline: list.filter((device) => !device.online).length,
+      alerting: list.filter((device) => device.alerting).length,
+      total: list.length,
+      devices: list.slice(0, 6).map((device) => ({
+        id: device.id,
+        name: device.name,
+        online: device.online,
+        alerting: device.alerting,
+        lastSeenAt: device.lastSeenAt,
+        chip: device.chip,
+      })),
+    };
+  }
+  const since = new Date(Date.now() - 12 * 3_600_000).toISOString();
+  const rows = await db().execute({
+    sql: `SELECT t.at AS at, d.project_id AS project_id
+          FROM device_telemetry t
+          JOIN devices d ON d.id = t.device_id
+          WHERE t.at >= ?
+          ORDER BY t.at`,
+    args: [since],
+  });
+  const series = hourBuckets(12);
+  const index = new Map(series.map((bucket, i) => [bucket.at, i]));
+  for (const row of rows.rows) {
+    const slot = index.get(String(row.at || "").slice(0, 13));
+    if (slot == null) continue;
+    const stage = stageOf.get(row.project_id ? String(row.project_id) : "") || "production";
+    if (stage === "lab") series[slot].lab += 1;
+    else series[slot].production += 1;
+  }
+  let mqtt = { mqtt: false, state: "unknown", host: "", port: 0, transport: "" };
+  try {
+    const status = await mqttStatus({ timeoutMs: 1800 });
+    const settings = await readDeviceSettings();
+    mqtt = {
+      mqtt: Boolean(status.mqtt),
+      state: status.state || "unknown",
+      host: settings.mqttHost,
+      port: settings.mqttPort,
+      transport: status.transport || "",
+    };
+  } catch {
+    mqtt = { mqtt: false, state: "unreachable", host: "", port: 0, transport: "" };
+  }
+  let homeAssistant = { configured: false, ok: false, state: "missing", url: "", version: "", location: "", message: "" };
+  try {
+    homeAssistant = await probeHomeAssistant();
+  } catch (err) {
+    homeAssistant = {
+      configured: false,
+      ok: false,
+      state: "down",
+      url: "",
+      version: "",
+      location: "",
+      message: err instanceof Error ? err.message : "Lecture impossible.",
+    };
+  }
+  return { production: pack("production"), lab: pack("lab"), series, mqtt, homeAssistant };
+}
+
+export async function mqttStatus(options = {}) {
+  await ensureTurso();
+  const settings = options.mqttHost != null ? options : await readDeviceSettings();
+  const target = checkedMqttTarget(settings);
+  return probeMqttStatus({
+    ...target,
+    fresh: Boolean(options.fresh),
+    timeoutMs: options.timeoutMs,
+  });
+}
