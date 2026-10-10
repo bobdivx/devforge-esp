@@ -33,7 +33,6 @@ ENV DFESP_STATIC=/app/dist
 ENV DFESP_BIN=/app/dfesp
 ENV DFESP_MQTT_PORT=1883
 EXPOSE 8080
-EXPOSE 1883
 # Turso : TURSO_DATABASE_URL + TURSO_AUTH_TOKEN (pas de volume SQLite métier).
 # MQTT 1883 : broker lab pour ESP réels en réseau Docker.
 CMD ["node", "/app/scripts/serve.mjs"]
