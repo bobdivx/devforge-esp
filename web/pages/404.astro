@@ -1,0 +1,32 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+
+<BaseLayout
+  title="Page introuvable"
+  kicker="404"
+  lede="Cette page n'existe pas ou a été déplacée."
+>
+  <div class="surface flex flex-col gap-6 p-6 max-w-2xl">
+    <div class="flex items-center gap-4">
+      <span class="text-6xl font-display font-bold text-base-content/20">404</span>
+      <div>
+        <h2 class="font-display text-2xl font-bold">Page introuvable</h2>
+        <p class="text-sm text-base-content/65 mt-1">
+          L'adresse demandée n'existe pas ou a été déplacée.
+        </p>
+      </div>
+    </div>
+    <div class="flex gap-3">
+      <a class="btn btn-primary min-h-11 rounded-2xl" href="/accueil">
+        Accueil
+      </a>
+      <a class="btn btn-ghost min-h-11 rounded-2xl" href="/flotte">
+        Flotte
+      </a>
+      <a class="btn btn-ghost min-h-11 rounded-2xl" href="/lab">
+        Lab
+      </a>
+    </div>
+  </div>
+</BaseLayout>

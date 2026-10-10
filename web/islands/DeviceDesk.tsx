@@ -164,6 +164,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
+  const [showToken, setShowToken] = useState(false);
   const [yaml, setYaml] = useState("");
   const [name, setName] = useState("");
   const [localUrl, setLocalUrl] = useState("");
@@ -490,7 +491,28 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
             </p>
             <label class="flex flex-col gap-1 text-sm">
               Jeton appareil
-              <input class="input input-bordered min-h-11 rounded-2xl font-mono text-xs" readOnly value={desk.deviceToken || ""} />
+              <div class="flex gap-2">
+                <input
+                  class="input input-bordered min-h-11 flex-1 rounded-2xl font-mono text-xs"
+                  type={showToken ? "text" : "password"}
+                  readOnly
+                  value={desk.deviceToken || ""}
+                />
+                <button
+                  class="btn btn-ghost min-h-11 rounded-2xl"
+                  type="button"
+                  onClick={() => setShowToken(!showToken)}
+                >
+                  {showToken ? "Masquer" : "Voir"}
+                </button>
+                <button
+                  class="btn btn-ghost min-h-11 rounded-2xl"
+                  type="button"
+                  onClick={() => void navigator.clipboard.writeText(desk.deviceToken || "")}
+                >
+                  Copier
+                </button>
+              </div>
             </label>
             <p class="text-xs text-base-content/55">
               Chaque commande MQTT porte ce jeton. La carte ne l’applique qu’après un flash USB qui l’embarque.

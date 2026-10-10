@@ -1,13 +1,17 @@
 /** @jsxImportSource preact */
 import {
+  Activity,
+  Boxes,
   Check,
   ChevronLeft,
   ChevronRight,
+  CloudRain,
   Cpu,
   RefreshCw,
   Thermometer,
   Usb,
   Wifi,
+  Wind,
   Zap,
 } from "lucide-preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
@@ -430,7 +434,13 @@ export function EspCreateWizard() {
             {ESP_PURPOSES.map((purpose) => {
               const active = purposeId === purpose.id;
               const Icon =
-                purpose.id === "actuator" ? Zap : purpose.id === "generic" ? Wifi : Thermometer;
+                purpose.id === "actuator" ? Zap
+                : purpose.id === "generic" ? Wifi
+                : purpose.id === "radar2450" || purpose.id === "radar" ? Activity
+                : purpose.id === "climate" ? CloudRain
+                : purpose.id === "air" ? Wind
+                : purpose.id === "custom" ? Boxes
+                : Thermometer;
               return (
                 <button
                   key={purpose.id}

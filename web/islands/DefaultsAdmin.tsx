@@ -86,7 +86,7 @@ export function DefaultsAdmin() {
   if (guard.denied) return <Locked space="admin" />;
 
   return (
-    <div class="flex max-w-2xl flex-col gap-4">
+    <div class="flex max-w-4xl flex-col gap-4">
       <Banner message={error} />
       <section class="surface flex flex-col gap-4 p-4">
         <h2 class="font-display text-2xl font-medium">Carte</h2>

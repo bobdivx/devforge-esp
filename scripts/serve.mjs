@@ -101,7 +101,14 @@ function proxy(req, res) {
   const upstream = http.request(
     { hostname: "127.0.0.1", port: internalPort, path: req.url, method: req.method, headers },
     (incoming) => {
-      res.writeHead(incoming.statusCode || 502, incoming.headers);
+      const cacheHeaders = {};
+      const path = req.url || "";
+      if (path.match(/\/_astro\/[^/]+\.[a-f0-9]{8,}\.(js|css|woff2?)$/i)) {
+        cacheHeaders["cache-control"] = "public, max-age=31536000, immutable";
+      } else if (path.match(/\.(html?|json)$/i) || path === "/" || !path.includes(".")) {
+        cacheHeaders["cache-control"] = "no-cache";
+      }
+      res.writeHead(incoming.statusCode || 502, { ...incoming.headers, ...cacheHeaders });
       incoming.pipe(res);
     },
   );

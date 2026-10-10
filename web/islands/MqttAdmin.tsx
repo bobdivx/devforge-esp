@@ -133,7 +133,7 @@ export function MqttAdmin() {
   const dirty = host.trim() !== storedHost || String(Number(port)) !== String(Number(storedPort));
 
   return (
-    <div class="flex max-w-2xl flex-col gap-4">
+    <div class="flex max-w-4xl flex-col gap-4">
       <Banner message={error} />
       <section class="surface p-4">
         <div class="flex items-center gap-3">
