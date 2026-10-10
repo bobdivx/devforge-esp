@@ -52,6 +52,7 @@ interface Device {
   name: string;
   chip?: string;
   profile?: string;
+  meta?: { deviceToken?: string };
 }
 
 interface Settings {
@@ -249,6 +250,7 @@ export function EspCreateWizard() {
         periodSec: period,
         bench: benchMode,
         dallas: needsDallas ? dallas : [],
+        deviceToken: current.meta?.deviceToken || "",
       };
 
       const heard = await flashEsp32(

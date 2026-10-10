@@ -1,4 +1,4 @@
-import { db, deviceJournal, ensureTurso } from "./turso-store.mjs";
+import { db, ensureDeviceToken, ensureTurso, findDeviceRow, listBusNodes, listTelemetry } from "./turso-store.mjs";
 
 function parseJson(value, fallback) {
   if (value == null || value === "") return fallback;
@@ -10,24 +10,45 @@ function parseJson(value, fallback) {
   }
 }
 
-/** Fiche appareil pour la page à onglets : journal, câblage, YAML. */
+/** Fiche appareil pour la page à onglets : journal, câblage, YAML, jeton. */
 export async function readDeviceDesk(id) {
   await ensureTurso();
-  const journal = await deviceJournal(id);
-  const extra = await db().execute({
-    sql: "SELECT meta, gpio_map, wifi, mqtt_host FROM devices WHERE id = ?",
-    args: [journal.id],
-  });
-  const row = extra.rows[0] || {};
-  const meta = parseJson(row.meta, {});
-  const wifi = parseJson(row.wifi, null);
+  const row = await findDeviceRow(id);
+  if (!row) {
+    const error = new Error("Appareil introuvable.");
+    error.status = 404;
+    throw error;
+  }
+  await ensureDeviceToken(row);
+  const fresh = (await findDeviceRow(row.id)) || row;
+  const meta = parseJson(fresh.meta, {});
+  const items = await listTelemetry(fresh.id, { limit: 200 });
+  const bus = await listBusNodes(fresh.id);
+  const wifi = parseJson(fresh.wifi, null);
   if (wifi && typeof wifi === "object") delete wifi.password;
+  const lastSeen = fresh.last_seen_at ? String(fresh.last_seen_at) : null;
   return {
-    ...journal,
-    mqttHost: row.mqtt_host ? String(row.mqtt_host) : null,
-    gpioMap: parseJson(row.gpio_map, null),
+    id: String(fresh.id),
+    deviceKey: String(fresh.device_key),
+    name: String(fresh.name),
+    projectId: fresh.project_id ? String(fresh.project_id) : null,
+    chip: String(fresh.chip || ""),
+    fwVersion: String(fresh.fw_version || ""),
+    profile: String(fresh.profile || "generic"),
+    online: Number(fresh.online) !== 0,
+    alerting: Boolean(meta.alerting || meta.alert),
+    lastSeenAt: lastSeen,
+    topic: `dfesp/device/${fresh.device_key}/telemetry`,
+    cmdTopic: `dfesp/device/${fresh.device_key}/cmd`,
+    latestFirmware: String(meta.fw || ""),
+    items,
+    bus,
+    mqttHost: fresh.mqtt_host ? String(fresh.mqtt_host) : null,
+    gpioMap: parseJson(fresh.gpio_map, null),
     wifi,
     yaml: typeof meta.yaml === "string" ? meta.yaml : "",
     notes: typeof meta.notes === "string" ? meta.notes : "",
+    localUrl: typeof meta.localUrl === "string" ? meta.localUrl : "",
+    deviceToken: typeof meta.deviceToken === "string" ? meta.deviceToken : "",
   };
 }

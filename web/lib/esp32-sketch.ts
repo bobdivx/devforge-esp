@@ -13,6 +13,7 @@ export interface SketchInput {
   periodSec: number;
   bench: boolean;
   dallas?: DallasProbe[];
+  deviceToken?: string;
 }
 
 export function dallasAddress(value: string): string | null {
@@ -79,6 +80,7 @@ export function esp32Sketch(input: SketchInput): string {
   const period = clamp(input.periodSec, 5, 300, ESP32_DEFAULTS.periodSec);
   const bench = input.bench ? "true" : "false";
   const dallas = cString(dallasPack(input.dallas ?? []));
+  const token = cString(input.deviceToken || "");
 
   return `#if defined(ESP8266)
 #include <ESP8266WiFi.h>
@@ -122,6 +124,7 @@ static const bool DEFAULT_BENCH = ${bench};
 static const char* DEFAULT_SSID = "${ssid}";
 static const char* DEFAULT_PASS = "${pass}";
 static const char* DEFAULT_DALLAS = "${dallas}";
+static const char* DEFAULT_TOKEN = "${token}";
 static const char* DEFAULT_PROBE_NAME = "";
 static const char* DEFAULT_PROBE_ZONE = "";
 
@@ -320,6 +323,7 @@ String pass;
 String dallasList;
 String probeName;
 String probeZone;
+String deviceToken;
 String pendingOtaUrl;
 
 bool jsonString(const String& json, const char* key, String& out);
@@ -379,6 +383,7 @@ void loadConfig() {
   ssid = DEFAULT_SSID;
   pass = DEFAULT_PASS;
   dallasList = DEFAULT_DALLAS;
+  deviceToken = DEFAULT_TOKEN;
   probeName = DEFAULT_PROBE_NAME;
   probeZone = DEFAULT_PROBE_ZONE;
   prefs.begin("dfesp", true);
@@ -393,6 +398,7 @@ void loadConfig() {
   if (prefs.isKey("dallas")) dallasList = prefs.getString("dallas", dallasList);
   if (prefs.isKey("pname")) probeName = prefs.getString("pname", probeName);
   if (prefs.isKey("pzone")) probeZone = prefs.getString("pzone", probeZone);
+  if (prefs.isKey("token")) deviceToken = prefs.getString("token", deviceToken);
   prefs.end();
   fillDallas();
   if (mqttHost.length() == 0) mqttHost = "127.0.0.1";
@@ -414,6 +420,7 @@ void saveConfig() {
   prefs.putString("dallas", dallasList);
   prefs.putString("pname", probeName);
   prefs.putString("pzone", probeZone);
+  prefs.putString("token", deviceToken);
   prefs.end();
 }
 
@@ -422,13 +429,43 @@ void clipField(String& value, size_t maxLen) {
   if (value.length() > maxLen) value = value.substring(0, maxLen);
 }
 
+bool commandAllowed(const String& body) {
+  if (!deviceToken.length()) return true;
+  String given;
+  if (!jsonString(body, "token", given)) return false;
+  return given == deviceToken;
+}
+
+void publishTemp();
+void scheduleReboot();
+
 void onMqttMessage(char* topic, byte* payload, unsigned int length) {
   (void)topic;
   String body;
   body.reserve(length + 1);
   for (unsigned i = 0; i < length; i++) body += (char)payload[i];
   body.trim();
-  if (body.indexOf("\\"ota\\"") < 0 && body.indexOf("ota") < 0) return;
+  if (!commandAllowed(body)) {
+    Serial.println("cmd refusee");
+    return;
+  }
+  String cmd;
+  jsonString(body, "cmd", cmd);
+  if (cmd == "reboot") {
+    Serial.println("reboot demande");
+    scheduleReboot();
+    return;
+  }
+  if (cmd == "ping" || cmd == "read") {
+    Serial.println("lecture demandee");
+    publishTemp();
+    return;
+  }
+  if (cmd == "on" || cmd == "off") {
+    Serial.println(cmd);
+    return;
+  }
+  if (body.indexOf("\\"ota\\"") < 0 && body.indexOf("ota") < 0 && cmd != "ota") return;
   String url;
   if (!jsonString(body, "url", url) || !url.length()) return;
   if (!(url.startsWith("http://") || url.startsWith("https://"))) return;

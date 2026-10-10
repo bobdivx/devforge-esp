@@ -305,7 +305,10 @@ async function routeTurso(req, res, next) {
     if (fleetCmd && method === "POST") {
       await requireFleetSession(req);
       const body = await readJson(req);
-      json(res, 200, await sendDeviceCmd(decodeURIComponent(fleetCmd[1]), body.cmd || body.command));
+      const extra = {};
+      if (body.url) extra.url = String(body.url).slice(0, 240);
+      if (body.state != null) extra.state = body.state;
+      json(res, 200, await sendDeviceCmd(decodeURIComponent(fleetCmd[1]), body.cmd || body.command, extra));
       return;
     }
 

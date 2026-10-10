@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createClient } from "@libsql/client";
 import mqtt from "mqtt";
 import { loadDotEnv } from "./load-dotenv.mjs";
@@ -379,7 +379,7 @@ async function pruneTelemetry(connection = db()) {
   `);
 }
 
-async function findDeviceRow(deviceRef) {
+export async function findDeviceRow(deviceRef) {
   const key = String(deviceRef || "").trim();
   if (!key) return null;
   const normalized = isDfespDeviceKey(key) ? deviceKeyOf(key) : key;
@@ -703,12 +703,25 @@ export async function addDevice(input) {
   const id = randomUUID();
   const deviceKey = deviceKeyOf(input?.deviceKey || name);
   const now = new Date().toISOString();
+  const meta = JSON.stringify({ deviceToken: randomBytes(16).toString("hex") });
   await db().execute({
-    sql: `INSERT INTO devices (id, device_key, name, project_id, chip, profile, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    args: [id, deviceKey, name, projectId, chip, profile, now],
+    sql: `INSERT INTO devices (id, device_key, name, project_id, chip, profile, meta, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [id, deviceKey, name, projectId, chip, profile, meta, now],
   });
   return deviceJson((await findDeviceRow(id)) || { id, device_key: deviceKey, name, project_id: projectId, chip, profile, created_at: now });
+}
+
+export async function ensureDeviceToken(row) {
+  const meta = parseJson(row.meta, {});
+  if (typeof meta.deviceToken === "string" && meta.deviceToken.length >= 16) return meta.deviceToken;
+  meta.deviceToken = randomBytes(16).toString("hex");
+  await db().execute({
+    sql: "UPDATE devices SET meta = ? WHERE id = ?",
+    args: [JSON.stringify(meta), row.id],
+  });
+  row.meta = JSON.stringify(meta);
+  return meta.deviceToken;
 }
 
 export async function updateDevice(deviceRef, patch) {
@@ -720,9 +733,20 @@ export async function updateDevice(deviceRef, patch) {
   const chip = hasField(patch, "chip") ? clip(patch.chip, 16) : String(row.chip || "");
   const projectId = hasField(patch, "projectId") ? clip(patch.projectId, 40) || null : row.project_id ? String(row.project_id) : null;
   const mqttHost = hasField(patch, "mqttHost") ? normalizeMqttHost(patch.mqttHost) : row.mqtt_host ? String(row.mqtt_host) : null;
+  const meta = parseJson(row.meta, {});
+  if (patch?.rotateToken) meta.deviceToken = randomBytes(16).toString("hex");
+  if (hasField(patch, "localUrl")) meta.localUrl = clip(patch.localUrl, 200);
+  if (hasField(patch, "meta") && patch.meta && typeof patch.meta === "object") {
+    const incoming = { ...patch.meta };
+    delete incoming.deviceToken;
+    Object.assign(meta, incoming);
+  }
+  if (typeof meta.deviceToken !== "string" || meta.deviceToken.length < 16) {
+    meta.deviceToken = randomBytes(16).toString("hex");
+  }
   await db().execute({
-    sql: `UPDATE devices SET name = ?, profile = ?, chip = ?, project_id = ?, mqtt_host = ? WHERE id = ?`,
-    args: [name, profile, chip, projectId, mqttHost, row.id],
+    sql: `UPDATE devices SET name = ?, profile = ?, chip = ?, project_id = ?, mqtt_host = ?, meta = ? WHERE id = ?`,
+    args: [name, profile, chip, projectId, mqttHost, JSON.stringify(meta), row.id],
   });
   return deviceJson((await findDeviceRow(row.id)) || row);
 }
@@ -846,15 +870,18 @@ export async function saveBusNodes(deviceRef, nodes) {
   return listBusNodes(deviceRef);
 }
 
-export async function sendDeviceCmd(deviceRef, command) {
+export async function sendDeviceCmd(deviceRef, command, extra = {}) {
   await ensureTurso();
   const row = await findDeviceRow(deviceRef);
   if (!row) throw fail(404, "Appareil inconnu.");
-  const cmd = clip(command, 80);
+  const cmd = clip(typeof command === "string" ? command : command?.cmd, 80);
   if (!cmd) throw fail(400, "Commande vide.");
+  const token = await ensureDeviceToken(row);
   const topic = deviceTopic(String(row.device_key), "cmd");
-  const ok = mqttPublish(topic, { cmd, at: new Date().toISOString() });
-  return { ok, topic };
+  const payload = { cmd, token, at: new Date().toISOString() };
+  if (extra && typeof extra === "object") Object.assign(payload, extra);
+  const ok = mqttPublish(topic, payload);
+  return { ok, topic, secured: true };
 }
 
 export async function requestDeviceOta(deviceRef, options = {}) {

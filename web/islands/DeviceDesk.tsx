@@ -1,6 +1,7 @@
 /** @jsxImportSource preact */
 import { Activity, Radio, RefreshCw, Power, Trash2 } from "lucide-preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { fieldsFromYaml, manifestYaml } from "../lib/device-yaml";
 import { DEVICE_PROFILES, pinLabel, profileBlurb, type BoardKind } from "../lib/esp-wiring";
 import { apiJson } from "../lib/spaces";
 import { probeUsbDevice } from "../lib/esp32-flash";
@@ -49,13 +50,15 @@ interface Desk {
   wifi: { ssid?: string } | null;
   yaml: string;
   notes: string;
+  localUrl: string;
+  deviceToken: string;
 }
 
 type Tab = "donnees" | "plan" | "logs" | "reglages" | "schema" | "yaml" | "flash";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "donnees", label: "Données" },
-  { id: "plan", label: "Plan" },
+  { id: "plan", label: "Banc" },
   { id: "logs", label: "Logs" },
   { id: "reglages", label: "Réglages" },
   { id: "schema", label: "Schéma" },
@@ -146,17 +149,7 @@ function SparkCanvas({ values }: { values: number[] }) {
 }
 
 function stubYaml(desk: Desk): string {
-  const gpio = desk.gpioMap ? JSON.stringify(desk.gpioMap) : "{}";
-  return [
-    `device: ${desk.deviceKey}`,
-    `name: ${desk.name}`,
-    `chip: ${desk.chip || "esp32"}`,
-    `profile: ${desk.profile}`,
-    `mqtt:`,
-    `  host: ${desk.mqttHost || ""}`,
-    `  topic: ${desk.topic}`,
-    `gpio: ${gpio}`,
-  ].join("\n");
+  return manifestYaml(desk);
 }
 
 export function DeviceDesk({ deviceId }: { deviceId: string }) {
@@ -170,11 +163,13 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
   const [busy, setBusy] = useState("");
   const [yaml, setYaml] = useState("");
   const [name, setName] = useState("");
+  const [localUrl, setLocalUrl] = useState("");
 
   async function load() {
     const next = await apiJson<Desk>(`/api/devices/${encodeURIComponent(id)}/desk`);
     setDesk(next);
     setName(next.name);
+    setLocalUrl(next.localUrl || "");
     setYaml(next.yaml || stubYaml(next));
   }
 
@@ -219,16 +214,16 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       .reverse();
   }, [desk?.items]);
 
-  async function runCmd(cmd: "ping" | "reboot") {
+  async function runCmd(cmd: string, extra: Record<string, unknown> = {}) {
     if (!desk) return;
     setBusy(cmd);
     setMsg(null);
     try {
       await apiJson(`/api/devices/${encodeURIComponent(desk.id)}/cmd`, {
         method: "POST",
-        body: JSON.stringify({ cmd }),
+        body: JSON.stringify({ cmd, ...extra }),
       });
-      setMsg(cmd === "ping" ? "Ping envoyé sur le topic de commande." : "Reboot demandé.");
+      setMsg(`Commande ${cmd} envoyée, avec le jeton appareil.`);
     } catch (err) {
       setMsg(err instanceof Error ? err.message : "Commande refusée.");
     } finally {
@@ -382,7 +377,38 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
         </div>
       ) : null}
 
-      {desk && tab === "plan" ? <RadarMap points={pointsFromTelemetry(desk.items)} /> : null}
+      {desk && tab === "plan" ? (
+        <div class="flex flex-col gap-3">
+          <section class="surface p-4">
+            <p class="page-kicker">Banc d’essai</p>
+            <h3 class="font-display text-xl font-bold">Tester {profileLabel(desk.profile)}</h3>
+            <p class="mt-1 text-sm text-base-content/65">
+              Les boutons publient sur {desk.cmdTopic}. La carte n’accepte la commande que si son jeton flashé correspond.
+            </p>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button class="btn btn-primary min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("ping")}>Ping</button>
+              <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("read")}>Lire maintenant</button>
+              <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("reboot")}>Reboot</button>
+              {desk.profile === "actuator" ? (
+                <>
+                  <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("on")}>Sortie ON</button>
+                  <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("off")}>Sortie OFF</button>
+                </>
+              ) : null}
+            </div>
+          </section>
+          <div class="grid gap-2 sm:grid-cols-2">
+            {desk.items.filter((row) => row.kind !== "event").slice(0, 6).map((row, index) => (
+              <div key={`${row.at}-${row.key}-${index}`} class="surface flex items-center justify-between gap-3 p-3">
+                <span class="text-sm">{row.key}</span>
+                <span class="font-display font-bold">{row.value == null ? "—" : `${row.value}${row.unit ? ` ${row.unit}` : ""}`}</span>
+              </div>
+            ))}
+          </div>
+          {desk.items.length === 0 ? <p class="text-sm text-base-content/55">Aucune mesure à afficher. Un ping ou une lecture remplira le banc.</p> : null}
+          {desk.profile === "radar" || desk.profile === "radar2450" ? <RadarMap points={pointsFromTelemetry(desk.items)} /> : null}
+        </div>
+      ) : null}
 
       {desk && tab === "logs" ? (
         <div class="surface overflow-x-auto p-3">
@@ -434,10 +460,38 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
               ))}
             </select>
           </label>
-          <p class="text-sm text-base-content/65">
-            MQTT {desk.mqttHost || "défaut plateforme"} · topic {desk.topic}
-            {desk.wifi?.ssid ? ` · Wi‑Fi ${desk.wifi.ssid}` : ""}
-          </p>
+          <section class="mt-2 flex flex-col gap-3 border-t border-base-300/70 pt-3">
+            <p class="page-kicker">Communication</p>
+            <label class="flex flex-col gap-1 text-sm">
+              Adresse locale (IP ou URL)
+              <input
+                class="input input-bordered min-h-11 rounded-2xl"
+                placeholder="http://192.168.1.42"
+                value={localUrl}
+                onInput={(e) => setLocalUrl((e.currentTarget as HTMLInputElement).value)}
+              />
+            </label>
+            <div class="flex flex-wrap gap-2">
+              <button class="btn btn-primary min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void saveSettings({ localUrl }, "Adresse locale enregistrée.")}>
+                Enregistrer l’adresse
+              </button>
+              {localUrl ? <a class="btn btn-ghost min-h-11 rounded-2xl" href={localUrl} target="_blank" rel="noreferrer">Ouvrir</a> : null}
+            </div>
+            <p class="text-sm text-base-content/65">
+              MQTT {desk.mqttHost || "défaut plateforme"} · {desk.topic}
+              {desk.wifi?.ssid ? ` · Wi‑Fi ${desk.wifi.ssid}` : ""}
+            </p>
+            <label class="flex flex-col gap-1 text-sm">
+              Jeton appareil
+              <input class="input input-bordered min-h-11 rounded-2xl font-mono text-xs" readOnly value={desk.deviceToken || ""} />
+            </label>
+            <p class="text-xs text-base-content/55">
+              Chaque commande MQTT porte ce jeton. La carte ne l’applique qu’après un flash USB qui l’embarque.
+            </p>
+            <button class="btn btn-ghost min-h-11 w-fit rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void saveSettings({ rotateToken: true }, "Nouveau jeton. Reflashez la carte pour l’activer.")}>
+              Régénérer le jeton
+            </button>
+          </section>
           <button class="btn btn-ghost min-h-11 w-fit rounded-2xl text-error" type="button" disabled={busy !== ""} onClick={() => void remove()}>
             <Trash2 size={16} aria-hidden="true" /> {busy === "delete" ? "…" : "Supprimer l’appareil"}
           </button>
@@ -462,20 +516,33 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
 
       {desk && tab === "yaml" ? (
         <div class="flex flex-col gap-3">
+          <p class="text-sm text-base-content/65">
+            Fiche unique, sur le modèle ESPHome : carte, Wi‑Fi, MQTT, API locale, capteurs du profil et câblage.
+          </p>
           <textarea
-            class="textarea textarea-bordered min-h-72 w-full rounded-2xl font-mono text-sm"
+            class="textarea textarea-bordered min-h-96 w-full rounded-2xl font-mono text-sm"
             value={yaml}
             onInput={(e) => setYaml((e.currentTarget as HTMLTextAreaElement).value)}
           />
-          <button
-            class="btn btn-primary min-h-11 w-fit rounded-2xl"
-            type="button"
-            disabled={busy !== ""}
-            onClick={() => void saveSettings({ meta: { yaml } }, "YAML enregistré sur la fiche.")}
-          >
-            Enregistrer le YAML
-          </button>
-          <p class="text-xs text-base-content/55">Le YAML est la fiche de config de l’appareil. Le reflasher relit le wizard, pas encore ce texte.</p>
+          <div class="flex flex-wrap gap-2">
+            <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" onClick={() => setYaml(stubYaml({ ...desk, name, localUrl }))}>
+              Régénérer depuis la fiche
+            </button>
+            <button
+              class="btn btn-primary min-h-11 rounded-2xl"
+              type="button"
+              disabled={busy !== ""}
+              onClick={() => {
+                const parsed = fieldsFromYaml(yaml);
+                void saveSettings({ ...parsed, meta: { yaml } }, "YAML appliqué à la fiche.");
+              }}
+            >
+              Appliquer
+            </button>
+          </div>
+          <p class="text-xs text-base-content/55">
+            Appliquer relit le nom, l’URL locale et le courtier. Le firmware n’est pas recompilé depuis ce texte : le prochain flash USB embarque le jeton et les réglages.
+          </p>
         </div>
       ) : null}
 
