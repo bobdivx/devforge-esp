@@ -2,13 +2,13 @@
 import { Activity, AlertCircle, Radio, RefreshCw, Power, Wifi, Zap } from "lucide-preact";
 import { useEffect, useState, useRef } from "preact/hooks";
 import {
-  EspNativeClient,
   type EspStatus,
   type EspSensor,
   type EspLogEntry,
   formatUptime,
   formatSignalQuality,
 } from "../lib/esp-native-api";
+import { EspRelayClient } from "../lib/esp-relay-client";
 
 interface LiveDeskProps {
   deviceId: string;
@@ -17,7 +17,7 @@ interface LiveDeskProps {
 }
 
 export function LiveDesk({ deviceId, localUrl, deviceToken }: LiveDeskProps) {
-  const [client, setClient] = useState<EspNativeClient | null>(null);
+  const [client, setClient] = useState<EspRelayClient | null>(null);
   const [status, setStatus] = useState<EspStatus | null>(null);
   const [sensors, setSensors] = useState<EspSensor[]>([]);
   const [logs, setLogs] = useState<EspLogEntry[]>([]);
@@ -28,7 +28,7 @@ export function LiveDesk({ deviceId, localUrl, deviceToken }: LiveDeskProps) {
   const [msg, setMsg] = useState<string | null>(null);
   const logsEndRef = useRef<HTMLDivElement>(null);
 
-  // Initialisation du client
+  // Initialisation du client (utilise le relay serveur)
   useEffect(() => {
     if (!localUrl) {
       setError("Aucune adresse locale configurée. Ajoutez-la dans Réglages.");
@@ -36,24 +36,21 @@ export function LiveDesk({ deviceId, localUrl, deviceToken }: LiveDeskProps) {
       return;
     }
 
-    const apiClient = new EspNativeClient(localUrl, deviceToken);
-    setClient(apiClient);
+    const relayClient = new EspRelayClient(localUrl, deviceToken);
+    setClient(relayClient);
 
     // Test de connexion initial
     void (async () => {
       try {
-        const isAvailable = await apiClient.probe();
-        if (!isAvailable) {
-          setError("ESP injoignable. Vérifiez l'adresse et que l'ESP est sur le même réseau.");
-          setLoading(false);
-          return;
-        }
-
-        const espStatus = await apiClient.getStatus();
+        const espStatus = await relayClient.getStatus() as EspStatus;
         setStatus(espStatus);
         setError(null);
+        
+        // Charger les logs initiaux
+        const logsData = await relayClient.getLogs() as { logs: EspLogEntry[] };
+        setLogs(logsData.logs || []);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Erreur de connexion");
+        setError(err instanceof Error ? err.message : "ESP injoignable via relay");
       } finally {
         setLoading(false);
       }
@@ -64,41 +61,28 @@ export function LiveDesk({ deviceId, localUrl, deviceToken }: LiveDeskProps) {
   useEffect(() => {
     if (!client || !polling) return;
 
-    const stopPolling = client.startPolling(3000, (newSensors) => {
-      setSensors(newSensors);
+    const stopPolling = client.startPolling(3000, (newSensors: unknown) => {
+      setSensors(newSensors as EspSensor[]);
     });
 
     return stopPolling;
   }, [client, polling]);
 
-  // WebSocket logs
+  // Polling des logs (pas de WebSocket via relay pour simplifier)
   useEffect(() => {
     if (!client) return;
 
-    const unsubscribe = client.connectLogs(
-      (entry) => {
-        setLogs((prev) => {
-          const next = [...prev, entry];
-          if (next.length > 50) next.shift();
-          return next;
-        });
-      },
-      (err) => {
-        console.error("Erreur WebSocket logs:", err);
-      },
-    );
-
-    // Charger les logs initiaux
-    void (async () => {
+    const pollLogs = async () => {
       try {
-        const { logs: initialLogs } = await client.getLogs();
-        setLogs(initialLogs);
+        const logsData = await client.getLogs() as { logs: EspLogEntry[] };
+        setLogs(logsData.logs || []);
       } catch (err) {
-        console.error("Erreur chargement logs:", err);
+        console.error("Erreur polling logs:", err);
       }
-    })();
+    };
 
-    return unsubscribe;
+    const timer = setInterval(pollLogs, 5000);
+    return () => clearInterval(timer);
   }, [client]);
 
   // Auto-scroll logs
@@ -131,8 +115,8 @@ export function LiveDesk({ deviceId, localUrl, deviceToken }: LiveDeskProps) {
     if (!client) return;
     await executeCommand(async () => {
       await client.readSensors();
-      const { sensors: newSensors } = await client.getSensors();
-      setSensors(newSensors);
+      const sensorsData = await client.getSensors() as { sensors: EspSensor[] };
+      setSensors(sensorsData.sensors || []);
     }, "Lecture");
   }
 
@@ -154,7 +138,7 @@ export function LiveDesk({ deviceId, localUrl, deviceToken }: LiveDeskProps) {
   async function refreshStatus() {
     if (!client) return;
     try {
-      const espStatus = await client.getStatus();
+      const espStatus = await client.getStatus() as EspStatus;
       setStatus(espStatus);
       setError(null);
     } catch (err) {

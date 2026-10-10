@@ -1,0 +1,111 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { WebSerialFlasher } from "../islands/WebSerialFlasher";
+---
+
+<BaseLayout title="Flasher ESP32 - DevForge ESP" bare>
+  <div class="min-h-screen bg-gradient-to-br from-indigo-50 to-purple-50 p-8">
+    <div class="max-w-4xl mx-auto">
+      <div class="mb-8">
+        <a
+          href="/"
+          class="inline-flex items-center gap-2 text-gray-600 hover:text-gray-900 transition"
+        >
+          <svg
+            class="w-5 h-5"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M10 19l-7-7m0 0l7-7m-7 7h18"
+            ></path>
+          </svg>
+          Retour
+        </a>
+      </div>
+
+      <WebSerialFlasher client:load />
+
+      {/* Configuration Radar */}
+      <div class="mt-8 bg-white rounded-xl shadow-lg p-6">
+        <h3 class="text-xl font-bold text-gray-900 mb-4">🎯 Configuration Radar LD2451</h3>
+        
+        <div class="space-y-4">
+          <div class="bg-gray-50 rounded-lg p-4">
+            <h4 class="font-bold text-gray-900 mb-2">Brochage par défaut</h4>
+            <div class="grid grid-cols-2 gap-3 text-sm">
+              <div class="flex items-center gap-2">
+                <span class="bg-green-600 text-white px-3 py-1 rounded font-mono">RX → GPIO16</span>
+                <span class="text-gray-600">Relié au TX du radar</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="bg-blue-600 text-white px-3 py-1 rounded font-mono">TX → GPIO17</span>
+                <span class="text-gray-600">Relié au RX du radar</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="bg-red-600 text-white px-3 py-1 rounded font-mono">VCC → 5V</span>
+                <span class="text-gray-600">Alimentation radar</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="bg-gray-600 text-white px-3 py-1 rounded font-mono">GND → GND</span>
+                <span class="text-gray-600">Masse commune</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-blue-50 border-2 border-blue-200 rounded-lg p-4">
+            <h4 class="font-bold text-blue-900 mb-2">📊 Caractéristiques</h4>
+            <ul class="text-blue-800 text-sm space-y-1">
+              <li>• <strong>UART :</strong> 256000 bauds (configuré automatiquement)</li>
+              <li>• <strong>Cibles :</strong> Jusqu'à 3 cibles simultanées</li>
+              <li>• <strong>Portée :</strong> 0 à 6 mètres (configurable)</li>
+              <li>• <strong>Données :</strong> Position X/Y, distance, angle, vitesse</li>
+              <li>• <strong>Fréquence :</strong> 24 GHz (mmWave)</li>
+            </ul>
+          </div>
+
+          <div class="bg-yellow-50 border-2 border-yellow-200 rounded-lg p-4">
+            <h4 class="font-bold text-yellow-900 mb-2">⚠️ Important</h4>
+            <ul class="text-yellow-800 text-sm space-y-1">
+              <li>• Alimenter le radar en <strong>5V</strong> (VIN de l'ESP32)</li>
+              <li>• Ne pas inverser RX/TX (ESP32 RX → Radar TX et vice-versa)</li>
+              <li>• Serial Monitor utilisera le port USB (pas UART2)</li>
+              <li>• Après le flash, accéder à l'API : <code class="bg-white px-2 py-0.5 rounded">/api/radar</code></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      {/* API Endpoints */}
+      <div class="mt-8 bg-white rounded-xl shadow-lg p-6">
+        <h3 class="text-xl font-bold text-gray-900 mb-4">🔌 Endpoints API</h3>
+        
+        <div class="space-y-3">
+          <div class="bg-gray-50 rounded-lg p-3">
+            <code class="text-sm font-mono text-green-600">GET /api/status</code>
+            <p class="text-xs text-gray-600 mt-1">État général de l'ESP32</p>
+          </div>
+          
+          <div class="bg-gray-50 rounded-lg p-3">
+            <code class="text-sm font-mono text-green-600">GET /api/radar</code>
+            <p class="text-xs text-gray-600 mt-1">Données radar en temps réel (cibles, positions, vitesses)</p>
+          </div>
+          
+          <div class="bg-gray-50 rounded-lg p-3">
+            <code class="text-sm font-mono text-green-600">GET /api/sensors</code>
+            <p class="text-xs text-gray-600 mt-1">Tous les capteurs (Dallas, etc.)</p>
+          </div>
+          
+          <div class="bg-gray-50 rounded-lg p-3">
+            <code class="text-sm font-mono text-blue-600">POST /api/command</code>
+            <p class="text-xs text-gray-600 mt-1">Exécuter des commandes (ping, read, reboot)</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</BaseLayout>

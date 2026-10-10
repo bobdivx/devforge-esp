@@ -1,20 +1,21 @@
 /**
- * DevForgeESP Native API
+ * DevForgeESP Native API with LD2451 Radar Support
  * 
  * Firmware ESP32/ESP8266 avec API native HTTP/WebSocket (style ESPHome).
- * MQTT devient optionnel. Communication directe avec la console web.
+ * Support complet du radar HLK-LD2451 sur UART2 (GPIO16/GPIO17).
  * 
  * Endpoints API :
  *   GET  /api/status        - État général (uptime, WiFi, RAM, chip)
  *   GET  /api/sensors       - Liste capteurs + valeurs actuelles  
  *   GET  /api/actuators     - Liste actionneurs + états
  *   GET  /api/logs          - Logs récents (format JSON)
+ *   GET  /api/radar         - Données radar LD2451 (cibles, positions)
  *   POST /api/command       - Exécuter commande (toggle, read, reboot)
  *   GET  /api/config        - Configuration actuelle
  *   POST /api/config        - Mise à jour config
  *   GET  /ws/logs           - WebSocket logs temps réel
  * 
- * Compatible ESP32 et ESP8266. Version 2.0.0.
+ * Compatible ESP32. Version 2.1.0-ld2451.
  */
 
 #if defined(ESP8266)
@@ -44,8 +45,9 @@
 #include <OneWire.h>
 #include <DallasTemperature.h>
 #include <ArduinoJson.h>
+#include "LD2451.h"
 
-static const char* DFESP_FW_VERSION = "2.0.0-native";
+static const char* DFESP_FW_VERSION = "2.1.0-ld2451";
 static const char* DEFAULT_ID = "";
 static const char* DEFAULT_MQTT = "127.0.0.1";
 static const uint16_t DEFAULT_PORT = 1883;
@@ -90,6 +92,12 @@ struct DallasSlot {
 };
 DallasSlot slots[8];
 int slotCount = 0;
+
+// Radar LD2451 sur UART2 (GPIO16=RX, GPIO17=TX)
+#define LD2451_RX_PIN 16
+#define LD2451_TX_PIN 17
+LD2451* radar = nullptr;
+bool radarEnabled = false;
 
 // Logs circulaires
 #define LOG_SIZE 50
@@ -338,6 +346,44 @@ void handleApiLogs() {
 }
 
 /**
+ * API Endpoint : /api/radar
+ * Retourne les données du radar LD2451
+ */
+void handleApiRadar() {
+  StaticJsonDocument<2048> doc;
+  
+  doc["enabled"] = radarEnabled;
+  doc["connected"] = radarEnabled && radar && radar->isConnected();
+  
+  if (radarEnabled && radar) {
+    LD2451Data data = radar->getData();
+    doc["target_count"] = data.targetCount;
+    doc["last_update"] = data.lastUpdate;
+    
+    JsonArray targets = doc.createNestedArray("targets");
+    for (uint8_t i = 0; i < data.targetCount && i < LD2451_MAX_TARGETS; i++) {
+      LD2451Target target = data.targets[i];
+      if (!target.valid) continue;
+      
+      JsonObject t = targets.createNestedObject();
+      t["index"] = i;
+      t["x"] = round(target.x * 10) / 10.0;          // cm, 1 décimale
+      t["y"] = round(target.y * 10) / 10.0;          // cm
+      t["distance"] = target.distance;                // cm
+      t["angle"] = target.angle;                      // degrés
+      t["speed"] = round(target.speed * 10) / 10.0;  // cm/s
+      t["resolution"] = target.resolution;            // cm
+    }
+  } else {
+    doc["message"] = "Radar non disponible";
+  }
+  
+  String response;
+  serializeJson(doc, response);
+  apiServer.send(200, "application/json", response);
+}
+
+/**
  * API Endpoint : POST /api/command
  * Body: {"cmd": "ping|read|reboot|toggle", "token": "..."}
  */
@@ -411,6 +457,7 @@ void setupApiServer() {
   apiServer.on("/api/status", HTTP_GET, handleApiStatus);
   apiServer.on("/api/sensors", HTTP_GET, handleApiSensors);
   apiServer.on("/api/logs", HTTP_GET, handleApiLogs);
+  apiServer.on("/api/radar", HTTP_GET, handleApiRadar);
   apiServer.on("/api/command", HTTP_POST, handleApiCommand);
   
   // CORS headers
@@ -525,6 +572,22 @@ void setup() {
     wsLogs.begin();
     wsLogs.onEvent(handleWebSocketEvent);
   #endif
+  
+  // Initialiser le radar LD2451 sur UART2
+  #if defined(ESP32)
+    radar = new LD2451(&Serial2, LD2451_RX_PIN, LD2451_TX_PIN);
+    if (radar->begin()) {
+      radarEnabled = true;
+      logMsg("INFO", "Radar LD2451 initialisé sur GPIO16/17");
+      
+      // Configuration par défaut
+      radar->setMaxDistance(600);  // 6m max
+      radar->setSensitivity(7);    // Sensibilité élevée
+    } else {
+      logMsg("WARN", "Radar LD2451 non détecté");
+      radarEnabled = false;
+    }
+  #endif
 }
 
 /**
@@ -567,5 +630,10 @@ void loop() {
     nextPublish = millis() + (unsigned long)periodSec * 1000;
     readSensors();
     if (mqttEnabled) publishTelemetry();
+  }
+  
+  // Mise à jour du radar LD2451
+  if (radarEnabled && radar) {
+    radar->update();
   }
 }
