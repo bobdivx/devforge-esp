@@ -27,7 +27,7 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{documentTitle}</title>
     <meta name="description" content="DevForgeESP — flasher, configurer et piloter vos ESP." />
-    <meta name="theme-color" content="#0d6e63" />
+    <meta name="theme-color" content="#0b6b60" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -38,18 +38,18 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
         <slot />
       ) : (
         <div class="app-shell flex min-h-dvh flex-col">
-          <header class="app-bar sticky top-0 z-20 flex h-14 items-center justify-between gap-3 px-4 backdrop-blur-xl sm:px-6">
+          <header class="app-bar sticky top-0 z-20 flex h-14 items-center justify-between gap-3 px-4 sm:px-6">
             <a href="/accueil" class="flex min-w-0 items-center gap-2.5">
-              <span class="grid h-9 w-9 shrink-0 place-items-center rounded-2xl bg-teal-soft text-teal font-display text-sm font-bold">
+              <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-teal-soft text-teal font-display text-sm font-bold">
                 DF
               </span>
               <span class="truncate font-display text-lg font-bold tracking-tight">DevForgeESP</span>
             </a>
-            <nav class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-sm font-medium sm:gap-2" aria-label="Navigation">
+            <nav class="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto text-sm font-medium sm:gap-1" aria-label="Navigation">
               <a
                 class:list={[
-                  "shrink-0 rounded-xl px-2.5 py-2 transition-colors sm:px-3",
-                  path.startsWith("/projets") ? "bg-teal-soft text-teal" : "text-base-content/65 hover:text-primary",
+                  "shrink-0 rounded-lg px-2.5 py-1.5 transition-colors sm:px-3",
+                  path.startsWith("/projets") ? "bg-teal-soft text-teal" : "text-base-content/60 hover:text-primary",
                 ]}
                 href="/projets"
               >
@@ -57,8 +57,8 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
               </a>
               <a
                 class:list={[
-                  "shrink-0 rounded-xl px-2.5 py-2 transition-colors sm:px-3",
-                  path.startsWith("/lab") ? "bg-teal-soft text-teal" : "text-base-content/65 hover:text-primary",
+                  "shrink-0 rounded-lg px-2.5 py-1.5 transition-colors sm:px-3",
+                  path.startsWith("/lab") ? "bg-teal-soft text-teal" : "text-base-content/60 hover:text-primary",
                 ]}
                 href="/lab"
               >
@@ -66,8 +66,8 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
               </a>
               <a
                 class:list={[
-                  "shrink-0 rounded-xl px-2.5 py-2 transition-colors sm:px-3",
-                  path.startsWith("/flotte") ? "bg-teal-soft text-teal" : "text-base-content/65 hover:text-primary",
+                  "shrink-0 rounded-lg px-2.5 py-1.5 transition-colors sm:px-3",
+                  path.startsWith("/flotte") ? "bg-teal-soft text-teal" : "text-base-content/60 hover:text-primary",
                 ]}
                 href="/flotte"
               >
@@ -75,8 +75,8 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
               </a>
               <a
                 class:list={[
-                  "shrink-0 rounded-xl px-2.5 py-2 transition-colors sm:px-3",
-                  path.startsWith("/admin") ? "bg-teal-soft text-teal" : "text-base-content/65 hover:text-primary",
+                  "shrink-0 rounded-lg px-2.5 py-1.5 transition-colors sm:px-3",
+                  path.startsWith("/admin") ? "bg-teal-soft text-teal" : "text-base-content/60 hover:text-primary",
                 ]}
                 href="/admin"
               >
@@ -85,7 +85,7 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
             </nav>
             <AccountMenu client:load />
           </header>
-          <main class="enter mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 pb-28 pt-5 sm:gap-5 sm:px-8 sm:pt-7 lg:pb-12">
+          <main class="enter mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5 px-4 pb-28 pt-6 sm:gap-6 sm:px-8 sm:pt-8 lg:pb-12">
             <header class="page-header">
               <p class="page-kicker">{kicker}</p>
               <h1 class="page-title">{title}</h1>
