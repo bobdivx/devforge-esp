@@ -1,6 +1,7 @@
 ---
 import "../styles/global.css";
 import { AccountMenu } from "../islands/AccountMenu";
+import { ToastContainer } from "../components/Toast";
 
 interface Props {
   title?: string;
@@ -96,5 +97,6 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
         </div>
       )
     }
+    <ToastContainer client:load />
   </body>
 </html>

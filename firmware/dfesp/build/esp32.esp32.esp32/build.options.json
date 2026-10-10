@@ -1,0 +1,9 @@
+{
+  "additionalFiles": "../..,../..",
+  "compiler.optimization_flags": "-Os",
+  "customBuildProperties": "",
+  "fqbn": "esp32:esp32:esp32",
+  "hardwareFolders": "/home/ubuntu/.arduino15/packages/esp32/hardware/esp32/3.3.12,/home/ubuntu/.arduino15/packages/esp32/hardware/esp32/3.3.12",
+  "otherLibrariesFolders": "/home/ubuntu/Arduino/libraries",
+  "sketchLocation": "/workspace/firmware/dfesp"
+}

@@ -18,7 +18,9 @@ static uint8_t dfespRandomByte() { return (uint8_t)RANDOM_REG32; }
 static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
 #endif
 #include <DNSServer.h>
+#if !defined(ESP8266)
 #include <Preferences.h>
+#endif
 #include <PubSubClient.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
@@ -48,7 +50,9 @@ static const char* DEFAULT_DALLAS = "";
 static const char* DEFAULT_PROBE_NAME = "";
 static const char* DEFAULT_PROBE_ZONE = "";
 
+#if !defined(ESP8266)
 Preferences prefs;
+#endif
 PortalServer portal(80);
 DNSServer dns;
 #if !defined(ESP8266)
@@ -310,7 +314,8 @@ void loadConfig() {
   dallasList = DEFAULT_DALLAS;
   probeName = DEFAULT_PROBE_NAME;
   probeZone = DEFAULT_PROBE_ZONE;
-  Prefs.begin("dfesp", true);
+#if !defined(ESP8266)
+  prefs.begin("dfesp", true);
   if (prefs.isKey("id")) deviceId = prefs.getString("id", deviceId);
   if (prefs.isKey("mqtt")) mqttHost = prefs.getString("mqtt", mqttHost);
   if (prefs.isKey("port")) mqttPort = prefs.getUShort("port", mqttPort);
@@ -324,6 +329,7 @@ void loadConfig() {
   if (prefs.isKey("pzone")) probeZone = prefs.getString("pzone", probeZone);
   if (prefs.isKey("token")) deviceToken = prefs.getString("token", deviceToken);
   prefs.end();
+#endif
   fillDallas();
   if (mqttHost.length() == 0) mqttHost = "127.0.0.1";
   if (mqttPort == 0) mqttPort = 1883;
@@ -332,7 +338,8 @@ void loadConfig() {
 }
 
 void saveConfig() {
-  Prefs.begin("dfesp", false);
+#if !defined(ESP8266)
+  prefs.begin("dfesp", false);
   prefs.putString("id", deviceId);
   prefs.putString("mqtt", mqttHost);
   prefs.putUShort("port", mqttPort);
@@ -346,6 +353,7 @@ void saveConfig() {
   prefs.putString("pzone", probeZone);
   prefs.putString("token", deviceToken);
   prefs.end();
+#endif
 }
 
 void clipField(String& value, size_t maxLen) {

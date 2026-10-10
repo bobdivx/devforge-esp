@@ -2,6 +2,7 @@
  * Implémentation HLK-LD2451
  */
 
+#if !defined(ESP8266)
 #include "LD2451.h"
 
 LD2451::LD2451(HardwareSerial* serial, int rxPin, int txPin)
@@ -236,3 +237,4 @@ void LD2451::restart() {
   Serial.println("[LD2451] Redémarrage...");
   delay(2000);
 }
+#endif

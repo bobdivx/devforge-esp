@@ -2,6 +2,6 @@
   "state": "error",
   "log": "",
   "step": "Échec",
-  "error": "compile --fqbn esp32:esp32:esp32 --output-dir /data/devforge/applications/a6dfc623-4c6c-469d-9d32-ed2bb3295cad/.firmware-build/esp32 /data/devforge/applications/a6dfc623-4c6c-469d-9d32-ed2bb3295cad/firmware/dfesp a échoué",
-  "at": "2026-10-09T20:57:55.047Z"
+  "error": "compile --fqbn esp32:esp32:esp32 --output-dir /workspace/.firmware-build/esp32 /workspace/firmware/dfesp a échoué",
+  "at": "2026-10-10T21:59:22.905Z"
 }

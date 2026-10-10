@@ -20,6 +20,9 @@ import { probeUsbDevice } from "../lib/esp32-flash";
 import { DetailSheet, RecordTile, tileGrid } from "./record-tile";
 import { RadarMap, pointsFromTelemetry } from "./RadarMap";
 import { Banner, Loading, Locked, useGuard } from "./Spaces";
+import { LiveTile } from "../components/LiveTile";
+import { EmptyState } from "../components/EmptyState";
+import { showToast } from "../components/Toast";
 
 interface Device {
   id: string;
@@ -190,10 +193,14 @@ export function Fleet() {
         method: "POST",
         body: JSON.stringify({ cmd }),
       });
-      setActionMsg(cmd === "ping" ? "Ping envoyé." : "Reboot demandé.");
+      const msg = cmd === "ping" ? "Ping envoyé" : "Redémarrage demandé";
+      setActionMsg(msg);
+      showToast("success", msg);
       await reload();
     } catch (err) {
-      setActionMsg(err instanceof Error ? err.message : "Commande refusée.");
+      const msg = err instanceof Error ? err.message : "Commande refusée";
+      setActionMsg(msg);
+      showToast("error", "Erreur", msg);
     } finally {
       setActionBusy("");
     }
@@ -239,10 +246,13 @@ export function Fleet() {
     setActionMsg(null);
     try {
       await apiJson(`/api/devices/${encodeURIComponent(selected.id)}`, { method: "DELETE" });
+      showToast("success", "Appareil supprimé", `${label} a été retiré de la flotte`);
       setSelected(null);
       await reload();
     } catch (err) {
-      setActionMsg(err instanceof Error ? err.message : "Suppression impossible.");
+      const msg = err instanceof Error ? err.message : "Suppression impossible";
+      setActionMsg(msg);
+      showToast("error", "Échec suppression", msg);
     } finally {
       setActionBusy("");
     }
@@ -260,9 +270,14 @@ export function Fleet() {
           body: JSON.stringify({ origin: location.origin, chip: selected.chip }),
         },
       );
-      setActionMsg(result.warning || "OTA demandé.");
+      const msg = result.warning || "OTA demandé";
+      setActionMsg(msg);
+      showToast("success", "Mise à jour OTA", msg);
+      await reload();
     } catch (err) {
-      setActionMsg(err instanceof Error ? err.message : "OTA impossible.");
+      const msg = err instanceof Error ? err.message : "OTA impossible";
+      setActionMsg(msg);
+      showToast("error", "Échec OTA", msg);
     } finally {
       setActionBusy("");
     }
@@ -296,29 +311,62 @@ export function Fleet() {
       </div>
 
       <div class={tileGrid}>
-        {filtered.map((device) => (
-          <RecordTile
-            key={device.id}
-            icon={<Cpu size={18} aria-hidden="true" />}
-            title={device.name}
-            hint={`${profileLabel(device.profile)} · ${device.deviceKey}`}
-            value={device.online ? "En ligne" : "Hors ligne"}
-            danger={device.alerting}
-            warn={!device.online}
-            actionLabel="Ouvrir"
-            onAction={() => location.assign(`/flotte/${encodeURIComponent(device.id)}`)}
-            onClick={() => location.assign(`/flotte/${encodeURIComponent(device.id)}`)}
-          />
-        ))}
+        {filtered.map((device) => {
+          const uptime = device.lastSeenAt ? Math.floor((Date.now() - Date.parse(device.lastSeenAt)) / 1000) : undefined;
+          return (
+            <LiveTile
+              key={device.id}
+              title={device.name}
+              href={`/flotte/${encodeURIComponent(device.id)}`}
+              icon={<Cpu size={24} />}
+              status={device.online ? "online" : "offline"}
+              badge={device.fwVersion || undefined}
+              meta={{
+                uptime,
+                value: profileLabel(device.profile),
+              }}
+              actions={[
+                {
+                  label: "OTA",
+                  onClick: (e) => {
+                    e?.preventDefault();
+                    setSelected(device);
+                    void runOta();
+                  },
+                  variant: "primary",
+                },
+                {
+                  label: "Reboot",
+                  onClick: (e) => {
+                    e?.preventDefault();
+                    setSelected(device);
+                    void runCmd("reboot");
+                  },
+                  variant: "ghost",
+                },
+              ]}
+            />
+          );
+        })}
+
+        <LiveTile
+          title="Nouvel ESP"
+          href="/flotte/flash"
+          icon={<Plus size={28} />}
+          variant="add"
+        />
       </div>
 
-      {filtered.length === 0 ? (
-        <div class="surface flex flex-col items-start gap-3 p-5">
-          <p class="text-sm text-base-content/70">Aucun appareil pour ce filtre.</p>
-          <a class="btn btn-primary min-h-11 rounded-2xl" href="/flotte/flash">
-            Ajouter un ESP (wizard)
-          </a>
-        </div>
+      {filtered.length === 0 && filter !== "tous" ? (
+        <EmptyState
+          illustration="devices"
+          title="Aucun appareil"
+          description={`Aucun appareil ne correspond au filtre "${chips.find(c => c.id === filter)?.label}"`}
+          action={{
+            label: "Voir tous les appareils",
+            onClick: () => setFilter("tous"),
+          }}
+        />
       ) : null}
 
       <a class="fab-manual no-print" href="/flotte/flash">
