@@ -163,6 +163,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (await handleTursoRequest(req, res)) return;
   } catch (err) {
+    console.error(`[serve.mjs] Turso error ${req.url}:`, err.message || err);
     res.statusCode = err.status || 500;
     res.setHeader("content-type", "application/json; charset=utf-8");
     res.end(JSON.stringify({ error: err.message || "Erreur serveur." }));
