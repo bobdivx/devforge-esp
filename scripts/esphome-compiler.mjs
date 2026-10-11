@@ -149,22 +149,52 @@ function sanitizeLogs(logs) {
     .replace(/ota_password:\s*"[^"]*"/g, 'ota_password: "****"');
 }
 
+// Obtenir ou créer secrets ESPHome pour un device
+async function getOrCreateDeviceSecrets(deviceId) {
+  const { encrypt, decrypt } = await import("./crypto.mjs");
+  
+  // Chercher secrets existants
+  const result = await db().execute({
+    sql: "SELECT ota_password_encrypted, api_key_encrypted FROM esphome_device_secrets WHERE device_id = ?",
+    args: [deviceId],
+  });
+  
+  if (result.rows.length > 0) {
+    const row = result.rows[0];
+    return {
+      otaPassword: decrypt(String(row.ota_password_encrypted)),
+      apiKey: decrypt(String(row.api_key_encrypted)),
+    };
+  }
+  
+  // Générer nouveaux secrets
+  const apiKey = randomBytes(32).toString("base64");
+  const otaPassword = randomBytes(16).toString("hex").substring(0, 16);
+  const now = new Date().toISOString();
+  
+  await db().execute({
+    sql: "INSERT INTO esphome_device_secrets (device_id, ota_password_encrypted, api_key_encrypted, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+    args: [deviceId, encrypt(otaPassword), encrypt(apiKey), now, now],
+  });
+  
+  return { otaPassword, apiKey };
+}
+
 // Générer secrets.yaml avec Wi-Fi, API et OTA
-async function generateSecretsYaml(jobId) {
+async function generateSecretsYaml(jobId, deviceId) {
   const wifiSecrets = await getAllWifiSecretsDecrypted();
   
   // Utiliser le premier réseau Wi-Fi (priorité la plus haute)
   const wifi = wifiSecrets[0] || { ssid: "DevForge", password: "devforge123" };
   
-  // Générer clés API et OTA aléatoires (32 bytes base64)
-  const apiKey = randomBytes(32).toString("base64");
-  const otaPassword = randomBytes(16).toString("hex").substring(0, 16);
+  // Obtenir secrets device (réutilisés entre compilations)
+  const { otaPassword, apiKey } = await getOrCreateDeviceSecrets(deviceId);
   
-  // Stocker les secrets générés dans la DB job (chiffrés)
+  // Stocker référence dans le job pour récupération OTA
   const { encrypt } = await import("./crypto.mjs");
   await db().execute({
-    sql: "UPDATE esphome_compile_jobs SET ota_password_encrypted = ?, api_key_encrypted = ? WHERE id = ?",
-    args: [encrypt(otaPassword), encrypt(apiKey), jobId],
+    sql: "UPDATE esphome_compile_jobs SET ota_password_encrypted = ?, api_key_encrypted = ?, device_id = ? WHERE id = ?",
+    args: [encrypt(otaPassword), encrypt(apiKey), deviceId, jobId],
   });
   
   return `# Secrets générés automatiquement par DevForge
@@ -274,9 +304,17 @@ async function compile(jobId, yamlContent, chip) {
   const configPath = join(buildDir, "config.yaml");
   await writeFile(configPath, yamlContent);
   
-  // Générer secrets.yaml côté serveur avec Wi-Fi + API + OTA
+  // Générer secrets.yaml côté serveur avec Wi-Fi + API + OTA (par device)
   const secretsPath = join(buildDir, "secrets.yaml");
-  const secretsContent = await generateSecretsYaml(jobId);
+  
+  // Récupérer device_id du job
+  const jobResult = await connection.execute({
+    sql: "SELECT device_id FROM esphome_compile_jobs WHERE id = ?",
+    args: [jobId],
+  });
+  
+  const deviceId = jobResult.rows[0]?.device_id || `anon-${jobId}`;
+  const secretsContent = await generateSecretsYaml(jobId, String(deviceId));
   await writeFile(secretsPath, secretsContent);
   
   // Marquer comme démarré
