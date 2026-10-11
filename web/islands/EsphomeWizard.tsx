@@ -35,6 +35,12 @@ export default function EsphomeWizard({ device, onClose }: Props) {
   const [binPath, setBinPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showFlasher, setShowFlasher] = useState(false);
+  const [showOtaDialog, setShowOtaDialog] = useState(false);
+  const [otaIp, setOtaIp] = useState("");
+  const [otaPassword, setOtaPassword] = useState("");
+  const [otaProgress, setOtaProgress] = useState(0);
+  const [otaMessage, setOtaMessage] = useState("");
+  const [otaInProgress, setOtaInProgress] = useState(false);
   const logsEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -184,6 +190,66 @@ web_server:
       return err.message;
     }
   };
+
+  async function handleOta() {
+    if (!otaIp.trim()) {
+      setError("IP de l'ESP requise");
+      return;
+    }
+    
+    setOtaInProgress(true);
+    setOtaProgress(0);
+    setOtaMessage("Connexion...");
+    setError(null);
+    
+    try {
+      const response = await fetch("/api/esphome/ota", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          deviceIp: otaIp.trim(),
+          jobId: compileJobId,
+          otaPassword: otaPassword.trim(),
+        }),
+      });
+      
+      if (!response.ok) {
+        throw new Error("Erreur OTA");
+      }
+      
+      const reader = response.body?.getReader();
+      const decoder = new TextDecoder();
+      
+      while (reader) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        
+        const text = decoder.decode(value);
+        const lines = text.split("\n").filter(l => l.startsWith("data: "));
+        
+        for (const line of lines) {
+          const json = JSON.parse(line.substring(6));
+          setOtaProgress(json.progress || 0);
+          setOtaMessage(json.message || "");
+          
+          if (json.done) {
+            setTimeout(() => {
+              setShowOtaDialog(false);
+              setOtaInProgress(false);
+            }, 2000);
+          }
+          
+          if (json.error) {
+            setError(json.message);
+            setOtaInProgress(false);
+          }
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erreur OTA");
+      setOtaInProgress(false);
+    }
+  }
 
   const handleNext = () => {
     const validationError = validateYaml();
@@ -346,6 +412,13 @@ web_server:
                 <span>⚡</span>
                 Flash via USB
               </button>
+              <button
+                class="btn btn-accent gap-2"
+                onClick={() => setShowOtaDialog(true)}
+              >
+                <span>📡</span>
+                OTA (Wi-Fi)
+              </button>
             </>
           )}
 
@@ -366,6 +439,77 @@ web_server:
           jobId={compileJobId}
           onClose={() => setShowFlasher(false)}
         />
+      )}
+      
+      {/* Dialog OTA */}
+      {showOtaDialog && (
+        <div class="modal modal-open">
+          <div class="modal-box">
+            <h3 class="font-bold text-lg mb-4">📡 OTA ESPHome (Wi-Fi)</h3>
+            
+            <div class="form-control mb-4">
+              <label class="label">
+                <span class="label-text">Adresse IP de l'ESP</span>
+              </label>
+              <input
+                type="text"
+                class="input input-bordered"
+                placeholder="192.168.1.100"
+                value={otaIp}
+                onInput={(e) => setOtaIp((e.target as HTMLInputElement).value)}
+                disabled={otaInProgress}
+              />
+            </div>
+            
+            <div class="form-control mb-4">
+              <label class="label">
+                <span class="label-text">Mot de passe OTA (depuis YAML)</span>
+              </label>
+              <input
+                type="password"
+                class="input input-bordered"
+                placeholder="optionnel"
+                value={otaPassword}
+                onInput={(e) => setOtaPassword((e.target as HTMLInputElement).value)}
+                disabled={otaInProgress}
+              />
+            </div>
+            
+            {otaInProgress && (
+              <div class="mb-4">
+                <progress
+                  class="progress progress-primary w-full"
+                  value={otaProgress}
+                  max="100"
+                ></progress>
+                <p class="text-sm text-center mt-2">{otaMessage}</p>
+              </div>
+            )}
+            
+            {error && (
+              <div class="alert alert-error mb-4">
+                <span>{error}</span>
+              </div>
+            )}
+            
+            <div class="modal-action">
+              <button
+                class="btn"
+                onClick={() => setShowOtaDialog(false)}
+                disabled={otaInProgress}
+              >
+                Annuler
+              </button>
+              <button
+                class="btn btn-primary"
+                onClick={handleOta}
+                disabled={otaInProgress || !otaIp.trim()}
+              >
+                {otaInProgress ? "En cours..." : "Flasher"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
