@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { LiveTile } from "../components/LiveTile";
 import { EmptyState } from "../components/EmptyState";
+import EsphomeWizard from "./EsphomeWizard";
 
 interface Device {
   id: string;
@@ -38,6 +39,7 @@ export default function CataloguePage() {
   const [devices, setDevices] = useState<Device[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [selectedDevice, setSelectedDevice] = useState<Device | null>(null);
+  const [showWizard, setShowWizard] = useState(false);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterChip, setFilterChip] = useState<string>("");
@@ -353,7 +355,13 @@ export default function CataloguePage() {
                   Source
                 </a>
               )}
-              <button class="btn btn-primary gap-2">
+              <button
+                class="btn btn-primary gap-2"
+                onClick={() => {
+                  setShowWizard(true);
+                  handleCloseDetail();
+                }}
+              >
                 <span>🚀</span>
                 Créer depuis ce modèle
               </button>
@@ -377,6 +385,16 @@ export default function CataloguePage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Wizard de création */}
+      {showWizard && (
+        <EsphomeWizard
+          device={selectedDevice}
+          onClose={() => {
+            setShowWizard(false);
+          }}
+        />
       )}
     </div>
   );
