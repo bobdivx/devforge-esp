@@ -176,9 +176,9 @@ function placeComponents(
   const s = scene(board);
   const placed: PlacedComponent[] = [];
   
-  // Échelle : chaque composant fait au moins 40% de la hauteur de la carte
-  const minComponentHeight = s.boardH * 0.4;
-  const componentScale = 2.5; // Agrandir x2.5
+  // Échelle : chaque composant fait au moins 50% de la hauteur de la carte
+  const minComponentHeight = s.boardH * 0.5;
+  const componentScale = 4.0; // Agrandir x4 pour lisibilité
   
   for (const component of components.filter(c => c.wires.length > 0)) {
     const shape = getComponentShape(component) || genericComponentShape(component);
@@ -255,7 +255,7 @@ export function InteractiveBoardV3({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   
   const s = scene(board);
-  const componentScale = 2.5;
+  const componentScale = 4.0;
   
   const placedComponents = placeComponents(board, components, s.pads);
   
@@ -481,7 +481,7 @@ export function wiresFromComponentsV3(
 ): LiveWire[] {
   const wires: LiveWire[] = [];
   const s = scene(board);
-  const componentScale = 2.5;
+  const componentScale = 4.0;
   
   const placedComponents = placeComponents(board, components, s.pads);
   

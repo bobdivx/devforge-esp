@@ -278,6 +278,7 @@ function ledShape(): ComponentShape {
 export function getComponentShape(component: EspComponent): ComponentShape | null {
   const shapeMap: Record<string, () => ComponentShape> = {
     ds18b20: ds18b20Shape,
+    onewire_bus: ds18b20Shape, // Même forme que DS18B20
     dht22: dht22Shape,
     bme280: bme280Shape,
     aht20: bme280Shape, // Même forme (I2C 4 pins)
