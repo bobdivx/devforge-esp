@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { ensureTurso, db } from "./turso-store.mjs";
 
-const REPO_URL = "https://github.com/esphome/esphome-devices.git";
+const REPO_URL = "https://github.com/esphome/devices.esphome.io.git";
 const REPO_DIR = "./.esphome-devices-repo";
 
 function slugify(text) {
@@ -143,7 +143,68 @@ async function syncCatalog() {
   console.log(`   • Total: ${deviceFiles.length}`);
 }
 
-syncCatalog().catch((err) => {
-  console.error("❌ Fatal error:", err);
-  process.exit(1);
-});
+async function syncComponents() {
+  await ensureTurso();
+  const connection = db();
+  const now = new Date().toISOString();
+  
+  // Liste de composants populaires
+  const components = [
+    { slug: "bme280", name: "BME280", category: "sensor", bus: "i2c" },
+    { slug: "bme680", name: "BME680", category: "sensor", bus: "i2c" },
+    { slug: "scd30", name: "SCD30", category: "sensor", bus: "i2c" },
+    { slug: "scd40", name: "SCD40", category: "sensor", bus: "i2c" },
+    { slug: "dallas", name: "Dallas DS18B20", category: "sensor", bus: "1-wire" },
+    { slug: "dht", name: "DHT11/DHT22", category: "sensor", bus: "gpio" },
+    { slug: "ld2410", name: "HLK-LD2410", category: "sensor", bus: "uart" },
+    { slug: "ld2420", name: "HLK-LD2420", category: "sensor", bus: "uart" },
+    { slug: "ld2450", name: "HLK-LD2450", category: "sensor", bus: "uart" },
+    { slug: "ld2451", name: "HLK-LD2451", category: "sensor", bus: "uart" },
+    { slug: "ssd1306_i2c", name: "SSD1306 OLED I2C", category: "display", bus: "i2c" },
+    { slug: "neopixelbus", name: "NeoPixel WS2812", category: "light", bus: "gpio" },
+    { slug: "gpio", name: "GPIO Switch", category: "switch", bus: "gpio" },
+  ];
+  
+  let imported = 0;
+  
+  for (const comp of components) {
+    const docUrl = `https://esphome.io/components/${comp.category}/${comp.slug}.html`;
+    const icon = comp.category === "sensor" ? "📊" : comp.category === "display" ? "📺" : comp.category === "light" ? "💡" : "🔧";
+    
+    await connection.execute({
+      sql: `
+        INSERT OR REPLACE INTO esphome_components 
+        (id, slug, name, category, bus, doc_url, icon, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `,
+      args: [
+        randomUUID(),
+        comp.slug,
+        comp.name,
+        comp.category,
+        comp.bus,
+        docUrl,
+        icon,
+        now,
+        now,
+      ],
+    });
+    
+    imported++;
+  }
+  
+  console.log(`✅ ${imported} composants importés`);
+  return imported;
+}
+
+// Exécution CLI
+if (import.meta.url === `file://${process.argv[1]}`) {
+  syncCatalog()
+    .then(() => syncComponents())
+    .catch((err) => {
+      console.error("❌ Fatal error:", err);
+      process.exit(1);
+    });
+}
+
+export { syncCatalog, syncComponents };

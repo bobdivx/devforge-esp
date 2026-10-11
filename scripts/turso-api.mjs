@@ -664,29 +664,21 @@ async function routeTurso(req, res, next) {
     
     if (path === "/api/esphome/catalog/sync" && method === "POST") {
       await requireAdmin(req);
-      
-      // Utiliser le nouveau script tarball (évite rate limits GitHub API)
-      const { exec } = await import("node:child_process");
-      const { promisify } = await import("node:util");
-      const execAsync = promisify(exec);
+      const { syncCatalog, syncComponents } = await import("./sync-esphome-catalog.mjs");
       
       // Lancer en arrière-plan
       (async () => {
         try {
-          console.log("🚀 Synchronisation du catalogue ESPHome (tarball)...");
-          const { stdout, stderr } = await execAsync("node scripts/sync-esphome-catalog-tarball.mjs", {
-            cwd: process.cwd(),
-            timeout: 300000, // 5 minutes max
-          });
-          console.log(stdout);
-          if (stderr) console.error(stderr);
+          console.log("🚀 Synchronisation du catalogue ESPHome...");
+          await syncCatalog();
+          await syncComponents();
           console.log("✅ Synchronisation terminée");
         } catch (error) {
           console.error("❌ Erreur synchronisation:", error);
         }
       })();
       
-      json(res, 202, { message: "Synchronisation démarrée en arrière-plan (tarball GitHub)" });
+      json(res, 202, { message: "Synchronisation démarrée en arrière-plan" });
       return;
     }
     
