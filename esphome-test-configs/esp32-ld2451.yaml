@@ -1,3 +1,15 @@
+# HLK-LD2451 Radar 24GHz (compatibilité LD2450)
+# 
+# Le LD2451 partage le même protocole que le LD2450 :
+#   - Header: 0xAA 0xFF 0x03 0x00
+#   - Footer: 0x55 0xCC
+#   - Baud: 256000
+# 
+# Différence : LD2451 cible véhicules (tracking distance/vitesse/angle)
+# vs LD2450 humains (présence/mouvement). Le composant ld2450 fonctionne.
+#
+# Si besoin parseur spécifique véhicule, voir firmware/dfesp/LD2451.cpp
+
 esphome:
   name: esp32-ld2451
 
