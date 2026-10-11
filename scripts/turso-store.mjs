@@ -1183,42 +1183,6 @@ export async function deleteWifiSecret(id) {
   return { ok: true };
 }
 
-<<<<<<< HEAD
-export async function listEsphomeCatalog(options = {}) {
-  await ensureTurso();
-  let sql = "SELECT id, slug, name, manufacturer, device_type, chip, image_url, source_url FROM esphome_catalog WHERE 1=1";
-  const args = [];
-  
-  if (options.search) {
-    sql += " AND (name LIKE ? OR manufacturer LIKE ? OR device_type LIKE ?)";
-    const term = `%${options.search}%`;
-    args.push(term, term, term);
-  }
-  if (options.chip) {
-    sql += " AND chip LIKE ?";
-    args.push(`%${options.chip}%`);
-  }
-  if (options.type) {
-    sql += " AND device_type LIKE ?";
-    args.push(`%${options.type}%`);
-  }
-  
-  sql += " ORDER BY name ASC LIMIT 500";
-  
-  const result = await db().execute({ sql, args });
-  return {
-    devices: result.rows.map((row) => ({
-      id: String(row.id),
-      slug: String(row.slug),
-      name: String(row.name || ""),
-      manufacturer: String(row.manufacturer || ""),
-      device_type: String(row.device_type || ""),
-      chip: String(row.chip || ""),
-      image_url: String(row.image_url || ""),
-      source_url: String(row.source_url || ""),
-    })),
-  };
-=======
 // ===== CATALOGUE ESPHOME =====
 
 export async function listEsphomeDevices(filters = {}) {
@@ -1260,31 +1224,11 @@ export async function listEsphomeDevices(filters = {}) {
     description: row.description ? String(row.description) : "",
     license: String(row.license || "GPL-3.0"),
   }));
->>>>>>> 692f355 (feat(catalogue): tables Turso, script sync, API et page catalogue ESPHome)
 }
 
 export async function getEsphomeDevice(slug) {
   await ensureTurso();
   const result = await db().execute({
-<<<<<<< HEAD
-    sql: "SELECT * FROM esphome_catalog WHERE slug = ?",
-    args: [slug],
-  });
-  if (result.rows.length === 0) throw fail(404, "Appareil introuvable.");
-  const row = result.rows[0];
-  return {
-    device: {
-      id: String(row.id),
-      slug: String(row.slug),
-      name: String(row.name || ""),
-      manufacturer: String(row.manufacturer || ""),
-      device_type: String(row.device_type || ""),
-      chip: String(row.chip || ""),
-      image_url: String(row.image_url || ""),
-      yaml_content: String(row.yaml_content || ""),
-      source_url: String(row.source_url || ""),
-    },
-=======
     sql: "SELECT * FROM esphome_devices WHERE slug = ?",
     args: [slug],
   });
@@ -1394,6 +1338,12 @@ export async function getCatalogStats() {
     devices: Number(devicesCount.rows[0]?.count || 0),
     components: Number(componentsCount.rows[0]?.count || 0),
     brands: Number(brandsCount.rows[0]?.count || 0),
->>>>>>> 692f355 (feat(catalogue): tables Turso, script sync, API et page catalogue ESPHome)
   };
+}
+
+// Compatibilité : /api/esphome/catalog (îlots EsphomeCatalog / EsphomeDeviceDetail / CataloguePage)
+// attend { devices } avec `manufacturer`, sur la table esphome_devices.
+export async function listEsphomeCatalog(options = {}) {
+  const devices = await listEsphomeDevices({ search: options.search || undefined, chip: options.chip || undefined, type: options.type || undefined, limit: 500 });
+  return { devices: devices.map((d) => ({ ...d, manufacturer: d.brand, image_url: d.image_url || "", source_url: d.source_url || "" })) };
 }
