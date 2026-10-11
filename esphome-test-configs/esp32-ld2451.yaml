@@ -1,0 +1,44 @@
+esphome:
+  name: test_esp32_ld2451
+  platform: ESP32
+  board: esp32dev
+
+wifi:
+  ssid: "Test-Network"
+  password: "test1234"
+  ap:
+    ssid: "DevForge Fallback"
+    password: "devforge123"
+
+logger:
+
+api:
+  password: "devforge"
+
+ota:
+  password: "devforge"
+
+web_server:
+  port: 80
+
+# Radar HLK-LD2451 sur UART
+uart:
+  tx_pin: GPIO17
+  rx_pin: GPIO16
+  baud_rate: 256000
+
+# Le composant ld2451 n'existe pas encore dans ESPHome officiel
+# On utilise une approche custom UART pour démonstration
+sensor:
+  - platform: template
+    name: "LD2451 Présence"
+    id: presence_detected
+    update_interval: 1s
+
+binary_sensor:
+  - platform: template
+    name: "Mouvement Détecté"
+    lambda: |-
+      // Parser UART custom pour LD2451
+      // Format: 0xAA 0x55 [data] 0x55 0xCC
+      return false;

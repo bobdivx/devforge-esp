@@ -1,0 +1,33 @@
+esphome:
+  name: test_esp32_basic
+  platform: ESP32
+  board: esp32dev
+
+wifi:
+  ssid: "Test-Network"
+  password: "test1234"
+  ap:
+    ssid: "DevForge Fallback"
+    password: "devforge123"
+
+logger:
+
+api:
+  password: "devforge"
+
+ota:
+  password: "devforge"
+
+web_server:
+  port: 80
+
+# LED de test sur GPIO2
+light:
+  - platform: binary
+    name: "LED Builtin"
+    output: led_output
+
+output:
+  - platform: gpio
+    pin: GPIO2
+    id: led_output
