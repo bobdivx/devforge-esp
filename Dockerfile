@@ -20,7 +20,7 @@ RUN mkdir -p /site \
 
 FROM node:22-bookworm-slim
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates \
+  && apt-get install -y --no-install-recommends ca-certificates git \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=api /src/backend/target/release/dfesp /app/dfesp
