@@ -605,7 +605,7 @@ async function routeTurso(req, res, next) {
     }
 
     // ESP Relay: relayer requêtes HTTP vers ESP locaux (contournement Mixed Content)
-    if (p === "/api/esp-relay" && req.method === "POST") {
+    if (path === "/api/esp-relay" && req.method === "POST") {
       const payload = await readJson(req);
       const { espUrl, path: espPath, method = "GET", headers: espHeaders = {}, body: espBody } = payload;
       
