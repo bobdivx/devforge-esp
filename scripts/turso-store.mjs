@@ -220,7 +220,7 @@ async function migrate() {
 
 
 async function disableDemoAdmin(connection) {
-  if (process.env.NODE_ENV === "production") {
+  if (process.env.DEMO_SEED !== "1") {
     const randomPasswordHash = randomBytes(32).toString("hex");
     await connection.execute({
       sql: "UPDATE users SET disabled = 1, password_hash = ? WHERE email = 'admin@devforge.local'",

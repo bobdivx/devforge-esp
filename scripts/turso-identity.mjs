@@ -123,8 +123,7 @@ export async function ensureIdentity(connection) {
 
 /** Le compte plateforme reste admin, même s'il a été créé en owner via l'inscription. */
 async function seedIdentity(connection) {
-  // Seed démo désactivé en production pour sécurité
-  if (process.env.NODE_ENV === 'production' && process.env.DEMO_SEED !== '1') {
+  if (process.env.DEMO_SEED !== "1") {
     return;
   }
   
@@ -268,7 +267,7 @@ export async function login(email, password) {
   const connection = await database();
   const clean = cleanEmail(email);
   const secret = cleanPassword(password);
-  if (process.env.NODE_ENV === "production" && clean === "admin@devforge.local") {
+  if (clean === "admin@devforge.local" && process.env.DEMO_SEED !== "1") {
     throw fail(403, "Accès refusé.");
   }
   const rows = await connection.execute({
