@@ -463,6 +463,7 @@ async function routeTurso(req, res, next) {
         profile: body.profile,
         chip: body.chip,
         projectId: body.projectId,
+        stage: body.stage === "production" ? "production" : body.stage === "lab" ? "lab" : undefined,
         meta: sanitizeSetupMeta(body.meta),
       });
       await initialDeviceYaml(created?.id, body, session);

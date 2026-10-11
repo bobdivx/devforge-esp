@@ -12,7 +12,7 @@ import ts from "typescript";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = join(root, "scripts/shared");
-export const SHARED_ENTRIES = ["esphome-model", "esphome-yaml", "device-wiring", "device-setup", "build-progress"];
+export const SHARED_ENTRIES = ["esphome-model", "esphome-yaml", "device-wiring", "device-setup", "build-progress", "stages"];
 
 function build() {
   const files = new Map();

@@ -1,0 +1,12 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { StageDevices } from "../islands/StageDevices";
+---
+
+<BaseLayout
+  title="Production"
+  kicker="Installations"
+  lede="Appareils en service. Les essais restent au lab."
+>
+  <StageDevices stage="production" client:load />
+</BaseLayout>

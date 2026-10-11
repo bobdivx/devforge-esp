@@ -23,8 +23,8 @@ export function spaceOf(path: string): Space {
   if (page === "/accueil" || page === "/") return "accueil";
   if (page === "/connexion" || page === "/inscription") return "compte";
   if (page === "/admin" || page.startsWith("/admin/")) return "admin";
-  if (page === "/projets" || page.startsWith("/projets/")) return "projets";
-  if (page === "/appareils" || page.startsWith("/appareils/") || page === "/flotte" || page.startsWith("/flotte/")) return "flotte";
+  if (page === "/prod" || page === "/lab") return "projets";
+  if (page === "/appareils" || page.startsWith("/appareils/")) return "flotte";
   return "accueil";
 }
 
@@ -36,7 +36,7 @@ export function canEnter(role: Role, space: Space): boolean {
 }
 
 export const SPACE_TILES: Tile[] = [
-  { href: "/projets", title: "Prod", hint: "Installations en service" },
+  { href: "/prod", title: "Prod", hint: "Installations en service" },
   { href: "/lab", title: "Lab", hint: "Essais" },
   { href: "/admin", title: "Admin", hint: "Plateforme" },
 ];
@@ -48,8 +48,8 @@ export const FLOTTE_TILES: Tile[] = [
 ];
 
 export const PROJETS_TILES: Tile[] = [
-  { href: "/projets", title: "Projets", hint: "Liste" },
-  { href: "/projets/nouveau", title: "Nouveau", hint: "Créer un projet" },
+  { href: "/prod", title: "Prod", hint: "Appareils en service" },
+  { href: "/lab", title: "Lab", hint: "Essais" },
 ];
 
 export const ADMIN_TILES: Tile[] = [
@@ -80,9 +80,9 @@ export interface MainNavItem {
 
 export const MAIN_NAV: MainNavItem[] = [
   { href: "/accueil", label: "Accueil", match: ["/accueil"] },
-  { href: "/projets", label: "Prod", match: ["/projets"] },
+  { href: "/prod", label: "Prod", match: ["/prod"] },
   { href: "/lab", label: "Lab", match: ["/lab"] },
-  { href: "/appareils", label: "Appareils", match: ["/appareils", "/flotte"] },
+  { href: "/appareils", label: "Appareils", match: ["/appareils"] },
   { href: "/catalogue", label: "Catalogue", match: ["/catalogue"] },
   { href: "/admin", label: "Admin", match: ["/admin"] },
 ];

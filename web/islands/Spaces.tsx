@@ -236,7 +236,7 @@ export function HomeSpaces() {
   const role = roleOf(session);
 
   function statusOf(tile: Tile): { status: string; tone: Tone; locked: boolean } {
-    const space = tile.href === "/admin" ? "admin" : tile.href === "/projets" ? "projets" : "flotte";
+    const space = tile.href === "/admin" ? "admin" : tile.href === "/prod" || tile.href === "/lab" ? "projets" : "flotte";
     const locked = !canEnter(role, space);
     if (locked) return { status: "Réservé", tone: "muted", locked: true };
     if (tile.href === "/appareils" && stats) {

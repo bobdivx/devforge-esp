@@ -15,8 +15,8 @@ PAGES=(
   "/appareils/fiche"
   "/appareils/composants"
   "/lab"
+  "/prod"
   "/admin"
-  "/projets"
   "/catalogue"
   "/catalogue/composants"
   "/api/health"
@@ -55,6 +55,19 @@ check_redirect "/flotte/flash?device=abc" "/appareils/flash?device=abc"
 check_redirect "/flotte/fiche?id=abc" "/appareils/fiche?id=abc"
 check_redirect "/flotte/composants" "/appareils/composants"
 check_redirect "/flotte/nouveau" "/appareils/flash"
+check_redirect "/projets" "/prod"
+check_redirect "/projets/nouveau?stage=lab" "/appareils/flash?stage=lab"
+
+echo ""
+echo "🔍 /prod et /lab listent les appareils (grille StageDevices, plus la liste de projets) :"
+for page in /prod /lab; do
+  if curl -s "$BASE_URL$page" | grep -q "StageDevices"; then
+    echo "✅ $page → grille d'appareils"
+  else
+    echo "❌ $page → grille d'appareils absente"
+    FAIL=1
+  fi
+done
 
 echo ""
 echo "🔍 Sécurité Wi‑Fi (sans session) :"

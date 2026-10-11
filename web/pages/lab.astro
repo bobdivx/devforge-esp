@@ -1,6 +1,6 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
-import { ProjectsModern } from "../islands/ProjectsModern";
+import { StageDevices } from "../islands/StageDevices";
 ---
 
 <BaseLayout
@@ -8,5 +8,5 @@ import { ProjectsModern } from "../islands/ProjectsModern";
   kicker="Essais"
   lede="Cartes en test, flash et radars. Rien ici n’est en production."
 >
-  <ProjectsModern stage="lab" client:load />
+  <StageDevices stage="lab" client:load />
 </BaseLayout>

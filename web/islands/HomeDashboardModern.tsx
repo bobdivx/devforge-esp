@@ -85,7 +85,7 @@ export function HomeDashboardModern() {
             status={production.alerting > 0 ? "warning" : production.online > 0 ? "online" : "idle"}
             badge={production.alerting > 0 ? `${production.alerting} alerte(s)` : undefined}
             meta={{ value: `${production.online}/${production.total}` }}
-            href="/projets"
+            href="/prod"
           >
             <div class="text-xs text-base-content/60">
               {production.online} en ligne · {production.offline} hors ligne
@@ -181,7 +181,7 @@ export function HomeDashboardModern() {
           <span>
             <strong>{production.alerting} appareil(s)</strong> nécessitent votre attention
           </span>
-          <a href="/projets" class="btn btn-sm btn-ghost">
+          <a href="/prod" class="btn btn-sm btn-ghost">
             Voir
           </a>
         </div>

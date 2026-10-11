@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { devicesInStage, stageOfProject, stageSummary } from "./shared/stages.mjs";
 import { createClient } from "@libsql/client";
 import mqtt from "mqtt";
 import { loadDotEnv } from "./load-dotenv.mjs";
@@ -990,7 +991,8 @@ export async function addDevice(input) {
   const name = clip(input?.name, 80) || "Appareil";
   const profile = clip(input?.profile, 32) || "generic";
   const chip = clip(input?.chip, 16) || "";
-  const projectId = clip(input?.projectId, 40) || null;
+  // Sans projet explicite : celui du stage demandé (tuile « + » de /prod ou /lab), sinon le Lab.
+  const projectId = clip(input?.projectId, 40) || (await projectIdForStage(input?.stage));
   const id = randomUUID();
   const deviceKey = deviceKeyOf(input?.deviceKey || name);
   const now = new Date().toISOString();
@@ -1085,6 +1087,14 @@ export async function listProjects(stage) {
     });
   }
   return projects;
+}
+
+/** Projet par défaut d'un stage : « prj-lab » pour le Lab, le premier projet de production (créé au besoin). */
+export async function projectIdForStage(stage) {
+  if (stage !== "production") return "prj-lab";
+  const rows = await db().execute("SELECT id FROM projects WHERE stage = 'production' ORDER BY created_at, name LIMIT 1");
+  if (rows.rows[0]?.id) return String(rows.rows[0].id);
+  return (await addProject({ name: "Production", description: "Installations en service." })).id;
 }
 
 export async function addProject(input) {
@@ -1259,14 +1269,12 @@ export async function dashboardSnapshot() {
   await ensureTurso();
   const devices = await listDevices();
   const projects = await listProjects();
-  const stageOf = new Map(projects.map((project) => [project.id, project.stage === "lab" ? "lab" : "production"]));
+  // Même règle que les pages /prod et /lab (web/lib/stages.ts) : compteur et listes concordent.
+  const stageOf = new Map(projects.map((project) => [project.id, stageOfProject(project)]));
   function pack(stage) {
-    const list = devices.filter((device) => (stageOf.get(device.projectId) || "production") === stage);
+    const list = devicesInStage(devices, projects, stage);
     return {
-      online: list.filter((device) => device.online).length,
-      offline: list.filter((device) => !device.online).length,
-      alerting: list.filter((device) => device.alerting).length,
-      total: list.length,
+      ...stageSummary(devices, projects, stage),
       devices: list.slice(0, 6).map((device) => ({
         id: device.id,
         name: device.name,
@@ -1291,7 +1299,7 @@ export async function dashboardSnapshot() {
   for (const row of rows.rows) {
     const slot = index.get(String(row.at || "").slice(0, 13));
     if (slot == null) continue;
-    const stage = stageOf.get(row.project_id ? String(row.project_id) : "") || "production";
+    const stage = stageOf.get(row.project_id ? String(row.project_id) : "") || "lab";
     if (stage === "lab") series[slot].lab += 1;
     else series[slot].production += 1;
   }

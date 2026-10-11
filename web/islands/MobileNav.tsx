@@ -5,7 +5,7 @@ import { MAIN_NAV, navActive, type MainNavItem } from "../lib/spaces";
 
 const ICONS: Record<string, typeof Home> = {
   "/accueil": Home,
-  "/projets": Factory,
+  "/prod": Factory,
   "/lab": FlaskConical,
   "/appareils": Cpu,
   "/catalogue": Box,

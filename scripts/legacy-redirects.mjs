@@ -1,5 +1,5 @@
 /**
- * Redirections permanentes des anciennes URL (« Flotte » → « Appareils »).
+ * Redirections permanentes des anciennes URL (« Flotte » → « Appareils », « Projets » → « Prod »).
  * Utilisé par serve.mjs (prod) et par le middleware Vite (dev / preview).
  */
 
@@ -17,6 +17,12 @@ export function legacyRedirectTarget(url = "") {
   const path = cut >= 0 ? raw.slice(0, cut) : raw;
   const query = cut >= 0 ? raw.slice(cut) : "";
   if (path === "/flotte" || path === "/flotte/") return withQuery("/appareils", query);
+  // Anciennes pages Projets → Prod (la création passe par l'assistant, dans le stage demandé).
+  if (path === "/projets/nouveau" || path === "/projets/nouveau/") {
+    return withQuery("/appareils/flash", query.includes("stage=") ? query : `?stage=production${query ? `&${query.slice(1)}` : ""}`);
+  }
+  if (path === "/projets" || path.startsWith("/projets/")) return "/prod";
+  if (path === "/nouveau" || path === "/nouveau/") return withQuery("/appareils/flash", query);
 
   const legacy = path.match(/^\/flotte\/([^/]+)\/?$/);
   if (legacy) {

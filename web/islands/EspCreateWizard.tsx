@@ -330,6 +330,8 @@ export function EspCreateWizard() {
       name: deviceName.trim() || "Mon ESP",
       profile,
       chip: board === "ESP8266" ? "esp8266" : "esp32",
+      // Tuile « + » de /prod ou /lab : l'appareil est créé dans ce stage.
+      stage: new URL(location.href).searchParams.get("stage") || undefined,
       meta: currentMeta(),
     });
     const created = await apiJson<Device>("/api/devices", { method: "POST", body }).catch(() =>
