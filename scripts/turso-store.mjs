@@ -214,6 +214,7 @@ async function migrate() {
   await seedSpaces(connection);
   await ensureIntegrations(connection);
   await ensureEsphomeCatalog(connection);
+  await seedEsphomeCatalogIfEmpty(connection);
   startLive();
 }
 
@@ -225,6 +226,22 @@ async function ensureIntegrations(connection) {
     } catch {
       /* colonne déjà là */
     }
+  }
+}
+
+async function seedEsphomeCatalogIfEmpty(connection) {
+  try {
+    const count = await connection.execute("SELECT COUNT(*) as count FROM esphome_devices");
+    const devicesCount = Number(count.rows[0]?.count || 0);
+    
+    if (devicesCount === 0) {
+      console.log("📦 Catalogue ESPHome vide, import depuis data/esphome-catalog.json...");
+      const { syncCatalog } = await import("./sync-esphome-catalog.mjs");
+      const result = await syncCatalog();
+      console.log(`✅ ${result.devices} appareils, ${result.components} composants importés`);
+    }
+  } catch (error) {
+    console.error("⚠️  Import catalogue ESPHome échoué:", error.message);
   }
 }
 
