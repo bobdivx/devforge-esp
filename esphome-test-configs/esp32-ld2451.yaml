@@ -21,7 +21,8 @@ api:
     key: "base64KeyHere=="
 
 ota:
-  password: "ota123"
+  - platform: esphome
+    password: "ota123"
 
 web_server:
   port: 80
