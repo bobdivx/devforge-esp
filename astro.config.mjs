@@ -25,7 +25,11 @@ function tursoPath(url = "") {
     path.startsWith("/api/projects/") ||
     path === "/api/devices" ||
     path.startsWith("/api/devices/") ||
-    path === "/api/fleet/stats"
+    path === "/api/fleet/stats" ||
+    path === "/api/wifi-networks" ||
+    path === "/api/admin/wifi-secrets" ||
+    path.startsWith("/api/admin/wifi-secrets/") ||
+    path.startsWith("/api/esphome/")
   );
 }
 

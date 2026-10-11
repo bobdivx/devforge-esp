@@ -1,4 +1,6 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { handleLegacyRedirect } from "./legacy-redirects.mjs";
 import { forgetMqttStatus } from "./mqtt-probe.mjs";
 import { readDeviceDesk } from "./device-detail.mjs";
 import {
@@ -44,8 +46,12 @@ import {
   updateDevice,
   updateProject,
   listWifiSecrets,
+  listWifiNetworks,
   getWifiSecret,
-  getAllWifiSecretsDecrypted,
+  findDeviceRow,
+  recordHeartbeat,
+  sanitizeSetupMeta,
+  db,
   saveWifiSecret,
   deleteWifiSecret,
   listEsphomeDevices,
@@ -121,6 +127,73 @@ async function requireFleetSession(req) {
   return session;
 }
 
+/**
+ * Contrôle d'accès à un appareil. Le modèle actuel n'a pas de propriétaire par appareil :
+ * la flotte est partagée entre admin, owner et staff. On refuse tout autre rôle.
+ */
+function assertDeviceAccess(session, row) {
+  if (!row || !isStaffPlus(session)) {
+    const error = new Error("Accès refusé à cet appareil.");
+    error.status = 403;
+    throw error;
+  }
+}
+
+async function provisioningPayload(row, wifiId) {
+  const meta = (() => {
+    try {
+      return JSON.parse(String(row.meta || "{}"));
+    } catch {
+      return {};
+    }
+  })();
+  const settings = await deviceSettings();
+  let wifi = null;
+  if (typeof wifiId === "string" && wifiId) {
+    wifi = await getWifiSecret(wifiId);
+    if (!wifi) {
+      const error = new Error("Réseau Wi-Fi introuvable.");
+      error.status = 404;
+      throw error;
+    }
+  }
+  return {
+    deviceId: String(row.id),
+    deviceKey: String(row.device_key),
+    deviceToken: typeof meta.deviceToken === "string" ? meta.deviceToken : "",
+    ssid: wifi ? wifi.ssid : "",
+    password: wifi ? wifi.password : "",
+    mqttHost: settings.mqttHost,
+    mqttPort: settings.mqttPort,
+    gpio: settings.gpio,
+    periodSec: settings.periodSec,
+    bench: settings.bench,
+  };
+}
+
+function artifactsDir() {
+  return process.env.DFESP_ESPHOME_ARTIFACTS_DIR || "/app/esphome-artifacts";
+}
+
+export function isJobDone(status) {
+  return status === "success" || status === "completed";
+}
+
+function compileJobJson(job) {
+  const status = String(job.status || "pending");
+  return {
+    id: String(job.id),
+    status: isJobDone(status) ? "success" : status,
+    progress: Number(job.progress || 0),
+    error: job.error ? String(job.error) : null,
+    logs: job.logs ? String(job.logs) : "",
+    binSize: job.bin_size != null ? Number(job.bin_size) : null,
+    deviceId: job.device_id ? String(job.device_id) : null,
+    createdAt: job.created_at ? String(job.created_at) : null,
+    completedAt: job.completed_at ? String(job.completed_at) : null,
+  };
+}
+
 function isApiPath(path) {
   return (
     path === "/api/health" ||
@@ -157,6 +230,8 @@ function isApiPath(path) {
     path.startsWith("/api/esphome/devices/") ||
     path.startsWith("/api/esphome/components/") ||
     path === "/api/esphome/compile" ||
+    path === "/api/esphome/ota" ||
+    path === "/api/wifi-networks" ||
     path.startsWith("/api/esphome/compile/") ||
     /^\/api\/devices\/[^/]+\/desk$/.test(path)
   );
@@ -205,7 +280,14 @@ async function routeTurso(req, res, next) {
         /* défaut local */
       }
       const status = await mqttStatus({ mqttHost: host, mqttPort: port });
-      json(res, 200, { ok: true, mqtt: status.mqtt, mqttState: status.state, transport: status.transport });
+      json(res, 200, {
+        ok: true,
+        mqtt: status.mqtt,
+        mqttState: status.state,
+        transport: status.transport,
+        // Repère de déploiement (vérifiable sans session).
+        features: ["appareils", "wifi-networks", "provisioning", "esphome-yaml-wizard", "heartbeat"],
+      });
       return;
     }
 
@@ -293,8 +375,40 @@ async function routeTurso(req, res, next) {
           profile: body.profile,
           chip: body.chip,
           projectId: body.projectId,
+          meta: sanitizeSetupMeta(body.meta),
         }),
       );
+      return;
+    }
+
+    if (path === "/api/wifi-networks" && method === "GET") {
+      await requireFleetSession(req);
+      json(res, 200, await listWifiNetworks(), { "cache-control": "no-store" });
+      return;
+    }
+
+    const heartbeat = path.match(/^\/api\/devices\/([^/]+)\/heartbeat$/);
+    if (heartbeat && method === "POST") {
+      // Authentifié par le jeton de l'appareil (pas de session) : appelé par la carte elle-même.
+      const body = await readJson(req);
+      const token = req.headers["x-device-token"] || body.token || "";
+      json(res, 200, await recordHeartbeat(decodeURIComponent(heartbeat[1]), token, body), { "cache-control": "no-store" });
+      return;
+    }
+
+    const provisioning = path.match(/^\/api\/devices\/([^/]+)\/provisioning$/);
+    if (provisioning && method === "POST") {
+      const session = await requireFleetSession(req);
+      const body = await readJson(req);
+      const row = await findDeviceRow(decodeURIComponent(provisioning[1]));
+      if (!row) {
+        json(res, 404, { error: "Appareil inconnu." }, { "cache-control": "no-store" });
+        return;
+      }
+      assertDeviceAccess(session, row);
+      const payload = await provisioningPayload(row, body.wifiId);
+      // Jamais journalisé : ce corps contient le mot de passe Wi-Fi.
+      json(res, 200, payload, { "cache-control": "no-store", pragma: "no-cache" });
       return;
     }
 
@@ -410,9 +524,8 @@ async function routeTurso(req, res, next) {
 
     if (path === "/api/admin/wifi-secrets" && method === "GET") {
       await requireAdmin(req);
-      const url = new URL(req.url || "/", "http://local");
-      const includePasswords = url.searchParams.get("passwords") === "true";
-      json(res, 200, includePasswords ? await getAllWifiSecretsDecrypted() : await listWifiSecrets());
+      // Le paramètre historique ?passwords=true est ignoré : aucune route ne renvoie les mots de passe en masse.
+      json(res, 200, await listWifiSecrets(), { "cache-control": "no-store" });
       return;
     }
 
@@ -431,7 +544,7 @@ async function routeTurso(req, res, next) {
         json(res, 404, { error: "Réseau Wi-Fi introuvable." });
         return;
       }
-      json(res, 200, data);
+      json(res, 200, { id: data.id, ssid: data.ssid, priority: data.priority, passwordMasked: "••••••••" });
       return;
     }
     if (oneWifiSecret && method === "DELETE") {
@@ -578,6 +691,7 @@ async function routeTurso(req, res, next) {
             profile: body.profile,
             chip: body.chip,
             projectId: body.projectId,
+            meta: sanitizeSetupMeta(body.meta),
           }),
         );
         return;
@@ -733,15 +847,7 @@ async function routeTurso(req, res, next) {
         json(res, 404, { error: "Job introuvable" });
         return;
       }
-      json(res, 200, {
-        id: job.id,
-        status: job.status,
-        progress: job.progress,
-        error: job.error,
-        binSize: job.bin_size,
-        createdAt: job.created_at,
-        completedAt: job.completed_at,
-      });
+      json(res, 200, compileJobJson(job), { "cache-control": "no-store" });
       return;
     }
 
@@ -754,31 +860,34 @@ async function routeTurso(req, res, next) {
         return;
       }
       
+      let deviceId = null;
+      const deviceRef = body.deviceId || body.device_id;
+      if (deviceRef) {
+        const row = await findDeviceRow(String(deviceRef));
+        if (!row) {
+          json(res, 404, { error: "Appareil inconnu." });
+          return;
+        }
+        assertDeviceAccess(session, row);
+        deviceId = String(row.id);
+      }
+      // Réseau « Autre » : identifiants saisis à la main, utilisés seulement en mémoire pour secrets.yaml.
+      const manualWifi =
+        body.wifi && typeof body.wifi === "object" && typeof body.wifi.ssid === "string" && body.wifi.ssid.trim()
+          ? { ssid: String(body.wifi.ssid).slice(0, 64), password: String(body.wifi.password ?? "").slice(0, 64) }
+          : null;
       const { createCompileJob } = await import("./esphome-compiler.mjs");
       const result = await createCompileJob({
-        yamlContent: body.yamlContent,
+        yamlContent: String(body.yamlContent).slice(0, 64000),
         chip: body.chip || "esp32",
-        deviceId: body.deviceId || null,
+        deviceId,
         userId: session.user.id,
         deviceName: body.deviceName || "devforge-device",
+        wifiId: typeof body.wifiId === "string" ? body.wifiId : null,
+        manualWifi,
       });
       
-      json(res, 202, result);
-      return;
-    }
-    
-    const compileJobId = path.match(/^\/api\/esphome\/compile\/([^/]+)$/);
-    if (compileJobId && method === "GET") {
-      await requireAuthSession(req);
-      const { getCompileJob } = await import("./esphome-compiler.mjs");
-      const job = await getCompileJob(decodeURIComponent(compileJobId[1]));
-      
-      if (!job) {
-        json(res, 404, { error: "Job introuvable." });
-        return;
-      }
-      
-      json(res, 200, job);
+      json(res, 202, { ...result, jobId: result.id });
       return;
     }
     
@@ -789,13 +898,13 @@ async function routeTurso(req, res, next) {
       const { readFileSync, statSync } = await import("node:fs");
       const job = await getCompileJob(decodeURIComponent(firmwareBin[1]));
       
-      if (!job || job.status !== "completed" || !job.bin_path) {
+      if (!job || !isJobDone(job.status) || !job.bin_path) {
         json(res, 404, { error: "Firmware introuvable." });
         return;
       }
       
       try {
-        const binPath = `/app/esphome-artifacts/${job.id}/firmware.bin`;
+        const binPath = join(artifactsDir(), String(job.id), "firmware.bin");
         const stats = statSync(binPath);
         const data = readFileSync(binPath);
         
@@ -816,13 +925,13 @@ async function routeTurso(req, res, next) {
       const { readFileSync, statSync, existsSync } = await import("node:fs");
       const job = await getCompileJob(decodeURIComponent(firmwareFactory[1]));
       
-      if (!job || job.status !== "completed" || !job.bin_path) {
+      if (!job || !isJobDone(job.status) || !job.bin_path) {
         json(res, 404, { error: "Firmware introuvable." });
         return;
       }
       
       try {
-        const factoryPath = `/app/esphome-artifacts/${job.id}/firmware.factory.bin`;
+        const factoryPath = join(artifactsDir(), String(job.id), "firmware.factory.bin");
         if (!existsSync(factoryPath)) {
           json(res, 404, { error: "firmware.factory.bin absent (uniquement ESP32)" });
           return;
@@ -848,17 +957,17 @@ async function routeTurso(req, res, next) {
       const { existsSync } = await import("node:fs");
       const job = await getCompileJob(decodeURIComponent(manifestJson[1]));
       
-      if (!job || job.status !== "completed" || !job.bin_path) {
+      if (!job || !isJobDone(job.status) || !job.bin_path) {
         json(res, 404, { error: "Firmware introuvable." });
         return;
       }
       
-      const factoryPath = `/app/esphome-artifacts/${job.id}/firmware.factory.bin`;
+      const factoryPath = join(artifactsDir(), String(job.id), "firmware.factory.bin");
       const hasFactory = existsSync(factoryPath);
       
       const manifest = {
-        name: job.device_id || `devforge-${job.id}`,
-        version: new Date(job.completed_at).toISOString().split("T")[0],
+        name: job.device_id || job.deviceId || `devforge-${job.id}`,
+        version: job.completed_at ? new Date(job.completed_at).toISOString().split("T")[0] : "dev",
         home_assistant_domain: "esphome",
         new_install_prompt_erase: true,
         builds: [
@@ -866,7 +975,7 @@ async function routeTurso(req, res, next) {
             chipFamily: job.chip === "esp8266" ? "ESP8266" : "ESP32",
             parts: hasFactory
               ? [{ path: `/api/esphome/compile/${job.id}/firmware.factory.bin`, offset: 0 }]
-              : [{ path: `/api/esphome/compile/${job.id}/firmware.bin`, offset: 0 }],
+              : [{ path: `/api/esphome/compile/${job.id}/firmware.bin`, offset: job.chip === "esp8266" ? 0 : 0x10000 }],
           },
         ],
       };
@@ -887,15 +996,20 @@ async function routeTurso(req, res, next) {
         return;
       }
       
+      const { checkedOtaHost } = await import("./esphome-ota.mjs");
+      if (!checkedOtaHost(deviceIp)) {
+        json(res, 400, { error: "Adresse de l'ESP invalide (IP privée ou nom .local attendu)." });
+        return;
+      }
       const { getEsphomeJob } = await import("./turso-store.mjs");
-      const job = await getEsphomeJob(jobId);
+      const job = await getEsphomeJob(String(jobId));
       
-      if (!job || job.status !== "completed") {
+      if (!job || !isJobDone(String(job.status))) {
         json(res, 404, { error: "Job introuvable ou non terminé" });
         return;
       }
       
-      const binPath = `/app/esphome-artifacts/${jobId}/firmware.bin`;
+      const binPath = join(artifactsDir(), String(job.id), "firmware.bin");
       if (!existsSync(binPath)) {
         json(res, 404, { error: "Firmware bin introuvable" });
         return;
@@ -928,9 +1042,15 @@ async function routeTurso(req, res, next) {
       const { flashOta } = await import("./esphome-ota.mjs");
       
       try {
-        await flashOta(deviceIp, binPath, otaPassword || "", (progress, message) => {
-          res.write(`data: ${JSON.stringify({ progress, message })}\n\n`);
-        });
+        await flashOta(
+          deviceIp,
+          binPath,
+          otaPassword || "",
+          (progress, message) => {
+            res.write(`data: ${JSON.stringify({ progress, message })}\n\n`);
+          },
+          { chip: String(job.chip || "") },
+        );
         res.write(`data: ${JSON.stringify({ progress: 100, message: "✅ OTA terminé", done: true })}\n\n`);
       } catch (error) {
         res.write(`data: ${JSON.stringify({ progress: 0, message: `❌ ${error.message}`, error: true })}\n\n`);
@@ -962,6 +1082,7 @@ async function routeTurso(req, res, next) {
 
 function attachTurso(server) {
   server.middlewares.use(async (req, res, next) => {
+    if (handleLegacyRedirect(req, res)) return;
     if (await handleTursoRequest(req, res)) return;
     next();
   });

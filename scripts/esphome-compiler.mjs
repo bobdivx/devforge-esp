@@ -12,13 +12,14 @@ import { spawn } from "node:child_process";
 import { mkdir, writeFile, rm, readdir, stat } from "node:fs/promises";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
+import { existsSync } from "node:fs";
 import { randomUUID, randomBytes } from "node:crypto";
 import { ensureTurso, db } from "./turso-store.mjs";
-import { getAllWifiSecretsDecrypted } from "./turso-store.mjs";
+import { getAllWifiSecretsDecrypted, getWifiSecret, findDeviceRow } from "./turso-store.mjs";
 
-const WORK_DIR = "/tmp/esphome-builds";
-const ARTIFACTS_DIR = "/app/esphome-artifacts";
-const ESPHOME_BIN = "/opt/esphome-venv/bin/esphome";
+const WORK_DIR = process.env.DFESP_ESPHOME_WORK_DIR || "/tmp/esphome-builds";
+export const ARTIFACTS_DIR = process.env.DFESP_ESPHOME_ARTIFACTS_DIR || "/app/esphome-artifacts";
+const ESPHOME_BIN = process.env.ESPHOME_BIN || "/opt/esphome-venv/bin/esphome";
 const PLATFORMIO_DIR = process.env.PLATFORMIO_CORE_DIR || "/app/.platformio";
 const COMPILE_TIMEOUT = Number(process.env.ESPHOME_COMPILE_TIMEOUT_MS) || 1200000; // 20 minutes par défaut
 let currentCompilation = null;
@@ -136,9 +137,11 @@ async function releasePlatformIOLock() {
   }
 }
 
-// Exécuter au démarrage du module
-resetStuckJobs();
-cleanupOldBuilds();
+// Exécuter au démarrage du module (désactivable pour les tests unitaires)
+if (!process.env.DFESP_NO_COMPILER_BOOT) {
+  void resetStuckJobs();
+  void cleanupOldBuilds();
+}
 
 // Purger mots de passe des logs de compilation
 function sanitizeLogs(logs) {
@@ -180,12 +183,43 @@ async function getOrCreateDeviceSecrets(deviceId) {
   return { otaPassword, apiKey };
 }
 
-// Générer secrets.yaml avec Wi-Fi, API et OTA
-async function generateSecretsYaml(jobId, deviceId) {
+/** Valeur YAML entre guillemets doubles (JSON est un sous-ensemble valide du YAML). */
+export function yamlQuote(value) {
+  return JSON.stringify(String(value ?? ""));
+}
+
+/** Nom ESPHome (esphome: → name:), guillemets optionnels. */
+export function esphomeNameOf(yamlContent, fallback = "esphome") {
+  const block = String(yamlContent || "").match(/^esphome:\s*\n((?:[ \t]+.*\n?|\s*\n)*)/m);
+  const scope = block ? block[1] : String(yamlContent || "");
+  const match = scope.match(/^[ \t]+name:\s*["']?([a-zA-Z0-9_-]+)["']?\s*(?:#.*)?$/m);
+  return match ? match[1] : fallback;
+}
+
+/**
+ * Choix du Wi-Fi pour secrets.yaml : réseau saisi à la main (jamais stocké), réseau choisi (wifiId),
+ * sinon le réseau de plus haute priorité.
+ */
+async function resolveWifi(wifiId, manualWifi) {
+  if (manualWifi && manualWifi.ssid) return manualWifi;
+  if (wifiId) {
+    const chosen = await getWifiSecret(wifiId);
+    if (chosen) return chosen;
+  }
   const wifiSecrets = await getAllWifiSecretsDecrypted();
-  
-  // Utiliser le premier réseau Wi-Fi (priorité la plus haute)
-  const wifi = wifiSecrets[0] || { ssid: "DevForge", password: "devforge123" };
+  return wifiSecrets[0] || { ssid: "DevForge", password: "devforge123" };
+}
+
+// Générer secrets.yaml avec Wi-Fi, API et OTA
+async function generateSecretsYaml(jobId, deviceId, options = {}) {
+  const wifi = await resolveWifi(options.wifiId, options.manualWifi);
+  let deviceToken = "";
+  try {
+    const row = await findDeviceRow(deviceId);
+    if (row) deviceToken = String(JSON.parse(String(row.meta || "{}")).deviceToken || "");
+  } catch {
+    deviceToken = "";
+  }
   
   // Obtenir secrets device (réutilisés entre compilations)
   const { otaPassword, apiKey } = await getOrCreateDeviceSecrets(deviceId);
@@ -200,10 +234,11 @@ async function generateSecretsYaml(jobId, deviceId) {
   return `# Secrets générés automatiquement par DevForge
 # Ne jamais committer ce fichier
 
-wifi_ssid: "${wifi.ssid}"
-wifi_password: "${wifi.password}"
-api_encryption_key: "${apiKey}"
-ota_password: "${otaPassword}"
+wifi_ssid: ${yamlQuote(wifi.ssid)}
+wifi_password: ${yamlQuote(wifi.password)}
+api_encryption_key: ${yamlQuote(apiKey)}
+ota_password: ${yamlQuote(otaPassword)}
+dfesp_device_token: ${yamlQuote(deviceToken || "none")}
 `;
 }
 
@@ -226,6 +261,8 @@ export async function createCompileJob(options) {
     userId = null,
     deviceId = null,
     deviceName = "devforge-device",
+    wifiId = null,
+    manualWifi = null,
   } = options;
   
   const id = `job-${randomUUID()}`;
@@ -241,7 +278,7 @@ export async function createCompileJob(options) {
   });
   
   // Lancer la compilation en arrière-plan
-  compileInBackground(id, yamlContent, chip);
+  compileInBackground(id, yamlContent, chip, { wifiId, manualWifi });
   
   return { id, status: "pending" };
 }
@@ -259,6 +296,8 @@ export async function getCompileJob(id) {
   const row = result.rows[0];
   return {
     id: String(row.id),
+    device_id: row.device_id ? String(row.device_id) : null,
+    chip: row.chip ? String(row.chip) : "esp32",
     status: String(row.status),
     progress: Number(row.progress || 0),
     logs: row.logs ? String(row.logs) : null,
@@ -271,7 +310,7 @@ export async function getCompileJob(id) {
   };
 }
 
-async function compileInBackground(jobId, yamlContent, chip) {
+async function compileInBackground(jobId, yamlContent, chip, secretsOptions = {}) {
   // File d'attente : une seule compilation à la fois
   while (currentCompilation) {
     await new Promise((resolve) => setTimeout(resolve, 5000));
@@ -283,14 +322,56 @@ async function compileInBackground(jobId, yamlContent, chip) {
     // Acquérir verrou PlatformIO (partagé entre conteneurs)
     await acquirePlatformIOLock();
     
-    await compile(jobId, yamlContent, chip);
+    await compile(jobId, yamlContent, chip, secretsOptions);
+  } catch (error) {
+    console.error(`❌ Compilation ${jobId} interrompue:`, error.message);
+    try {
+      await db().execute({
+        sql: "UPDATE esphome_compile_jobs SET status = 'failed', error = ?, completed_at = ? WHERE id = ?",
+        args: [String(error.message || "Erreur").slice(0, 500), new Date().toISOString(), jobId],
+      });
+    } catch {
+      /* ignore */
+    }
   } finally {
     await releasePlatformIOLock();
     currentCompilation = null;
   }
 }
 
-async function compile(jobId, yamlContent, chip) {
+/**
+ * Binaires produits : PlatformIO (.pioenvs/<nom>/firmware.bin, ESP8266 et anciennes versions)
+ * ou ESP-IDF natif d'ESPHome ≥ 2025 (build/firmware.ota.bin + build/firmware.factory.bin).
+ */
+export function findFirmware(projectDir, deviceName) {
+  const pio = join(projectDir, ".pioenvs", deviceName);
+  const idf = join(projectDir, "build");
+  const appCandidates = [join(pio, "firmware.bin"), join(idf, "firmware.ota.bin"), join(idf, `${deviceName}.bin`)];
+  const factoryCandidates = [join(pio, "firmware.factory.bin"), join(idf, "firmware.factory.bin")];
+  const firmwarePath = appCandidates.find((p) => existsSync(p)) || appCandidates[0];
+  const factoryPath = factoryCandidates.find((p) => existsSync(p)) || factoryCandidates[0];
+  return { firmwarePath, factoryPath };
+}
+
+/** Progression estimée à partir des étapes visibles dans les logs ESPHome / PlatformIO. */
+export function estimateProgress(logs) {
+  const text = String(logs || "");
+  if (/Successfully compiled|Building .*firmware\.bin|Creating .*image/i.test(text)) return 95;
+  if (/Linking/i.test(text)) return 88;
+  // ESP-IDF / ninja : « [822/1175] Building … »
+  const steps = [...text.slice(-20000).matchAll(/\[(\d+)\/(\d+)\]/g)];
+  if (steps.length) {
+    const [, done, total] = steps[steps.length - 1];
+    if (Number(total) > 0) return Math.min(92, 20 + Math.round((70 * Number(done)) / Number(total)));
+  }
+  const compiled = (text.match(/^Compiling /gm) || []).length;
+  if (compiled > 0) return Math.min(85, 25 + Math.round(compiled * 0.25));
+  if (/Generating C\+\+|Compiling app/i.test(text)) return 20;
+  if (/Reading configuration|Detected timezone|INFO/i.test(text)) return 12;
+  return 10;
+}
+
+async function compile(jobId, yamlContent, chip, secretsOptions = {}) {
   await ensureTurso();
   const connection = db();
   
@@ -314,7 +395,7 @@ async function compile(jobId, yamlContent, chip) {
   });
   
   const deviceId = jobResult.rows[0]?.device_id || `anon-${jobId}`;
-  const secretsContent = await generateSecretsYaml(jobId, String(deviceId));
+  const secretsContent = await generateSecretsYaml(jobId, String(deviceId), secretsOptions);
   await writeFile(secretsPath, secretsContent);
   
   // Marquer comme démarré
@@ -348,30 +429,33 @@ async function compile(jobId, yamlContent, chip) {
       }, 5000);
     }, COMPILE_TIMEOUT);
     
-    // Capturer logs
-    esphome.stdout.on("data", async (data) => {
-      const chunk = data.toString();
-      logs += chunk;
-      
-      // Mettre à jour les logs dans la DB toutes les 2 secondes
-      if (logs.length % 1000 < 100) {
-        await connection.execute({
-          sql: "UPDATE esphome_compile_jobs SET logs = ?, progress = ? WHERE id = ?",
-          args: [logs.slice(-10000), Math.min(90, 10 + logs.length / 100), jobId],
-        });
-      }
+    // Capturer logs (ESPHome écrit surtout sur stderr) et les pousser en base toutes les 2 s
+    esphome.stdout.on("data", (data) => {
+      logs += data.toString();
     });
-    
     esphome.stderr.on("data", (data) => {
       logs += data.toString();
     });
+    let flushed = 0;
+    const flusher = setInterval(() => {
+      if (logs.length === flushed) return;
+      flushed = logs.length;
+      void connection
+        .execute({
+          sql: "UPDATE esphome_compile_jobs SET logs = ?, progress = ? WHERE id = ? AND status = 'compiling'",
+          args: [sanitizeLogs(logs).slice(-10000), estimateProgress(logs), jobId],
+        })
+        .catch(() => undefined);
+    }, 2000);
     
     // Attendre la fin
     const exitCode = await new Promise((resolve) => {
       esphome.on("close", resolve);
+      esphome.on("error", () => resolve(-1));
     });
     
     clearTimeout(timeout);
+    clearInterval(flusher);
     
     if (exitCode !== 0) {
       throw new Error(`ESPHome compile failed with code ${exitCode}`);
@@ -379,11 +463,9 @@ async function compile(jobId, yamlContent, chip) {
     
     // Trouver le binaire généré (PlatformIO le met dans .pioenvs/<name>/)
     // Extraire le nom du device depuis la config
-    const deviceMatch = yamlContent.match(/name:\s*([a-zA-Z0-9_-]+)/);
-    const deviceName = deviceMatch ? deviceMatch[1] : chip;
+    const deviceName = esphomeNameOf(yamlContent, chip);
     
-    const firmwarePath = join(buildDir, ".esphome", "build", deviceName, ".pioenvs", deviceName, "firmware.bin");
-    const factoryPath = join(buildDir, ".esphome", "build", deviceName, ".pioenvs", deviceName, "firmware.factory.bin");
+    const { firmwarePath, factoryPath } = findFirmware(join(buildDir, ".esphome", "build", deviceName), deviceName);
     
     try {
       const { stat, copyFile } = await import("node:fs/promises");
@@ -411,9 +493,6 @@ async function compile(jobId, yamlContent, chip) {
       await rm(join(buildDir, ".esphome"), { recursive: true, force: true });
       await rm(join(buildDir, ".pioenvs"), { recursive: true, force: true });
       await rm(join(buildDir, ".pio"), { recursive: true, force: true });
-      
-      // Supprimer secrets.yaml (sécurité)
-      await rm(join(buildDir, "secrets.yaml"), { force: true });
       
     } catch (error) {
       throw new Error(`Firmware binary not found: ${error.message}`);
@@ -448,6 +527,9 @@ async function compile(jobId, yamlContent, chip) {
     });
     
     console.error(`❌ Compilation ${jobId} échouée:`, error.message);
+  } finally {
+    // Supprimer secrets.yaml (sécurité), même en cas d'échec
+    await rm(join(buildDir, "secrets.yaml"), { force: true }).catch(() => undefined);
   }
 }
 
@@ -464,7 +546,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const chip = yamlContent.match(/platform:\s*(ESP\d+)/i)?.[1]?.toLowerCase() || "esp32";
   
   console.log(`🚀 Compilation de ${yamlPath} (${chip})...`);
-  const job = await createCompileJob(yamlContent, chip);
+  const job = await createCompileJob({ yamlContent, chip });
   console.log(`📝 Job ID: ${job.id}`);
   
   // Attendre la fin

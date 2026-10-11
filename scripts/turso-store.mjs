@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createClient } from "@libsql/client";
 import mqtt from "mqtt";
 import { loadDotEnv } from "./load-dotenv.mjs";
@@ -226,8 +226,9 @@ async function disableDemoAdmin(connection) {
       sql: "UPDATE users SET disabled = 1, password_hash = ? WHERE email = 'admin@devforge.local'",
       args: [randomPasswordHash],
     });
+    // Seulement les sessions du compte démo : le premier admin réel a aussi l'id usr-admin.
     await connection.execute({
-      sql: "DELETE FROM sessions WHERE user_id = 'usr-admin'",
+      sql: "DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = 'admin@devforge.local')",
       args: [],
     });
   }
@@ -348,6 +349,14 @@ async function ensureEsphomeCatalog(connection) {
       updated_at TEXT NOT NULL
     );
   `);
+  // Colonnes ajoutées par la migration 013 : idempotent si déjà présentes.
+  for (const column of ["ota_password_encrypted TEXT", "api_key_encrypted TEXT"]) {
+    try {
+      await connection.execute(`ALTER TABLE esphome_compile_jobs ADD COLUMN ${column}`);
+    } catch {
+      /* colonne déjà là */
+    }
+  }
 }
 
 async function seedSpaces(connection) {
@@ -531,6 +540,8 @@ function deviceJson(row) {
   const online = heard || Number(row.online) !== 0;
   const alerting = Boolean(meta.alerting || meta.alert);
   const key = String(row.device_key);
+  const viaMqtt = Date.now() - (mqttSeen.get(String(row.id)) || 0) < ONLINE_MS;
+  const viaHeartbeat = fresh(meta.heartbeatAt);
   return {
     id: String(row.id),
     deviceKey: key,
@@ -551,7 +562,78 @@ function deviceJson(row) {
     temperatureTopic: `dfesp/device/${key}/temperature`,
     createdAt: String(row.created_at),
     latestFirmware: FIRMWARE_VERSION,
+    ip: typeof meta.ip === "string" ? meta.ip : null,
+    ipSeenAt: typeof meta.ipSeenAt === "string" ? meta.ipSeenAt : null,
+    heartbeatAt: typeof meta.heartbeatAt === "string" ? meta.heartbeatAt : null,
+    /** Canal qui a vu l'appareil récemment : mqtt, heartbeat, recent (last_seen < 45 s) ou null. */
+    onlineVia: viaMqtt ? "mqtt" : viaHeartbeat ? "heartbeat" : online ? "recent" : null,
   };
+}
+
+function ipOf(value) {
+  const text = String(value ?? "").trim();
+  if (/^(\d{1,3})(\.\d{1,3}){3}$/.test(text) && text.split(".").every((n) => Number(n) <= 255) && text !== "0.0.0.0") {
+    return text;
+  }
+  return "";
+}
+
+const SETUP_META_KEYS = ["purposeId", "componentIds", "gpio", "pins", "uart", "yaml", "esphomeYaml", "board", "wifiId", "setupVersion"];
+
+/** Ne garde que les métadonnées de configuration connues (wizard), avec des tailles bornées. */
+export function sanitizeSetupMeta(input) {
+  const out = {};
+  if (!input || typeof input !== "object") return out;
+  for (const key of SETUP_META_KEYS) {
+    if (!hasField(input, key)) continue;
+    const value = input[key];
+    if (key === "componentIds") {
+      if (Array.isArray(value)) out.componentIds = value.map((id) => clip(id, 40)).filter(Boolean).slice(0, 40);
+    } else if (key === "gpio" || key === "setupVersion") {
+      const n = Number(value);
+      if (Number.isFinite(n)) out[key] = Math.round(n);
+    } else if (key === "pins" || key === "uart") {
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        const pins = {};
+        for (const [name, pin] of Object.entries(value).slice(0, 40)) {
+          const n = Number(pin);
+          if (Number.isFinite(n)) pins[clip(name, 40)] = Math.round(n);
+        }
+        out[key] = pins;
+      }
+    } else if (key === "yaml" || key === "esphomeYaml") {
+      out[key] = String(value ?? "").replace(/\u0000/g, "").slice(0, 64000);
+    } else {
+      out[key] = clip(value, 64);
+    }
+  }
+  return out;
+}
+
+/** Heartbeat HTTP envoyé par la carte (ESPHome http_request ou firmware maison), authentifié par son jeton. */
+export async function recordHeartbeat(deviceRef, token, body = {}) {
+  await ensureTurso();
+  const row = await findDeviceRow(deviceRef);
+  if (!row) throw fail(404, "Appareil inconnu.");
+  const meta = parseJson(row.meta, {});
+  const expected = typeof meta.deviceToken === "string" ? meta.deviceToken : "";
+  const given = String(token || "");
+  const a = Buffer.from(expected);
+  const b = Buffer.from(given);
+  if (!expected || a.length !== b.length || !timingSafeEqual(a, b)) throw fail(401, "Jeton appareil invalide.");
+  const at = new Date().toISOString();
+  meta.heartbeatAt = at;
+  const ip = ipOf(body.ip || body.wifi_ip || body.local_ip);
+  if (ip) {
+    meta.ip = ip;
+    meta.ipSeenAt = at;
+  }
+  const fw = clip(body.fw || body.version || "", 24);
+  await db().execute({
+    sql: `UPDATE devices SET online = 1, last_seen_at = ?, fw_version = CASE WHEN ? != '' THEN ? ELSE fw_version END, meta = ? WHERE id = ?`,
+    args: [at, fw, fw, JSON.stringify(meta), row.id],
+  });
+  return { ok: true, at };
 }
 
 async function insertTelemetry(connection, deviceId, at, kind, key, value, unit, tags, raw) {
@@ -624,6 +706,11 @@ export async function ingestMqtt(payload) {
   if (chip) meta.chip = chip;
   if (body.probe_name || body.probeName) meta.probeName = clip(body.probe_name || body.probeName, 80);
   if (body.zone || body.location || body.place) meta.zone = clip(body.zone || body.location || body.place, 80);
+  const reportedIp = ipOf(body.ip || body.wifi_ip || body.local_ip || body.localIp);
+  if (reportedIp) {
+    meta.ip = reportedIp;
+    meta.ipSeenAt = at;
+  }
 
   const connection = db();
   await connection.execute({
@@ -830,7 +917,7 @@ export async function addDevice(input) {
   const id = randomUUID();
   const deviceKey = deviceKeyOf(input?.deviceKey || name);
   const now = new Date().toISOString();
-  const meta = JSON.stringify({ deviceToken: randomBytes(16).toString("hex") });
+  const meta = JSON.stringify({ ...sanitizeSetupMeta(input?.meta), deviceToken: randomBytes(16).toString("hex") });
   await db().execute({
     sql: `INSERT INTO devices (id, device_key, name, project_id, chip, profile, meta, created_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -866,7 +953,9 @@ export async function updateDevice(deviceRef, patch) {
   if (hasField(patch, "meta") && patch.meta && typeof patch.meta === "object") {
     const incoming = { ...patch.meta };
     delete incoming.deviceToken;
-    Object.assign(meta, incoming);
+    delete incoming.heartbeatAt;
+    delete incoming.ipSeenAt;
+    Object.assign(meta, incoming, sanitizeSetupMeta(incoming));
   }
   if (typeof meta.deviceToken !== "string" || meta.deviceToken.length < 16) {
     meta.deviceToken = randomBytes(16).toString("hex");
@@ -1189,6 +1278,21 @@ export async function getWifiSecret(id) {
   };
 }
 
+/** Réseaux enregistrés, sans mot de passe (affichage dans le wizard). */
+export async function listWifiNetworks() {
+  await ensureTurso();
+  const rows = await db().execute("SELECT id, ssid, priority FROM wifi_secrets ORDER BY priority DESC, ssid ASC");
+  return rows.rows.map((row) => ({
+    id: String(row.id || ""),
+    ssid: String(row.ssid || ""),
+    priority: Number(row.priority || 0),
+  }));
+}
+
+/**
+ * Usage serveur interne uniquement (provisionnement d'un appareil, secrets.yaml ESPHome).
+ * Ne jamais renvoyer ce résultat en masse dans une route HTTP.
+ */
 export async function getAllWifiSecretsDecrypted() {
   await ensureTurso();
   const rows = await db().execute("SELECT id, ssid, password_encrypted, priority FROM wifi_secrets ORDER BY priority DESC");

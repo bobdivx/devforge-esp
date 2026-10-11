@@ -70,7 +70,10 @@ export function WifiSecretsAdmin() {
         }
         payload.password = formPassword;
       }
-      const saved = await apiJson<WifiSecret>("/api/admin/wifi-secrets", "POST", payload);
+      const saved = await apiJson<WifiSecret>("/api/admin/wifi-secrets", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
       setSecrets((prev) => {
         const idx = prev.findIndex((s) => s.id === saved.id);
         if (idx >= 0) {
@@ -96,12 +99,12 @@ export function WifiSecretsAdmin() {
     setBusy("delete");
     setError(null);
     try {
-      await apiJson(`/api/admin/wifi-secrets/${id}`, "DELETE");
+      await apiJson(`/api/admin/wifi-secrets/${encodeURIComponent(id)}`, { method: "DELETE" });
       setSecrets((prev) => prev.filter((s) => s.id !== id));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Suppression impossible.");
     }
-    setBusy("delete");
+    setBusy("");
   }
 
   function edit(secret: WifiSecret) {
@@ -120,8 +123,8 @@ export function WifiSecretsAdmin() {
     setShowPassword(false);
   }
 
-  if (guard.loading) return <Loading />;
-  if (guard.denied) return <Locked />;
+  if (guard.loading) return <Loading label="Chargement…" />;
+  if (guard.denied) return <Locked space="admin" />;
 
   return (
     <div class="flex max-w-4xl flex-col gap-4">
