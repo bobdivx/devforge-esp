@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
-PROD_URL="https://devforge.run"
+PROD_URL="https://devforge-esp.jeser.app"
 COOKIE_JAR="/tmp/test-user-cookies.txt"
-TEST_EMAIL="test-runner@devforge.local"
-TEST_PASSWORD="$(openssl rand -base64 24)"
+TEST_EMAIL="compile-test-$(date +%s)@devforge.local"
+TEST_PASSWORD="TestCompile2026!"
 
 rm -f "$COOKIE_JAR"
 
@@ -12,25 +12,13 @@ echo "=== Création compte de test: $TEST_EMAIL ==="
 SIGNUP_RESP=$(curl -s -c "$COOKIE_JAR" -b "$COOKIE_JAR" \
   -X POST "$PROD_URL/api/auth/signup" \
   -H "Content-Type: application/json" \
-  -d "{\"name\":\"Test Runner\",\"email\":\"$TEST_EMAIL\",\"password\":\"$TEST_PASSWORD\"}")
+  -d "{\"name\":\"Compile Test\",\"email\":\"$TEST_EMAIL\",\"password\":\"$TEST_PASSWORD\"}")
 
-if echo "$SIGNUP_RESP" | grep -q '"ok":true'; then
-  echo "✅ Compte créé (ou existant)"
+if echo "$SIGNUP_RESP" | grep -q '"user"'; then
+  echo "✅ Compte créé et connecté: $TEST_EMAIL"
+  USER_ID=$(echo "$SIGNUP_RESP" | jq -r '.user.id')
 else
-  echo "⚠️  Signup response: $SIGNUP_RESP"
-  echo "Tentative login direct..."
-fi
-
-echo "=== Login test-runner ==="
-LOGIN_RESP=$(curl -s -c "$COOKIE_JAR" -b "$COOKIE_JAR" \
-  -X POST "$PROD_URL/api/auth/login" \
-  -H "Content-Type: application/json" \
-  -d "{\"email\":\"$TEST_EMAIL\",\"password\":\"$TEST_PASSWORD\"}")
-
-if echo "$LOGIN_RESP" | grep -q '"ok":true'; then
-  echo "✅ Connecté avec $TEST_EMAIL"
-else
-  echo "❌ Login failed: $LOGIN_RESP"
+  echo "❌ Signup failed: $SIGNUP_RESP"
   exit 1
 fi
 
@@ -66,7 +54,7 @@ COLD_JOB=$(curl -s -c "$COOKIE_JAR" -b "$COOKIE_JAR" \
   -X POST "$PROD_URL/api/esphome/compile" \
   -H "Content-Type: application/json" \
   -d "{\"yamlContent\":$(echo "$COLD_YAML" | jq -Rs .),\"chip\":\"esp8266\"}" \
-  | jq -r '.jobId // empty')
+  | jq -r '.id // empty')
 
 if [ -z "$COLD_JOB" ]; then
   echo "❌ Échec création job cold"
@@ -75,7 +63,8 @@ fi
 
 echo "Job cold: $COLD_JOB"
 while true; do
-  STATUS=$(curl -s -b "$COOKIE_JAR" "$PROD_URL/api/esphome/jobs/$COLD_JOB" | jq -r '.status // "null"')
+  JOB_DATA=$(curl -s -b "$COOKIE_JAR" "$PROD_URL/api/esphome/compile/$COLD_JOB")
+  STATUS=$(echo "$JOB_DATA" | jq -r '.status // "null"')
   if [ "$STATUS" = "completed" ] || [ "$STATUS" = "failed" ]; then
     break
   fi
@@ -85,7 +74,7 @@ done
 
 COLD_END=$(date +%s)
 COLD_DURATION=$((COLD_END - COLD_START))
-COLD_BIN_SIZE=$(curl -s -b "$COOKIE_JAR" "$PROD_URL/api/esphome/jobs/$COLD_JOB" | jq -r '.binSize // 0')
+COLD_BIN_SIZE=$(echo "$JOB_DATA" | jq -r '.binSize // 0')
 
 echo "✅ Compilation COLD terminée en ${COLD_DURATION}s - Taille: ${COLD_BIN_SIZE} octets"
 
@@ -124,7 +113,7 @@ WARM_JOB=$(curl -s -c "$COOKIE_JAR" -b "$COOKIE_JAR" \
   -X POST "$PROD_URL/api/esphome/compile" \
   -H "Content-Type: application/json" \
   -d "{\"yamlContent\":$(echo "$WARM_YAML" | jq -Rs .),\"chip\":\"esp32\"}" \
-  | jq -r '.jobId // empty')
+  | jq -r '.id // empty')
 
 if [ -z "$WARM_JOB" ]; then
   echo "❌ Échec création job warm"
@@ -133,7 +122,8 @@ fi
 
 echo "Job warm: $WARM_JOB"
 while true; do
-  STATUS=$(curl -s -b "$COOKIE_JAR" "$PROD_URL/api/esphome/jobs/$WARM_JOB" | jq -r '.status // "null"')
+  JOB_DATA=$(curl -s -b "$COOKIE_JAR" "$PROD_URL/api/esphome/compile/$WARM_JOB")
+  STATUS=$(echo "$JOB_DATA" | jq -r '.status // "null"')
   if [ "$STATUS" = "completed" ] || [ "$STATUS" = "failed" ]; then
     break
   fi
@@ -143,7 +133,7 @@ done
 
 WARM_END=$(date +%s)
 WARM_DURATION=$((WARM_END - WARM_START))
-WARM_BIN_SIZE=$(curl -s -b "$COOKIE_JAR" "$PROD_URL/api/esphome/jobs/$WARM_JOB" | jq -r '.binSize // 0')
+WARM_BIN_SIZE=$(echo "$JOB_DATA" | jq -r '.binSize // 0')
 
 echo "✅ Compilation WARM terminée en ${WARM_DURATION}s - Taille: ${WARM_BIN_SIZE} octets"
 
@@ -152,3 +142,14 @@ echo "=== RÉSUMÉ ==="
 echo "COLD (ESP8266): ${COLD_DURATION}s, ${COLD_BIN_SIZE} octets"
 echo "WARM (ESP32): ${WARM_DURATION}s, ${WARM_BIN_SIZE} octets"
 echo "Gain: $((COLD_DURATION - WARM_DURATION))s ($((100 - WARM_DURATION * 100 / COLD_DURATION))%)"
+
+echo ""
+echo "=== Nettoyage compte test ==="
+if [ -n "$USER_ID" ]; then
+  curl -s -b "$COOKIE_JAR" \
+    -X PATCH "$PROD_URL/api/admin/users/$USER_ID" \
+    -H "Content-Type: application/json" \
+    -d '{"disabled":true}' > /dev/null
+  echo "✅ Compte $TEST_EMAIL désactivé"
+fi
+rm -f "$COOKIE_JAR"

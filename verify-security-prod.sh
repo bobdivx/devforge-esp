@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-PROD_URL="https://devforge.run"
+PROD_URL="https://devforge-esp.jeser.app"
 
 echo "=== Vérification sécurité prod (946fb68) ==="
 echo ""

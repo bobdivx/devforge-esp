@@ -153,6 +153,7 @@ function isApiPath(path) {
     path === "/api/esphome/catalog/stats" ||
     path === "/api/esphome/catalog/sync" ||
     path === "/api/esphome/catalog/import/status" ||
+    /^\/api\/esphome\/compile\/[^/]+$/.test(path) ||
     path.startsWith("/api/esphome/devices/") ||
     path.startsWith("/api/esphome/components/") ||
     path === "/api/esphome/compile" ||
@@ -723,6 +724,27 @@ async function routeTurso(req, res, next) {
     
     // ===== COMPILATION ESPHOME =====
     
+    const jobStatus = path.match(/^\/api\/esphome\/compile\/([^/]+)$/);
+    if (jobStatus && method === "GET") {
+      await requireFleetSession(req);
+      const { getEsphomeJob } = await import("./turso-store.mjs");
+      const job = await getEsphomeJob(decodeURIComponent(jobStatus[1]));
+      if (!job) {
+        json(res, 404, { error: "Job introuvable" });
+        return;
+      }
+      json(res, 200, {
+        id: job.id,
+        status: job.status,
+        progress: job.progress,
+        error: job.error,
+        binSize: job.bin_size,
+        createdAt: job.created_at,
+        completedAt: job.completed_at,
+      });
+      return;
+    }
+
     if (path === "/api/esphome/compile" && method === "POST") {
       const session = await requireAuthSession(req);
       const body = await readJson(req);
