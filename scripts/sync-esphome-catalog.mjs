@@ -32,119 +32,97 @@ async function syncCatalogFromJSON() {
   let importedDevices = 0;
   let importedComponents = 0;
   
-  // Import devices par lots de 50
+  // Import devices par lots de 100 (transactions batch)
   console.log("📥 Import appareils...");
-  for (let i = 0; i < devices.length; i += 50) {
-    const batch = devices.slice(i, i + 50);
+  for (let i = 0; i < devices.length; i += 100) {
+    const batch = devices.slice(i, Math.min(i + 100, devices.length));
+    const statements = [];
     
     for (const device of batch) {
-      try {
-        const existing = await connection.execute({
-          sql: "SELECT id FROM esphome_devices WHERE slug = ?",
-          args: [device.slug],
-        });
-        
-        if (existing.rows.length > 0) {
-          await connection.execute({
-            sql: `
-              UPDATE esphome_devices 
-              SET name = ?, brand = ?, device_type = ?, chip = ?, image_url = ?, 
-                  yaml_content = ?, source_url = ?, description = ?, updated_at = ?
-              WHERE slug = ?
-            `,
-            args: [
-              device.name,
-              device.brand,
-              device.device_type,
-              device.chip,
-              device.image_url,
-              device.yaml_content,
-              device.source_url,
-              device.description,
-              now,
-              device.slug,
-            ],
-          });
-        } else {
-          await connection.execute({
-            sql: `
-              INSERT INTO esphome_devices 
-              (id, slug, name, brand, device_type, chip, image_url, yaml_content, source_url, description, license, created_at, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `,
-            args: [
-              randomUUID(),
-              device.slug,
-              device.name,
-              device.brand,
-              device.device_type,
-              device.chip,
-              device.image_url,
-              device.yaml_content,
-              device.source_url,
-              device.description,
-              device.license,
-              now,
-              now,
-            ],
-          });
-        }
-        importedDevices++;
-      } catch (error) {
-        console.error(`  ❌ ${device.slug}:`, error.message);
-      }
+      statements.push({
+        sql: `
+          INSERT INTO esphome_devices 
+          (id, slug, name, brand, device_type, chip, image_url, yaml_content, source_url, description, license, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(slug) DO UPDATE SET
+            name = excluded.name,
+            brand = excluded.brand,
+            device_type = excluded.device_type,
+            chip = excluded.chip,
+            image_url = excluded.image_url,
+            yaml_content = excluded.yaml_content,
+            source_url = excluded.source_url,
+            description = excluded.description,
+            updated_at = excluded.updated_at
+        `,
+        args: [
+          randomUUID(),
+          device.slug,
+          device.name,
+          device.brand,
+          device.device_type,
+          device.chip,
+          device.image_url,
+          device.yaml_content,
+          device.source_url,
+          device.description,
+          device.license,
+          now,
+          now,
+        ],
+      });
     }
     
-    if ((i + 50) % 100 === 0) {
-      console.log(`  ⏳ ${importedDevices}/${devices.length}...`);
+    try {
+      await connection.batch(statements, "write");
+      importedDevices += batch.length;
+      if ((i + 100) % 200 === 0 || i + 100 >= devices.length) {
+        console.log(`  ⏳ ${importedDevices}/${devices.length}...`);
+      }
+    } catch (error) {
+      console.error(`  ❌ Batch ${i}-${i + batch.length}:`, error.message);
     }
   }
   
-  // Import components
+  // Import components (batch transaction)
   console.log("📥 Import composants...");
+  const componentStatements = [];
   for (const comp of components) {
-    try {
-      const docUrl = `https://esphome.io/components/${comp.category}/${comp.slug}.html`;
-      const icon = comp.category === "sensor" ? "📊" : comp.category === "display" ? "📺" : comp.category === "light" ? "💡" : "🔧";
-      
-      const existing = await connection.execute({
-        sql: "SELECT id FROM esphome_components WHERE slug = ?",
-        args: [comp.slug],
-      });
-      
-      if (existing.rows.length > 0) {
-        await connection.execute({
-          sql: `
-            UPDATE esphome_components 
-            SET name = ?, category = ?, bus = ?, doc_url = ?, icon = ?, updated_at = ?
-            WHERE slug = ?
-          `,
-          args: [comp.name, comp.category, comp.bus, docUrl, icon, now, comp.slug],
-        });
-      } else {
-        await connection.execute({
-          sql: `
-            INSERT INTO esphome_components 
-            (id, slug, name, category, bus, doc_url, icon, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `,
-          args: [
-            randomUUID(),
-            comp.slug,
-            comp.name,
-            comp.category,
-            comp.bus,
-            docUrl,
-            icon,
-            now,
-            now,
-          ],
-        });
-      }
-      importedComponents++;
-    } catch (error) {
-      console.error(`  ❌ Composant ${comp.slug}:`, error.message);
-    }
+    const docUrl = `https://esphome.io/components/${comp.category}/${comp.slug}.html`;
+    const icon = comp.category === "sensor" ? "📊" : comp.category === "display" ? "📺" : comp.category === "light" ? "💡" : "🔧";
+    
+    componentStatements.push({
+      sql: `
+        INSERT INTO esphome_components 
+        (id, slug, name, category, bus, doc_url, icon, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(slug) DO UPDATE SET
+          name = excluded.name,
+          category = excluded.category,
+          bus = excluded.bus,
+          doc_url = excluded.doc_url,
+          icon = excluded.icon,
+          updated_at = excluded.updated_at
+      `,
+      args: [
+        randomUUID(),
+        comp.slug,
+        comp.name,
+        comp.category,
+        comp.bus,
+        docUrl,
+        icon,
+        now,
+        now,
+      ],
+    });
+  }
+  
+  try {
+    await connection.batch(componentStatements, "write");
+    importedComponents = components.length;
+  } catch (error) {
+    console.error(`  ❌ Batch composants:`, error.message);
   }
   
   console.log(`✅ Import terminé : ${importedDevices} appareils, ${importedComponents} composants`);
