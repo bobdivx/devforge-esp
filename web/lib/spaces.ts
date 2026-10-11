@@ -60,6 +60,7 @@ export const ADMIN_TILES: Tile[] = [
   { href: "/admin/home-assistant", title: "Home Assistant", hint: "Jeton et lien" },
   { href: "/admin/reglages", title: "Réglages", hint: "Défauts firmware" },
   { href: "/admin/firmwares", title: "Firmwares", hint: "Artefacts OTA" },
+  { href: "/admin/catalogue", title: "Catalogue ESPHome", hint: "Synchronisation" },
 ];
 
 export function tilesOf(space: Space): Tile[] {

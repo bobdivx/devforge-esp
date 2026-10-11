@@ -47,8 +47,11 @@ import {
   getAllWifiSecretsDecrypted,
   saveWifiSecret,
   deleteWifiSecret,
-  listEsphomeCatalog,
+  listEsphomeDevices,
   getEsphomeDevice,
+  listEsphomeComponents,
+  getEsphomeComponent,
+  getCatalogStats,
 } from "./turso-store.mjs";
 
 function json(res, status, body, headers) {
@@ -144,6 +147,13 @@ function isApiPath(path) {
     path === "/api/dashboard" ||
     path === "/api/integrations/home-assistant" ||
     path === "/api/integrations/home-assistant/test" ||
+    path === "/api/esphome/catalog" ||
+    path === "/api/esphome/catalog/stats" ||
+    path === "/api/esphome/catalog/sync" ||
+    path.startsWith("/api/esphome/devices/") ||
+    path.startsWith("/api/esphome/components/") ||
+    path === "/api/esphome/compile" ||
+    path.startsWith("/api/esphome/compile/") ||
     /^\/api\/devices\/[^/]+\/desk$/.test(path)
   );
 }
@@ -630,6 +640,117 @@ async function routeTurso(req, res, next) {
           error: error instanceof Error ? error.message : "Request failed",
         });
       }
+      return;
+    }
+
+    // ===== CATALOGUE ESPHOME =====
+    
+    if (path === "/api/esphome/catalog/stats" && method === "GET") {
+      json(res, 200, await getCatalogStats());
+      return;
+    }
+    
+    if (path === "/api/esphome/catalog/sync" && method === "POST") {
+      await requireAdmin(req);
+      const { syncDevices, syncComponents, linkDeviceComponents } = await import("./sync-esphome-catalog.mjs");
+      
+      // Lancer en arrière-plan
+      (async () => {
+        try {
+          console.log("🚀 Synchronisation du catalogue ESPHome...");
+          await syncDevices();
+          await syncComponents();
+          await linkDeviceComponents();
+          console.log("✅ Synchronisation terminée");
+        } catch (error) {
+          console.error("❌ Erreur synchronisation:", error);
+        }
+      })();
+      
+      json(res, 202, { message: "Synchronisation démarrée en arrière-plan" });
+      return;
+    }
+    
+    if (path === "/api/esphome/catalog" && method === "GET") {
+      const url = new URL(req.url || "/", "http://local");
+      const filters = {
+        brand: url.searchParams.get("brand") || undefined,
+        chip: url.searchParams.get("chip") || undefined,
+        type: url.searchParams.get("type") || undefined,
+        search: url.searchParams.get("search") || undefined,
+        limit: Number(url.searchParams.get("limit")) || 100,
+      };
+      
+      const includeComponents = url.searchParams.get("components") === "true";
+      const devices = await listEsphomeDevices(filters);
+      
+      if (includeComponents) {
+        const components = await listEsphomeComponents({ limit: 200 });
+        json(res, 200, { devices, components });
+      } else {
+        json(res, 200, { devices });
+      }
+      return;
+    }
+    
+    const deviceSlug = path.match(/^\/api\/esphome\/devices\/([^/]+)$/);
+    if (deviceSlug && method === "GET") {
+      const device = await getEsphomeDevice(decodeURIComponent(deviceSlug[1]));
+      if (!device) {
+        json(res, 404, { error: "Appareil introuvable." });
+        return;
+      }
+      json(res, 200, device);
+      return;
+    }
+    
+    const componentSlug = path.match(/^\/api\/esphome\/components\/([^/]+)$/);
+    if (componentSlug && method === "GET") {
+      const component = await getEsphomeComponent(decodeURIComponent(componentSlug[1]));
+      if (!component) {
+        json(res, 404, { error: "Composant introuvable." });
+        return;
+      }
+      json(res, 200, component);
+      return;
+    }
+    
+    // ===== COMPILATION ESPHOME =====
+    
+    if (path === "/api/esphome/compile" && method === "POST") {
+      const session = await requireAuthSession(req);
+      const body = await readJson(req);
+      
+      if (!body.yamlContent) {
+        json(res, 400, { error: "yamlContent requis" });
+        return;
+      }
+      
+      const { createCompileJob } = await import("./esphome-compiler.mjs");
+      const result = await createCompileJob({
+        yamlContent: body.yamlContent,
+        chip: body.chip || "esp32",
+        deviceId: body.deviceId || null,
+        userId: session.user.id,
+        deviceName: body.deviceName || "devforge-device",
+      });
+      
+      json(res, 202, result);
+      return;
+    }
+    
+    const compileJobId = path.match(/^\/api\/esphome\/compile\/([^/]+)$/);
+    if (compileJobId && method === "GET") {
+      await requireAuthSession(req);
+      const { getCompileJob } = await import("./esphome-compiler.mjs");
+      const job = await getCompileJob(decodeURIComponent(compileJobId[1]));
+      
+      if (!job) {
+        json(res, 404, { error: "Job introuvable." });
+        return;
+      }
+      
+      json(res, 200, job);
       return;
     }
 
