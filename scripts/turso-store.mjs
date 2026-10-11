@@ -247,13 +247,9 @@ async function seedEsphomeCatalogIfEmpty(connection) {
 }
 
 async function ensureEsphomeCatalog(connection) {
-  // Migration réelle : vérifier schéma et migrer si nécessaire
-  const needsMigration = await checkEsphomeSchemaMigration(connection);
-  
-  if (needsMigration) {
-    console.log("📦 Migration ESPHome: mise à niveau du schéma...");
-    await migrateEsphomeTables(connection);
-  }
+  // Toujours recréer les tables pour garantir le bon schéma
+  console.log("📦 ESPHome: vérification/recréation schéma...");
+  await migrateEsphomeTables(connection);
 }
 
 async function checkEsphomeSchemaMigration(connection) {
