@@ -1,0 +1,26 @@
+# Service ESPHome pour compilation
+# Utilisé uniquement en dev/test local ou comme référence
+# En prod, on lance le conteneur directement depuis Node.js
+
+version: "3.8"
+
+services:
+  esphome:
+    image: esphome/esphome:2024.12.2
+    container_name: devforge-esphome
+    volumes:
+      - esphome-config:/config
+      - esphome-cache:/cache
+      - ./esphome-builds:/builds
+    environment:
+      - ESPHOME_DASHBOARD_USE_PING=true
+    ports:
+      - "6052:6052"
+    restart: unless-stopped
+    command: ["dashboard", "/config"]
+
+volumes:
+  esphome-config:
+    driver: local
+  esphome-cache:
+    driver: local
