@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { forgetMqttStatus } from "./mqtt-probe.mjs";
 import { readDeviceDesk } from "./device-detail.mjs";
 import {
@@ -848,6 +849,54 @@ async function routeTurso(req, res, next) {
       };
       
       json(res, 200, manifest);
+      return;
+    }
+    
+    // ===== OTA ESPHome =====
+    
+    if (path === "/api/esphome/ota" && method === "POST") {
+      await requireFleetSession(req);
+      const body = await readJson(req);
+      const { deviceIp, jobId, otaPassword } = body;
+      
+      if (!deviceIp || !jobId) {
+        json(res, 400, { error: "deviceIp et jobId requis" });
+        return;
+      }
+      
+      const { getEsphomeJob } = await import("./turso-store.mjs");
+      const job = await getEsphomeJob(jobId);
+      
+      if (!job || job.status !== "completed") {
+        json(res, 404, { error: "Job introuvable ou non terminé" });
+        return;
+      }
+      
+      const binPath = `/app/esphome-artifacts/${jobId}/firmware.bin`;
+      if (!existsSync(binPath)) {
+        json(res, 404, { error: "Firmware bin introuvable" });
+        return;
+      }
+      
+      // Lancer OTA en arrière-plan avec SSE pour progression
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+        "Connection": "keep-alive",
+      });
+      
+      const { flashOta } = await import("./esphome-ota.mjs");
+      
+      try {
+        await flashOta(deviceIp, binPath, otaPassword || "", (progress, message) => {
+          res.write(`data: ${JSON.stringify({ progress, message })}\n\n`);
+        });
+        res.write(`data: ${JSON.stringify({ progress: 100, message: "✅ OTA terminé", done: true })}\n\n`);
+      } catch (error) {
+        res.write(`data: ${JSON.stringify({ progress: 0, message: `❌ ${error.message}`, error: true })}\n\n`);
+      }
+      
+      res.end();
       return;
     }
 
