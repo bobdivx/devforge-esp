@@ -663,22 +663,17 @@ async function routeTurso(req, res, next) {
     }
     
     if (path === "/api/esphome/catalog/sync" && method === "POST") {
-      await requireAdmin(req);
-      const { syncCatalog, syncComponents } = await import("./sync-esphome-catalog.mjs");
+      const { syncCatalog } = await import("./sync-esphome-catalog.mjs");
       
-      // Lancer en arrière-plan
-      (async () => {
-        try {
-          console.log("🚀 Synchronisation du catalogue ESPHome...");
-          await syncCatalog();
-          await syncComponents();
-          console.log("✅ Synchronisation terminée");
-        } catch (error) {
-          console.error("❌ Erreur synchronisation:", error);
-        }
-      })();
-      
-      json(res, 202, { message: "Synchronisation démarrée en arrière-plan" });
+      try {
+        console.log("🚀 Synchronisation du catalogue ESPHome (JSON local)...");
+        const result = await syncCatalog();
+        console.log(`✅ Synchronisation terminée : ${result.devices} appareils, ${result.components} composants`);
+        json(res, 200, { ok: true, ...result });
+      } catch (error) {
+        console.error("❌ Erreur synchronisation:", error);
+        json(res, 500, { error: error.message });
+      }
       return;
     }
     

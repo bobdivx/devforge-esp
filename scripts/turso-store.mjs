@@ -214,7 +214,6 @@ async function migrate() {
   await seedSpaces(connection);
   await ensureIntegrations(connection);
   await ensureEsphomeCatalog(connection);
-  await seedEsphomeCatalogIfEmpty(connection);
   startLive();
 }
 
