@@ -20,8 +20,21 @@ RUN mkdir -p /site \
 
 FROM node:22-bookworm-slim
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git \
+  && apt-get install -y --no-install-recommends \
+     ca-certificates \
+     git \
+     python3 \
+     python3-pip \
+     python3-venv \
   && rm -rf /var/lib/apt/lists/*
+
+# ESPHome dans un venv Python
+RUN python3 -m venv /opt/esphome-venv \
+  && /opt/esphome-venv/bin/pip install --no-cache-dir esphome
+
+ENV PATH="/opt/esphome-venv/bin:$PATH"
+ENV PLATFORMIO_CORE_DIR="/app/.platformio"
+
 WORKDIR /app
 COPY --from=api /src/backend/target/release/dfesp /app/dfesp
 COPY --from=web /site /app/dist

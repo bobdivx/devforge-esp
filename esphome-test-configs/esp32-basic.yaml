@@ -1,33 +1,29 @@
 esphome:
-  name: test_esp32_basic
+  name: esp32-basic
   platform: ESP32
   board: esp32dev
 
 wifi:
-  ssid: "Test-Network"
-  password: "test1234"
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  
   ap:
-    ssid: "DevForge Fallback"
-    password: "devforge123"
+    ssid: "ESP32-Basic Fallback"
+    password: "fallback123"
 
 logger:
 
 api:
-  password: "devforge"
+  encryption:
+    key: "base64KeyHere=="
 
 ota:
-  password: "devforge"
+  password: "ota123"
 
 web_server:
   port: 80
 
-# LED de test sur GPIO2
-light:
-  - platform: binary
-    name: "LED Builtin"
-    output: led_output
-
-output:
-  - platform: gpio
-    pin: GPIO2
-    id: led_output
+sensor:
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    update_interval: 60s
