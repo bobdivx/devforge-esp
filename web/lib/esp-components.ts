@@ -240,7 +240,7 @@ export const ESP_COMPONENTS: EspComponent[] = [
     notes: [
       "Alimentation 5 V, UART 3,3 V. Croiser TX/RX.",
       "Ne voit que les cibles en mouvement (pas les murs).",
-      "Faisceau étroit ±15°, portée jusqu’à 100 m. Baud 115200.",
+      "Faisceau étroit ±15°, portée jusqu’à 100 m. UART 115200 bauds (vérifié) ; 256000 sur certains modules.",
       "La vue Appareils dessine X/Y à partir de l’angle et de la distance.",
     ],
     profileHint: "custom",

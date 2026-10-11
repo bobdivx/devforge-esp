@@ -340,7 +340,6 @@ permissions-policy: serial=(self), usb=(self)
 **Backend (3 fichiers) :**
 - `web/pages/api/esp-relay.ts` → Relay HTTPS→HTTP
 - `web/lib/esp-relay-client.ts` → Client relay
-- `scripts/esp-proxy.mjs` → Proxy WebSocket (alternatif, non utilisé)
 
 **Frontend Islands (7 fichiers) :**
 - `web/islands/CreationWizard.tsx` → Hub 3 entrées
@@ -355,7 +354,6 @@ permissions-policy: serial=(self), usb=(self)
 - `web/lib/esp-components-catalog.ts` → 23 composants
 - `web/lib/esp-pinout-engine.ts` → Moteur d'allocation broches
 - `web/lib/web-serial-flasher.ts` → API Web Serial + esptool-js
-- `web/lib/esp-proxy-client.ts` → Client WebSocket (non utilisé)
 
 **Pages (2 fichiers) :**
 - `web/pages/nouveau.astro` → Assistant création

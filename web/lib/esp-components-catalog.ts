@@ -152,7 +152,7 @@ sensor:
     id: "hlk-ld2451",
     name: "HI-LINK LD2451",
     category: "sensor",
-    description: "Radar de présence 24GHz multi-cibles (3) avec position XYZ et vitesse",
+    description: "Radar 24 GHz véhicules : distance, angle et vitesse (jusqu’à 5 cibles mobiles), UART 115200 bauds",
     icon: "📡",
     pins: { type: "uart", count: 2, specific: [16, 17] }, // RX=GPIO16, TX=GPIO17
     protocol: "uart",
@@ -161,24 +161,23 @@ sensor:
     capabilities: ["presence", "distance", "tracking", "multi_target", "speed", "angle"],
     boards: ["esp32", "esp32-s2", "esp32-s3", "esp32-c3"],
     yamlTemplate: `
+# Débit vérifié : 115200 (certains modules : 256000). Protocole compatible composant ld2450.
 uart:
   tx_pin: GPIO17
   rx_pin: GPIO16
-  baud_rate: 256000
+  baud_rate: 115200
 
-sensor:
-  - platform: custom
-    lambda: |-
-      auto ld2451 = new LD2451Sensor();
-      App.register_component(ld2451);
-      return {ld2451->target_count_sensor};
-    sensors:
-      - name: "Radar - Cibles"
+ld2450:
 
 binary_sensor:
-  - platform: template
-    name: "Radar - Présence"
-    lambda: 'return id(target_count).state > 0;'
+  - platform: ld2450
+    has_target:
+      name: "Radar - Présence"
+
+sensor:
+  - platform: ld2450
+    target_count:
+      name: "Radar - Cibles"
 `,
     arduinoLibrary: "LD2451 (inclus dans firmware DevForge)",
     datasheet: "https://drive.google.com/file/d/1CYgZTaL4ab7rtGJjfAFKnTUZW3EpU28J",

@@ -3,7 +3,7 @@
 # Le LD2451 partage le même protocole que le LD2450 :
 #   - Header: 0xAA 0xFF 0x03 0x00
 #   - Footer: 0x55 0xCC
-#   - Baud: 256000
+#   - Baud: 115200 (vérifié sur le montage de Mathieu avec le firmware maison ; certains modules sont à 256000)
 # 
 # Différence : LD2451 cible véhicules (tracking distance/vitesse/angle)
 # vs LD2450 humains (présence/mouvement). Le composant ld2450 fonctionne.
@@ -40,32 +40,12 @@ web_server:
 uart:
   tx_pin: GPIO17
   rx_pin: GPIO16
-  baud_rate: 256000
+  baud_rate: 115200
   parity: NONE
   stop_bits: 1
 
 ld2450:
-  timeout: 5s
-  max_move_distance_gate: 8
-  max_still_distance_gate: 8
-  g0_move_threshold: 50
-  g0_still_threshold: 0
-  g1_move_threshold: 50
-  g1_still_threshold: 0
-  g2_move_threshold: 40
-  g2_still_threshold: 40
-  g3_move_threshold: 30
-  g3_still_threshold: 30
-  g4_move_threshold: 20
-  g4_still_threshold: 20
-  g5_move_threshold: 15
-  g5_still_threshold: 15
-  g6_move_threshold: 15
-  g6_still_threshold: 15
-  g7_move_threshold: 15
-  g7_still_threshold: 15
-  g8_move_threshold: 15
-  g8_still_threshold: 15
+  id: radar_ld2451
 
 binary_sensor:
   - platform: ld2450

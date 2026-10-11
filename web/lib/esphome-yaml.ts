@@ -35,8 +35,9 @@ export interface EsphomeYamlInput {
 /** UART : composants qui ouvrent un port série, avec leur débit par défaut. */
 const UART_DEFAULTS: Record<string, number> = {
   hlk_ld2450: 256000,
-  // Reprend esphome-test-configs/esp32-ld2451.yaml (composant ld2450, 256000 bauds).
-  hlk_ld2451: 256000,
+  // Débit vérifié sur le radar de Mathieu avec le firmware maison (et esphome-test-configs/esp32-ld2451.yaml).
+  // 256000 reste proposé dans l'assistant (RADAR_BAUDS).
+  hlk_ld2451: 115200,
   mhz19: 9600,
   pms5003: 9600,
   uart_bus: 9600,
@@ -72,6 +73,12 @@ export function uartConsumers(componentIds: string[]): string[] {
 export function uartBaudKey(componentId: string): string {
   return `${componentId}.baud`;
 }
+
+/** Débits proposés pour les radars HLK (sélection dans l'assistant). */
+export const RADAR_BAUDS: Record<string, number[]> = {
+  hlk_ld2451: [115200, 256000],
+  hlk_ld2450: [256000, 115200],
+};
 
 export function defaultBaud(componentId: string): number {
   return UART_DEFAULTS[componentId] ?? 9600;

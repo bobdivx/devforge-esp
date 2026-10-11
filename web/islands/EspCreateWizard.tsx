@@ -40,7 +40,7 @@ import {
   generateEsphomeYaml,
   pinSlots,
   resolvePins,
-  uartBaudKey,
+  uartBaudKey, RADAR_BAUDS,
   uartConsumers,
   validateEsphomeYaml,
 } from "../lib/esphome-yaml";
@@ -995,6 +995,19 @@ export function EspCreateWizard() {
               {uartConsumers(componentIds).map((id) => (
                 <div key={id} class="mt-3 flex flex-wrap items-end gap-3">
                   <Field label={`${componentById(id)?.name ?? id} · débit (bauds)`}>
+                    {RADAR_BAUDS[id] ? (
+                      <select
+                        class="select select-bordered min-h-11 w-40 rounded-2xl font-mono"
+                        value={String(resolvedPins[uartBaudKey(id)])}
+                        onChange={(e) => setPin(uartBaudKey(id), Number((e.currentTarget as HTMLSelectElement).value))}
+                      >
+                        {RADAR_BAUDS[id].map((b) => (
+                          <option key={b} value={String(b)}>
+                            {b}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
                     <input
                       class="input input-bordered min-h-11 w-40 rounded-2xl font-mono"
                       type="number"
@@ -1005,6 +1018,7 @@ export function EspCreateWizard() {
                         if (Number.isFinite(n) && n > 0) setPin(uartBaudKey(id), n);
                       }}
                     />
+                    )}
                   </Field>
                   <button class="btn btn-outline min-h-11 rounded-2xl" type="button" onClick={() => swapUart(id)}>
                     Inverser RX / TX
