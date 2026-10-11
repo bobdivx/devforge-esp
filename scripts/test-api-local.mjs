@@ -340,6 +340,43 @@ await test("YAML ESPHome versionné : migration (radar51 → LD2451 UART), versi
   assert.equal(v1.json.version, 1);
 });
 
+await test("Dépannage : YAML de diagnostic versionné à part, mise à jour « update » dans l'historique", async () => {
+  const diagLib = await loadWebLib("diagnostic-yaml");
+  const updates = await loadWebLib("yaml-updates");
+  const before = await call("GET", "/api/devices/legacy-radar51/yaml", { cookie: staffCookie });
+  const versions = before.json.versions.length;
+  assert.equal((await call("GET", "/api/devices/legacy-radar51/diagnostic")).status, 401);
+  const empty = await call("GET", "/api/devices/legacy-radar51/diagnostic", { cookie: staffCookie });
+  assert.equal(empty.status, 200, empty.text);
+  assert.equal(empty.json.active, null);
+  const plan = diagLib.generateDiagnosticYaml(before.json.current.yaml, { baseVersion: before.json.current.version });
+  const put = await call("PUT", "/api/devices/legacy-radar51/diagnostic", { cookie: staffCookie, body: { yaml: plan.yaml, baseVersion: before.json.current.version, note: "test" } });
+  assert.equal(put.status, 200, put.text);
+  assert.equal(put.json.active.version, 1);
+  assert.equal(put.json.active.baseVersion, before.json.current.version);
+  assert.match(put.json.active.yaml, /Diag UART/);
+  const again = await call("PUT", "/api/devices/legacy-radar51/diagnostic", { cookie: staffCookie, body: { yaml: plan.yaml } });
+  assert.equal(again.json.active.version, 2);
+  assert.deepEqual(again.json.versions.map((v) => [v.version, v.active]), [[2, true], [1, false]]);
+  // L'historique normal n'a pas bougé.
+  const after = await call("GET", "/api/devices/legacy-radar51/yaml", { cookie: staffCookie });
+  assert.equal(after.json.versions.length, versions);
+  assert.doesNotMatch(after.json.current.yaml, /DIAGNOSTIC/);
+  const end = await call("DELETE", "/api/devices/legacy-radar51/diagnostic", { cookie: staffCookie });
+  assert.equal(end.json.ended, true);
+  assert.equal(end.json.active, null);
+  assert.equal((await call("PUT", "/api/devices/legacy-radar51/diagnostic", { cookie: staffCookie, body: { yaml: "esphome: [x\n" } })).status, 400);
+  // Bandeau « Appliquer » : nouvelle version source « update ».
+  const v1 = readFileSync(new URL("./test-lib/fixtures/radar51-v1.yaml", import.meta.url), "utf8");
+  assert.equal((await call("PUT", "/api/devices/legacy-radar51/yaml", { cookie: staffCookie, body: { yaml: v1 } })).status, 200);
+  const next = updates.applyUpdates(v1);
+  const up = await call("PUT", "/api/devices/legacy-radar51/yaml", { cookie: staffCookie, body: { yaml: next, source: "update", note: "Mise à jour : LD2451 v1→v2" } });
+  assert.equal(up.status, 200, up.text);
+  assert.equal(up.json.current.source, "update");
+  assert.equal(up.json.version, after.json.current.version + 2);
+  assert.deepEqual(updates.pendingUpdates(up.json.current.yaml), []);
+});
+
 await test("Composants maison sans GitHub : migration des YAML, compilation locale, export zip", async () => {
   const { migrateDevforgeSources, currentDeviceYaml } = await import("./device-yaml.mjs");
   const { yamlForBuild } = await import("./esphome-compiler.mjs");

@@ -13,6 +13,7 @@ import {
   listDeviceYamlVersions,
   modelSummary,
   saveDeviceYaml,
+  handleDiagnosticRoute,
   yamlForLegacyDevice,
 } from "./device-yaml.mjs";
 import { callDevice, detectCandidates, hostOf, isAllowedNativePath, resolvePrivateHost } from "./device-native.mjs";
@@ -764,6 +765,20 @@ async function routeTurso(req, res, next) {
         return;
       }
       json(res, 405, { error: "Méthode non autorisée." });
+      return;
+    }
+
+    // YAML de diagnostic (onglet Dépannage) : versionné à part de l'historique normal.
+    const diagRoute = path.match(/^\/api\/devices\/([^/]+)\/diagnostic$/);
+    if (diagRoute) {
+      const session = await requireFleetSession(req);
+      const row = await findDeviceRow(decodeURIComponent(diagRoute[1]));
+      if (!row) {
+        json(res, 404, { error: "Appareil inconnu." });
+        return;
+      }
+      assertDeviceAccess(session, row);
+      await handleDiagnosticRoute(req, res, method, row, session, { readJson, json });
       return;
     }
 

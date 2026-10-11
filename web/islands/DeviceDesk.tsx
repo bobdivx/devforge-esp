@@ -19,6 +19,7 @@ import { LiveTile } from "../components/LiveTile";
 import { deviceWiring, wiredComponents, WIRING_SOURCE_LABEL } from "../lib/device-wiring";
 import { chartSeries } from "../lib/device-chart";
 import { YamlUpdateBanner } from "./YamlUpdateBanner";
+import { Troubleshoot } from "./Troubleshoot";
 
 interface DeskItem {
   at: string;
@@ -80,7 +81,7 @@ interface Desk {
   wifiId?: string | null;
 }
 
-type Tab = "live" | "donnees" | "plan" | "logs" | "reglages" | "schema" | "yaml" | "flash";
+type Tab = "live" | "donnees" | "plan" | "logs" | "reglages" | "schema" | "yaml" | "flash" | "depannage";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "live", label: "Live" },
@@ -91,6 +92,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "schema", label: "Schéma" },
   { id: "yaml", label: "YAML" },
   { id: "flash", label: "Flash" },
+  { id: "depannage", label: "Dépannage" },
 ];
 
 function profileLabel(id: string): string {
@@ -409,6 +411,16 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       {desk && isEsphome && tab === "donnees" ? <EsphomeData state={native.state} /> : null}
       {desk && isEsphome && tab === "logs" ? <EsphomeLogs state={native.state} /> : null}
       {desk && isEsphome && tab === "reglages" ? <EsphomeSettings state={native.state} command={native.command} /> : null}
+      {desk && tab === "depannage" ? (
+        isEsphome && desk.esphomeYaml ? (
+          <Troubleshoot
+            device={{ id: desk.id, name: desk.name, chip: desk.chip, ip: desk.ip, wifiId: desk.wifiId, esphomeYaml: desk.esphomeYaml, yamlVersion: desk.yamlVersion }}
+            onYamlChanged={() => load().catch(() => undefined)}
+          />
+        ) : (
+          <div class="surface p-5 text-sm text-base-content/70">Le dépannage en direct s’appuie sur l’API native ESPHome : migrez d’abord cet appareil (onglet Flash).</div>
+        )
+      ) : null}
 
       {desk && !isEsphome && ["live", "donnees", "reglages"].includes(tab) ? (
         <div class="surface flex flex-wrap items-center justify-between gap-2 p-3 text-sm" data-testid="migrate-banner">

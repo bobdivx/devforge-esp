@@ -64,7 +64,20 @@ function stateMessage(e) {
   return m;
 }
 
-export function startFakeDevice({ port = 6053, host = process.env.FAKE_HOST || "127.0.0.1", encryptionKey = "", name = "fausse-carte" } = {}) {
+/**
+ * `entities` : liste propre (même forme qu'ENTITIES, clés attribuées si absentes) ;
+ * `bootLogs` : lignes envoyées à l'abonnement aux logs ; `periodicLog()` : ligne toutes les 2 s.
+ */
+export function startFakeDevice({
+  port = 6053,
+  host = process.env.FAKE_HOST || "127.0.0.1",
+  encryptionKey = "",
+  name = "fausse-carte",
+  entities = ENTITIES,
+  bootLogs = [[3, "[I][app:100]: Fausse carte prête"]],
+  periodicLog = () => [5, `[D][ld2451:120]: cible à ${ENTITIES[0].value().toFixed(2)} m`],
+} = {}) {
+  entities.forEach((e, i) => (e.key ??= 2000 + i));
   const server = net.createServer(async (socket) => {
     let buffer = Buffer.alloc(0);
     let noise = null;
@@ -117,15 +130,20 @@ export function startFakeDevice({ port = 6053, host = process.env.FAKE_HOST || "
           return send(r);
         }
         case "ListEntitiesRequest":
-          for (const e of ENTITIES) send(listMessage(e));
+          for (const e of entities) send(listMessage(e));
           return send(new pb.ListEntitiesDoneResponse());
         case "SubscribeStatesRequest":
-          for (const e of ENTITIES) send(stateMessage(e));
-          timers.push(setInterval(() => ENTITIES.filter((e) => e.value).forEach((e) => send(stateMessage(e))), 1000));
+          for (const e of entities) send(stateMessage(e));
+          timers.push(setInterval(() => entities.filter((e) => e.value).forEach((e) => send(stateMessage(e))), 1000));
           return;
         case "SubscribeLogsRequest":
-          log(3, "[I][app:100]: Fausse carte prête");
-          timers.push(setInterval(() => log(5, `[D][ld2451:120]: cible à ${ENTITIES[0].value().toFixed(2)} m`), 2000));
+          for (const [level, text] of bootLogs) log(level, text);
+          timers.push(
+            setInterval(() => {
+              const line = periodicLog();
+              if (line) log(line[0], line[1]);
+            }, 2000),
+          );
           return;
         case "SwitchCommandRequest":
         case "NumberCommandRequest":
@@ -133,7 +151,7 @@ export function startFakeDevice({ port = 6053, host = process.env.FAKE_HOST || "
         case "LightCommandRequest":
         case "ButtonCommandRequest": {
           const o = msg.toObject();
-          const e = ENTITIES.find((x) => x.key === o.key);
+          const e = entities.find((x) => x.key === o.key);
           if (!e) return;
           if (type === "ButtonCommandRequest") return log(3, `[I][button:020]: ${e.name} pressé`);
           if (type === "LightCommandRequest") {

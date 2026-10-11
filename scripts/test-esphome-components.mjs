@@ -181,4 +181,7 @@ await test("Mises à jour YAML : YAML généré à jour, réglages choisis respe
 });
 
 console.log(`\n${passed} test(s) réussi(s)${failed ? `, ${failed} en échec` : ""}.`);
-process.exit(failed ? 1 : 0);
+// Dépannage (YAML de diagnostic, règles de la checklist) : même suite, sans toucher à package.json.
+console.log("\n— Dépannage —");
+await import("./test-troubleshoot.mjs");
+process.exit(failed || process.exitCode ? 1 : 0);

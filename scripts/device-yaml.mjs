@@ -241,3 +241,95 @@ export function modelSummary(yaml) {
     errors: m.errors,
   };
 }
+
+// ─── YAML de diagnostic (onglet Dépannage) : versionné à part, jamais dans l'historique normal ───
+
+export const DIAG_KEEP_VERSIONS = 10;
+let diagReady = null;
+
+export async function ensureDiagnosticStore() {
+  await ensureYamlStore();
+  diagReady ??= db().executeMultiple(`
+    CREATE TABLE IF NOT EXISTS device_diagnostic_yamls (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      device_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      yaml TEXT NOT NULL,
+      base_version INTEGER,
+      note TEXT,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT,
+      created_at TEXT NOT NULL,
+      ended_at TEXT,
+      UNIQUE(device_id, version)
+    );
+    CREATE INDEX IF NOT EXISTS idx_device_diag_device ON device_diagnostic_yamls(device_id, version DESC);
+  `);
+  return diagReady;
+}
+
+function diagJson(row, withYaml = true) {
+  if (!row) return null;
+  const out = {
+    version: Number(row.version),
+    baseVersion: row.base_version == null ? null : Number(row.base_version),
+    note: row.note ? String(row.note) : "",
+    active: Number(row.active) === 1,
+    createdAt: String(row.created_at),
+    endedAt: row.ended_at ? String(row.ended_at) : null,
+  };
+  if (withYaml) out.yaml = String(row.yaml || "");
+  return out;
+}
+
+/** Mode diagnostic de l'appareil : version active (avec YAML) et dernières versions. */
+export async function getDiagnostic(deviceId) {
+  await ensureDiagnosticStore();
+  const r = await db().execute({ sql: `SELECT * FROM device_diagnostic_yamls WHERE device_id = ? ORDER BY version DESC LIMIT ?`, args: [deviceId, DIAG_KEEP_VERSIONS] });
+  const active = r.rows.find((row) => Number(row.active) === 1);
+  return { active: diagJson(active), versions: r.rows.map((row) => diagJson(row, false)) };
+}
+
+/** Enregistre un YAML de diagnostic (devient le seul actif). */
+export async function saveDiagnostic(deviceId, yaml, { baseVersion = null, note = "", userId = null } = {}) {
+  await ensureDiagnosticStore();
+  const text = String(yaml ?? "").replace(/\r\n/g, "\n");
+  checkYaml(text);
+  const last = await db().execute({ sql: `SELECT MAX(version) AS v FROM device_diagnostic_yamls WHERE device_id = ?`, args: [deviceId] });
+  const version = (Number(last.rows[0]?.v) || 0) + 1;
+  const now = new Date().toISOString();
+  await db().execute({ sql: `UPDATE device_diagnostic_yamls SET active = 0, ended_at = COALESCE(ended_at, ?) WHERE device_id = ? AND active = 1`, args: [now, deviceId] });
+  await db().execute({
+    sql: `INSERT INTO device_diagnostic_yamls (device_id, version, yaml, base_version, note, active, created_by, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+    args: [deviceId, version, text, baseVersion == null ? null : Number(baseVersion), String(note || "").slice(0, 200) || null, userId ? String(userId).slice(0, 80) : null, now],
+  });
+  await db().execute({ sql: `DELETE FROM device_diagnostic_yamls WHERE device_id = ? AND version <= ?`, args: [deviceId, version - DIAG_KEEP_VERSIONS] });
+  return { version };
+}
+
+/** Fin du mode diagnostic (après retour au YAML normal). */
+export async function endDiagnostic(deviceId) {
+  await ensureDiagnosticStore();
+  const r = await db().execute({ sql: `UPDATE device_diagnostic_yamls SET active = 0, ended_at = ? WHERE device_id = ? AND active = 1`, args: [new Date().toISOString(), deviceId] });
+  return { ended: Number(r.rowsAffected || 0) > 0 };
+}
+
+/** GET / PUT / DELETE /api/devices/:id/diagnostic (accès déjà vérifié par l'appelant). */
+export async function handleDiagnosticRoute(req, res, method, row, session, { readJson, json }) {
+  const deviceId = String(row.id);
+  if (method === "GET") {
+    json(res, 200, await getDiagnostic(deviceId));
+    return;
+  }
+  if (method === "PUT") {
+    const body = await readJson(req);
+    const saved = await saveDiagnostic(deviceId, body.yaml, { baseVersion: body.baseVersion ?? null, note: body.note, userId: session?.user?.id || null });
+    json(res, 200, { ...saved, ...(await getDiagnostic(deviceId)) });
+    return;
+  }
+  if (method === "DELETE") {
+    json(res, 200, { ...(await endDiagnostic(deviceId)), ...(await getDiagnostic(deviceId)) });
+    return;
+  }
+  json(res, 405, { error: "Méthode non autorisée." });
+}

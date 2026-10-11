@@ -80,9 +80,9 @@ function padFor(pads: BoardPad[], gpio: number | null) {
   return gpio == null ? undefined : pads.find((p) => p.gpio === gpio);
 }
 
-function layoutDesktop(g: SchemaGraph): Layout {
+function layoutDesktop(g: SchemaGraph, extra: number[] = []): Layout {
   const variant = g.variant ? resolveVariant(g.variant) : null;
-  const pads = variant ? variant.pads : genericPads(g.gpios, g.family, g.modules);
+  const pads = variant ? variant.pads : genericPads([...new Set([...g.gpios, ...extra])].sort((a, b) => a - b), g.family, g.modules);
   const maxRow = Math.max(...pads.map((p) => p.row), 1);
   const boardW = 210;
   // Côté de chaque module d'abord, puis largeur juste nécessaire (couloirs de fils compris).
@@ -214,8 +214,14 @@ function PowerWires({ L }: { L: Layout }) {
   return <>{out}</>;
 }
 
-function DesktopSchema({ g, hover, setHover, showPower }: { g: SchemaGraph; hover: string | null; setHover: (k: string | null) => void; showPower: boolean }) {
-  const L = useMemo(() => layoutDesktop(g), [g]);
+/** Activité en direct (mode diagnostic) : transitions ou octets récents par GPIO. */
+export interface PinActivity {
+  activity?: Record<number, number>;
+  probed?: number[];
+}
+
+function DesktopSchema({ g, hover, setHover, showPower, activity, probed = [] }: { g: SchemaGraph; hover: string | null; setHover: (k: string | null) => void; showPower: boolean } & PinActivity) {
+  const L = useMemo(() => layoutDesktop(g, probed), [g, probed.join(",")]);
   const chip = chipOf({ platform: g.family === "ESP8266" ? "esp8266" : "esp32", variant: g.chipLabel } as EsphomeModel);
   const all = nets(L);
   // Couloirs : entre la carte et les modules, un par réseau et par côté.
@@ -254,7 +260,19 @@ function DesktopSchema({ g, hover, setHover, showPower }: { g: SchemaGraph; hove
         return (
           <g key={pad.id} onMouseEnter={() => pad.gpio != null && setHover(`GPIO${pad.gpio}`)} onMouseLeave={() => setHover(null)}>
             <title>{[pad.silk, pad.gpio != null ? `GPIO${pad.gpio}` : "", ...warn].filter(Boolean).join(" · ")}</title>
-            <circle cx={x} cy={y} r={used ? 6.5 : 5} fill={fill} stroke="#57534e" stroke-width="1.5" />
+            {pad.gpio != null && (activity?.[pad.gpio] ?? 0) > 0 ? (
+              <circle cx={x} cy={y} r="12" fill="#22c55e" opacity="0.5" data-active-gpio={pad.gpio}>
+                <animate attributeName="opacity" values="0.85;0.1;0.85" dur={(activity?.[pad.gpio] ?? 0) > 20 ? "0.4s" : "1.1s"} repeatCount="indefinite" />
+              </circle>
+            ) : null}
+            <circle
+              cx={x}
+              cy={y}
+              r={used ? 6.5 : 5}
+              fill={pad.gpio != null && (activity?.[pad.gpio] ?? 0) > 0 ? "#22c55e" : fill}
+              stroke={pad.gpio != null && probed.includes(pad.gpio) ? "#22c55e" : "#57534e"}
+              stroke-width={pad.gpio != null && probed.includes(pad.gpio) ? 2.5 : 1.5}
+            />
             <text
               x={pad.side === "left" ? x + 12 : x - 12}
               y={y + 4.5}
@@ -429,7 +447,7 @@ function MobileSchema({ g }: { g: SchemaGraph }) {
   );
 }
 
-export function InteractiveBoardV3({ model, mobileView }: { model: EsphomeModel; mobileView?: boolean }) {
+export function InteractiveBoardV3({ model, mobileView, activity, probed }: { model: EsphomeModel; mobileView?: boolean } & PinActivity) {
   const g = useMemo(() => schemaFromModel(model), [model]);
   const [hover, setHover] = useState<string | null>(null);
   const [narrow, setNarrow] = useState(false);
@@ -453,7 +471,7 @@ export function InteractiveBoardV3({ model, mobileView }: { model: EsphomeModel;
           Afficher l’alimentation
         </label>
       )}
-      {mobile ? <MobileSchema g={g} /> : <DesktopSchema g={g} hover={hover} setHover={setHover} showPower={showPower} />}
+      {mobile ? <MobileSchema g={g} /> : <DesktopSchema g={g} hover={hover} setHover={setHover} showPower={showPower} activity={activity} probed={probed} />}
       <p class="board-stage__hint">
         {g.modules.length} module{g.modules.length > 1 ? "s" : ""} · {g.buses.map((b) => b.label).join(" · ") || "GPIO directs"} — schéma dérivé du YAML ESPHome
         {mobile ? "" : " (survolez un fil ou une broche)"}.

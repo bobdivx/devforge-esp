@@ -111,7 +111,8 @@ class NativeSession {
       port,
       encryptionKey,
       clientInfo: "DevForgeESP",
-      initializeSubscribeLogs: true,
+      // dumpConfig : la carte rejoue sa configuration à la connexion (scan I²C, sondes 1-Wire) pour le Dépannage.
+      initializeSubscribeLogs: { level: 5, dumpConfig: true },
       reconnect: true,
       reconnectInterval: 10000,
       clearSession: true,
