@@ -150,7 +150,7 @@ function sanitizeLogs(logs) {
 }
 
 // Générer secrets.yaml avec Wi-Fi, API et OTA
-async function generateSecretsYaml() {
+async function generateSecretsYaml(jobId) {
   const wifiSecrets = await getAllWifiSecretsDecrypted();
   
   // Utiliser le premier réseau Wi-Fi (priorité la plus haute)
@@ -159,6 +159,13 @@ async function generateSecretsYaml() {
   // Générer clés API et OTA aléatoires (32 bytes base64)
   const apiKey = randomBytes(32).toString("base64");
   const otaPassword = randomBytes(16).toString("hex").substring(0, 16);
+  
+  // Stocker les secrets générés dans la DB job (chiffrés)
+  const { encrypt } = await import("./crypto.mjs");
+  await db().execute({
+    sql: "UPDATE esphome_compile_jobs SET ota_password_encrypted = ?, api_key_encrypted = ? WHERE id = ?",
+    args: [encrypt(otaPassword), encrypt(apiKey), jobId],
+  });
   
   return `# Secrets générés automatiquement par DevForge
 # Ne jamais committer ce fichier
@@ -269,7 +276,7 @@ async function compile(jobId, yamlContent, chip) {
   
   // Générer secrets.yaml côté serveur avec Wi-Fi + API + OTA
   const secretsPath = join(buildDir, "secrets.yaml");
-  const secretsContent = await generateSecretsYaml();
+  const secretsContent = await generateSecretsYaml(jobId);
   await writeFile(secretsPath, secretsContent);
   
   // Marquer comme démarré

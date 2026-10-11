@@ -857,7 +857,7 @@ async function routeTurso(req, res, next) {
     if (path === "/api/esphome/ota" && method === "POST") {
       await requireFleetSession(req);
       const body = await readJson(req);
-      const { deviceIp, jobId, otaPassword } = body;
+      const { deviceIp, jobId } = body;
       
       if (!deviceIp || !jobId) {
         json(res, 400, { error: "deviceIp et jobId requis" });
@@ -876,6 +876,19 @@ async function routeTurso(req, res, next) {
       if (!existsSync(binPath)) {
         json(res, 404, { error: "Firmware bin introuvable" });
         return;
+      }
+      
+      // Lire le mot de passe OTA depuis secrets.yaml du job (s'il existe encore)
+      const { readFile } = await import("node:fs/promises");
+      let otaPassword = "";
+      try {
+        const secretsPath = `/tmp/esphome-builds/${jobId}/secrets.yaml`;
+        const secretsContent = await readFile(secretsPath, "utf-8");
+        const match = secretsContent.match(/ota_password:\s*"([^"]*)"/);
+        if (match) otaPassword = match[1];
+      } catch {
+        // secrets.yaml supprimé, essayer sans mot de passe
+        console.warn(`[OTA] secrets.yaml introuvable pour job ${jobId}`);
       }
       
       // Lancer OTA en arrière-plan avec SSE pour progression

@@ -185,7 +185,7 @@ web_server:
         body: JSON.stringify({
           deviceIp: otaIp.trim(),
           jobId: compileJobId,
-          otaPassword: otaPassword.trim(),
+          // Le serveur récupère le mot de passe OTA depuis secrets.yaml du job
         }),
       });
       
@@ -423,6 +423,10 @@ web_server:
           <div class="modal-box">
             <h3 class="font-bold text-lg mb-4">📡 OTA ESPHome (Wi-Fi)</h3>
             
+            <div class="alert alert-info mb-4">
+              <span>Le mot de passe OTA est généré automatiquement lors de la compilation.</span>
+            </div>
+            
             <div class="form-control mb-4">
               <label class="label">
                 <span class="label-text">Adresse IP de l'ESP</span>
@@ -435,20 +439,9 @@ web_server:
                 onInput={(e) => setOtaIp((e.target as HTMLInputElement).value)}
                 disabled={otaInProgress}
               />
-            </div>
-            
-            <div class="form-control mb-4">
               <label class="label">
-                <span class="label-text">Mot de passe OTA (depuis YAML)</span>
+                <span class="label-text-alt">L'ESP doit être connecté au réseau Wi-Fi configuré</span>
               </label>
-              <input
-                type="password"
-                class="input input-bordered"
-                placeholder="optionnel"
-                value={otaPassword}
-                onInput={(e) => setOtaPassword((e.target as HTMLInputElement).value)}
-                disabled={otaInProgress}
-              />
             </div>
             
             {otaInProgress && (
