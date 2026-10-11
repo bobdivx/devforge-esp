@@ -214,9 +214,9 @@ async function migrate() {
   await seedSpaces(connection);
   await ensureIntegrations(connection);
   await ensureEsphomeCatalog(connection);
+  await seedEsphomeCatalogIfEmpty(connection);
   startLive();
 }
-
 
 async function ensureIntegrations(connection) {
   for (const column of ["ha_url TEXT", "ha_token TEXT"]) {
@@ -237,7 +237,9 @@ async function seedEsphomeCatalogIfEmpty(connection) {
       console.log("📦 Catalogue ESPHome vide, import depuis data/esphome-catalog.json...");
       const { syncCatalog } = await import("./sync-esphome-catalog.mjs");
       const result = await syncCatalog();
-      console.log(`✅ ${result.devices} appareils, ${result.components} composants importés`);
+      console.log(`✅ ${result.devices} appareils, ${result.components} composants importés au démarrage`);
+    } else {
+      console.log(`📦 Catalogue ESPHome : ${devicesCount} appareils déjà présents`);
     }
   } catch (error) {
     console.error("⚠️  Import catalogue ESPHome échoué:", error.message);
@@ -245,21 +247,61 @@ async function seedEsphomeCatalogIfEmpty(connection) {
 }
 
 async function ensureEsphomeCatalog(connection) {
-  // Migration : recréer les tables si elles ont une ancienne structure sans slug
+  // Migration réelle : vérifier schéma et migrer si nécessaire
+  const needsMigration = await checkEsphomeSchemaMigration(connection);
+  
+  if (needsMigration) {
+    console.log("📦 Migration ESPHome: mise à niveau du schéma...");
+    await migrateEsphomeTables(connection);
+  }
+}
+
+async function checkEsphomeSchemaMigration(connection) {
   try {
-    const result = await connection.execute("SELECT slug FROM esphome_components LIMIT 1");
-  } catch (error) {
-    if (error.message && error.message.includes("no column named slug")) {
-      console.log("📦 Migration ESPHome: recréation des tables (ancien schéma détecté)");
-      await connection.executeMultiple(`
-        DROP TABLE IF EXISTS esphome_device_components;
-        DROP TABLE IF EXISTS esphome_components;
-        DROP TABLE IF EXISTS esphome_compile_jobs;
-        DROP TABLE IF EXISTS esphome_devices;
-      `);
+    // Vérifier si esphome_devices existe
+    const devicesInfo = await connection.execute("PRAGMA table_info(esphome_devices)");
+    if (devicesInfo.rows.length === 0) return false; // Table n'existe pas, sera créée
+    
+    // Vérifier présence de la colonne slug
+    const hasSlug = devicesInfo.rows.some(row => String(row.name) === "slug");
+    if (!hasSlug) {
+      console.log("⚠️  Ancienne structure esphome_devices détectée (sans slug)");
+      return true;
     }
+  } catch (error) {
+    // Table n'existe pas encore
+    return false;
   }
   
+  return false;
+}
+
+async function migrateEsphomeTables(connection) {
+  const now = new Date().toISOString();
+  
+  // Renommer anciennes tables
+  try {
+    await connection.execute("ALTER TABLE esphome_devices RENAME TO esphome_devices_old");
+    console.log("  ✓ esphome_devices → esphome_devices_old");
+  } catch (error) {
+    console.log("  → esphome_devices_old déjà ou inexistante");
+  }
+  
+  try {
+    await connection.execute("ALTER TABLE esphome_components RENAME TO esphome_components_old");
+    console.log("  ✓ esphome_components → esphome_components_old");
+  } catch (error) {
+    console.log("  → esphome_components_old déjà ou inexistante");
+  }
+  
+  // Supprimer tables de liaison et jobs (pas de migration nécessaire)
+  await connection.executeMultiple(`
+    DROP TABLE IF EXISTS esphome_device_components;
+    DROP TABLE IF EXISTS esphome_compile_jobs;
+  `);
+  console.log("  ✓ Tables de liaison et jobs supprimées");
+  
+  // Recréer les tables avec le nouveau schéma
   await connection.executeMultiple(`
     CREATE TABLE IF NOT EXISTS esphome_devices (
       id TEXT PRIMARY KEY,
@@ -325,6 +367,7 @@ async function ensureEsphomeCatalog(connection) {
     CREATE INDEX IF NOT EXISTS esphome_compile_jobs_device ON esphome_compile_jobs (device_id);
     CREATE INDEX IF NOT EXISTS esphome_compile_jobs_user ON esphome_compile_jobs (user_id);
   `);
+  console.log("  ✓ Tables recréées avec nouveau schéma");
 }
 
 async function seedSpaces(connection) {

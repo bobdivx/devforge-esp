@@ -34,12 +34,14 @@ async function syncCatalogFromJSON() {
   
   // Import devices par lots de 50
   console.log("📥 Import appareils...");
+  let firstError = null;
+  
   for (let i = 0; i < devices.length; i += 50) {
     const batch = devices.slice(i, Math.min(i + 50, devices.length));
     
     for (const device of batch) {
       try {
-        await connection.execute({
+        const result = await connection.execute({
           sql: `
             INSERT INTO esphome_devices 
             (id, slug, name, brand, device_type, chip, image_url, yaml_content, source_url, description, license, created_at, updated_at)
@@ -71,9 +73,16 @@ async function syncCatalogFromJSON() {
             now,
           ],
         });
-        importedDevices++;
+        
+        // Vérifier que la ligne a bien été écrite
+        if (result.rowsAffected && result.rowsAffected > 0) {
+          importedDevices++;
+        }
       } catch (error) {
         console.error(`  ❌ ${device.slug}:`, error.message);
+        if (!firstError) {
+          firstError = error;
+        }
       }
     }
     
@@ -82,14 +91,29 @@ async function syncCatalogFromJSON() {
     }
   }
   
+  // Vérifier le compte réel en DB
+  const countResult = await connection.execute("SELECT COUNT(*) as count FROM esphome_devices");
+  const actualCount = Number(countResult.rows[0]?.count || 0);
+  console.log(`📊 Vérification : ${actualCount} appareils en DB`);
+  
+  if (firstError) {
+    throw new Error(`Erreurs lors de l'import : ${firstError.message}`);
+  }
+  
+  if (actualCount === 0 && devices.length > 0) {
+    throw new Error("Aucun appareil n'a été importé malgré 0 erreur. Problème de persistence.");
+  }
+  
   // Import components
   console.log("📥 Import composants...");
+  let firstCompError = null;
+  
   for (const comp of components) {
     try {
       const docUrl = `https://esphome.io/components/${comp.category}/${comp.slug}.html`;
       const icon = comp.category === "sensor" ? "📊" : comp.category === "display" ? "📺" : comp.category === "light" ? "💡" : "🔧";
       
-      await connection.execute({
+      const result = await connection.execute({
         sql: `
           INSERT INTO esphome_components 
           (id, slug, name, category, bus, doc_url, icon, created_at, updated_at)
@@ -114,14 +138,29 @@ async function syncCatalogFromJSON() {
           now,
         ],
       });
-      importedComponents++;
+      
+      if (result.rowsAffected && result.rowsAffected > 0) {
+        importedComponents++;
+      }
     } catch (error) {
       console.error(`  ❌ Composant ${comp.slug}:`, error.message);
+      if (!firstCompError) {
+        firstCompError = error;
+      }
     }
   }
   
-  console.log(`✅ Import terminé : ${importedDevices} appareils, ${importedComponents} composants`);
-  return { devices: importedDevices, components: importedComponents };
+  // Vérifier le compte réel
+  const compCountResult = await connection.execute("SELECT COUNT(*) as count FROM esphome_components");
+  const actualCompCount = Number(compCountResult.rows[0]?.count || 0);
+  console.log(`📊 Vérification : ${actualCompCount} composants en DB`);
+  
+  if (firstCompError) {
+    throw new Error(`Erreurs lors de l'import composants : ${firstCompError.message}`);
+  }
+  
+  console.log(`✅ Import terminé : ${actualCount} appareils, ${actualCompCount} composants en DB`);
+  return { devices: actualCount, components: actualCompCount };
 }
 
 // Exécution CLI
