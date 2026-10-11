@@ -1339,15 +1339,26 @@ export async function getEsphomeComponent(slug) {
 
 export async function getCatalogStats() {
   await ensureTurso();
-  const devicesCount = await db().execute("SELECT COUNT(*) as count FROM esphome_devices");
-  const componentsCount = await db().execute("SELECT COUNT(*) as count FROM esphome_components");
-  const brandsCount = await db().execute("SELECT COUNT(DISTINCT brand) as count FROM esphome_devices");
   
-  return {
-    devices: Number(devicesCount.rows[0]?.count || 0),
-    components: Number(componentsCount.rows[0]?.count || 0),
-    brands: Number(brandsCount.rows[0]?.count || 0),
-  };
+  try {
+    const devicesCount = await db().execute("SELECT COUNT(*) as count FROM esphome_devices");
+    const componentsCount = await db().execute("SELECT COUNT(*) as count FROM esphome_components");
+    const brandsCount = await db().execute("SELECT COUNT(DISTINCT brand) as count FROM esphome_devices");
+    
+    return {
+      devices: Number(devicesCount.rows[0]?.count || 0),
+      components: Number(componentsCount.rows[0]?.count || 0),
+      brands: Number(brandsCount.rows[0]?.count || 0),
+    };
+  } catch (error) {
+    console.error("[getCatalogStats] Erreur SQL:", error.message);
+    // Si les tables n'existent pas encore, retourner 0
+    return {
+      devices: 0,
+      components: 0,
+      brands: 0,
+    };
+  }
 }
 
 // Compatibilité : /api/esphome/catalog (îlots EsphomeCatalog / EsphomeDeviceDetail / CataloguePage)
