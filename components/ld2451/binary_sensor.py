@@ -1,7 +1,7 @@
 import esphome.codegen as cg
 from esphome.components import binary_sensor
 import esphome.config_validation as cv
-from esphome.const import DEVICE_CLASS_MOTION
+from esphome.const import DEVICE_CLASS_MOTION, DEVICE_CLASS_PRESENCE
 
 from . import CONF_LD2451_ID, LD2451Component
 
@@ -12,8 +12,10 @@ CONF_APPROACHING = "has_approaching_target"
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(CONF_LD2451_ID): cv.use_id(LD2451Component),
-        cv.Optional(CONF_HAS_TARGET): binary_sensor.binary_sensor_schema(device_class=DEVICE_CLASS_MOTION),
-        cv.Optional(CONF_APPROACHING): binary_sensor.binary_sensor_schema(icon="mdi:arrow-collapse-down"),
+        # Présence : au moins une cible, maintenue `no_target_delay` après la dernière.
+        cv.Optional(CONF_HAS_TARGET): binary_sensor.binary_sensor_schema(device_class=DEVICE_CLASS_PRESENCE),
+        # Une cible approche (octet d'alarme ou sens 00), même maintien.
+        cv.Optional(CONF_APPROACHING): binary_sensor.binary_sensor_schema(device_class=DEVICE_CLASS_MOTION, icon="mdi:arrow-collapse-down"),
     }
 )
 

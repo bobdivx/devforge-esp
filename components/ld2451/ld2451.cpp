@@ -14,6 +14,18 @@ static const uint32_t ACK_TIMEOUT_MS = 500;
 static const uint8_t CFG_ATTEMPTS = 3;
 static const uint32_t CFG_RETRY_MS = 60000;
 static const size_t MAX_BYTES_PER_LOOP = 512;
+static const uint32_t MIN_HOLD_MS = 1500;  // maintien minimal (radar à détection intermittente)
+
+#ifdef USE_SENSOR
+/// Publie seulement si la valeur change (NAN = cible absente, comparé comme une valeur).
+static void publish_changed(sensor::Sensor *s, float &cache, float v) {
+  if (s == nullptr) return;
+  bool same = (std::isnan(v) && std::isnan(cache)) || v == cache;
+  if (same) return;
+  cache = v;
+  s->publish_state(v);
+}
+#endif
 
 static const char *direction_text(uint8_t d) {
   switch (d) {
@@ -36,6 +48,8 @@ void LD2451Component::setup() {
 void LD2451Component::dump_config() {
   ESP_LOGCONFIG(TAG, "HLK-LD2451 (DevForge, protocole HLK V1.03)");
   ESP_LOGCONFIG(TAG, "  Profil appliqué au démarrage : %s", YESNO(this->presence_profile_));
+  ESP_LOGCONFIG(TAG, "  Publication : au plus toutes les %u ms, au changement ; maintien présence %u ms",
+                (unsigned) this->throttle_ms_, (unsigned) this->hold_ms_());
   if (this->presence_profile_) {
     ESP_LOGCONFIG(TAG, "  Portée max : %u m, sens : %s, vitesse min : %u km/h, maintien sans cible : %u s",
                   this->max_distance_, direction_text(this->direction_), this->min_speed_, this->no_target_delay_);
@@ -57,8 +71,7 @@ void LD2451Component::loop() {
       case Event::DATA:
         this->frames_ok_++;
         this->window_ok_++;
-        this->last_frame_ = now;
-        this->handle_frame_(&this->parser_.frame());
+        this->handle_frame_(this->parser_.frame());
         break;
       case Event::ACK:
         this->frames_ok_++;
@@ -104,8 +117,9 @@ void LD2451Component::loop() {
     this->start_profile_();
   }
 
-  // Plus de trame depuis 3 s : plus de cible.
-  if (this->last_count_ > 0 && this->last_frame_ != 0 && now - this->last_frame_ > 3000) this->handle_frame_(nullptr);
+  // Présence (maintien) évaluée à chaque tour, cibles publiées au plus une fois par throttle.
+  this->update_presence_(now);
+  if (now - this->last_publish_ >= this->throttle_ms_) this->publish_targets_(now);
 
   if (now - this->last_report_ >= REPORT_INTERVAL_MS) {
     this->last_report_ = now;
@@ -252,34 +266,118 @@ void LD2451Component::set_config_status_(const std::string &text) {
 
 // ─── Cibles ─────────────────────────────────────────────────────────────────────────────────
 
-void LD2451Component::handle_frame_(const Frame *frame) {
-  int count = frame == nullptr ? 0 : frame->count;
-  if (frame != nullptr && count > 0 && this->frames_logged_ < 5) {
-    this->frames_logged_++;
-    const Target &t = frame->targets[0];
-    ESP_LOGI(TAG, "Trame : %d cible(s), alarme=%s ; cible 1 : %d°, %u m, %u km/h, %s, SNR %u", count,
-             YESNO(frame->alarm), t.angle, t.distance, t.speed, t.approaching ? "approche" : "s'éloigne", t.snr);
+uint32_t LD2451Component::hold_ms_() const {
+  uint32_t ms = (uint32_t) this->no_target_delay_ * 1000;
+  return ms < MIN_HOLD_MS ? MIN_HOLD_MS : ms;
+}
+
+void LD2451Component::set_enabled(bool on) {
+  if (on == this->enabled_) return;
+  this->enabled_ = on;
+  ESP_LOGI(TAG, "Détection %s", on ? "activée" : "coupée : présence forcée à off, rien n'est publié");
+  if (!on) {
+    // Dernière publication : tout à « rien », puis silence jusqu'à la réactivation.
+    this->seen_target_ = false;
+    this->seen_approach_ = false;
+    for (uint8_t i = 0; i < MAX_TARGETS; i++) this->slot_seen_[i] = 0;
+    this->window_count_ = 0;
+    uint32_t now = millis();
+    this->enabled_ = true;  // le temps de publier l'état « rien »
+    this->update_presence_(now);
+    this->publish_targets_(now);
+    this->enabled_ = false;
   }
+}
+
+void LD2451Component::handle_frame_(const Frame &frame) {
+  if (!this->enabled_) return;
   uint32_t now = millis();
-  // Publication limitée à 2 Hz, sauf changement du nombre de cibles.
-  if (count == this->last_count_ && now - this->last_publish_ < 500) return;
-  if (count != this->last_count_) ESP_LOGD(TAG, "Cibles : %d", count);
-  this->last_publish_ = now;
-  this->last_count_ = count;
-#ifdef USE_SENSOR
-  if (this->target_count_ != nullptr) this->target_count_->publish_state(count);
-  for (uint8_t i = 0; i < MAX_TARGETS; i++) {
-    bool on = i < count;
-    const Target *t = on ? &frame->targets[i] : nullptr;
-    if (this->distance_[i] != nullptr) this->distance_[i]->publish_state(on ? (float) t->distance : NAN);
-    if (this->speed_[i] != nullptr) this->speed_[i]->publish_state(on ? (float) t->speed : NAN);
-    if (this->angle_[i] != nullptr) this->angle_[i]->publish_state(on ? (float) t->angle : NAN);
+  int count = frame.count;
+  if (count > 0 && this->frames_logged_ < 5) {
+    this->frames_logged_++;
+    const Target &t = frame.targets[0];
+    ESP_LOGI(TAG, "Trame : %d cible(s), alarme=%s ; cible 1 : %d°, %u m, %u km/h, %s, SNR %u", count,
+             YESNO(frame.alarm), t.angle, t.distance, t.speed, t.approaching ? "approche" : "s'éloigne", t.snr);
   }
-#endif
+  if (count > this->window_count_) this->window_count_ = count;
+  if (count == 0) return;
+  this->last_target_ms_ = now;
+  this->seen_target_ = true;
+  bool approach = frame.alarm;
+  for (uint8_t i = 0; i < count && i < MAX_TARGETS; i++) {
+    this->slot_[i] = frame.targets[i];
+    this->slot_seen_[i] = now;
+    if (frame.targets[i].approaching) approach = true;
+  }
+  // « Cible qui approche » : octet d'alarme du radar OU une cible dont l'octet de sens vaut 00.
+  if (approach) {
+    this->last_approach_ms_ = now;
+    this->seen_approach_ = true;
+  }
+  this->update_presence_(now);
+}
+
+void LD2451Component::update_presence_(uint32_t now) {
+  if (!this->enabled_) return;
+  uint32_t hold = this->hold_ms_();
+  // Hystérésis : vraie dès la première cible, fausse seulement après `hold` sans aucune cible.
+  bool present = this->seen_target_ && now - this->last_target_ms_ < hold;
+  bool approach = present && this->seen_approach_ && now - this->last_approach_ms_ < hold;
+  if (!present) this->seen_target_ = false;
+  if (!approach) this->seen_approach_ = false;
+  if ((int8_t) present != this->presence_pub_) {
+    this->presence_pub_ = present;
+    ESP_LOGD(TAG, "Présence : %s", present ? "oui" : "non");
 #ifdef USE_BINARY_SENSOR
-  if (this->has_target_ != nullptr) this->has_target_->publish_state(count > 0);
-  if (this->approaching_ != nullptr) this->approaching_->publish_state(frame != nullptr && frame->alarm);
+    if (this->has_target_ != nullptr) this->has_target_->publish_state(present);
 #endif
+  }
+  if ((int8_t) approach != this->approach_pub_) {
+    this->approach_pub_ = approach;
+#ifdef USE_BINARY_SENSOR
+    if (this->approaching_ != nullptr) this->approaching_->publish_state(approach);
+#endif
+  }
+}
+
+void LD2451Component::publish_targets_(uint32_t now) {
+  this->last_publish_ = now;
+  if (!this->enabled_) return;
+  uint32_t hold = this->hold_ms_();
+  // Nombre de cibles : maximum vu sur la fenêtre (une trame vide entre deux détections ne fait pas « 0 »).
+  int count = this->window_count_ < 0 ? (this->last_count_ < 0 ? -1 : 0) : this->window_count_;
+  this->window_count_ = -1;
+  if (count >= 0 && count != this->last_count_) ESP_LOGD(TAG, "Cibles : %d", count);
+  if (count >= 0) this->last_count_ = count;
+#ifdef USE_SENSOR
+  if (count >= 0) publish_changed(this->target_count_, this->count_pub_, (float) count);
+#endif
+  for (uint8_t i = 0; i < MAX_TARGETS; i++) {
+    bool on = this->slot_seen_[i] != 0 && now - this->slot_seen_[i] < hold;
+    if (!on) this->slot_seen_[i] = 0;
+    const Target &t = this->slot_[i];
+#ifdef USE_SENSOR
+    float x = NAN, y = NAN;
+    if (on) {
+      float rad = t.angle * (float) M_PI / 180.0f;
+      // Repère du radar : x vers la droite (angle positif), y droit devant ; arrondi à 0,1 m.
+      x = roundf(t.distance * sinf(rad) * 10.0f) / 10.0f;
+      y = roundf(t.distance * cosf(rad) * 10.0f) / 10.0f;
+    }
+    publish_changed(this->distance_[i], this->dist_pub_[i], on ? (float) t.distance : NAN);
+    publish_changed(this->speed_[i], this->speed_pub_[i], on ? (float) t.speed : NAN);
+    publish_changed(this->angle_[i], this->angle_pub_[i], on ? (float) t.angle : NAN);
+    publish_changed(this->x_[i], this->x_pub_[i], x);
+    publish_changed(this->y_[i], this->y_pub_[i], y);
+#endif
+#ifdef USE_TEXT_SENSOR
+    int8_t dir = on ? (t.approaching ? 1 : 0) : -1;
+    if (this->direction_text_[i] != nullptr && dir != this->dir_pub_[i]) {
+      this->dir_pub_[i] = dir;
+      this->direction_text_[i]->publish_state(dir == 1 ? "approche" : dir == 0 ? "s'éloigne" : "aucune");
+    }
+#endif
+  }
 }
 
 }  // namespace ld2451

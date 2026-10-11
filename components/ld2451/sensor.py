@@ -22,7 +22,9 @@ CONF_TARGET_COUNT = "target_count"
 CONF_BYTES_RECEIVED = "bytes_received"
 CONF_FRAMES_VALID = "frames_valid"
 CONF_FRAMES_INVALID = "frames_invalid"
-MAX_TARGETS = 3
+MAX_TARGETS = 5
+CONF_X = "x"
+CONF_Y = "y"
 
 TARGET_SCHEMA = cv.Schema(
     {
@@ -33,8 +35,16 @@ TARGET_SCHEMA = cv.Schema(
         cv.Optional(CONF_SPEED): sensor.sensor_schema(
             unit_of_measurement=UNIT_KILOMETER_PER_HOUR, accuracy_decimals=0, device_class=DEVICE_CLASS_SPEED, state_class=STATE_CLASS_MEASUREMENT
         ),
+        # Angle négatif = cible à gauche du radar.
         cv.Optional(CONF_ANGLE): sensor.sensor_schema(
-            unit_of_measurement=UNIT_DEGREES, accuracy_decimals=0, state_class=STATE_CLASS_MEASUREMENT
+            unit_of_measurement=UNIT_DEGREES, accuracy_decimals=0, state_class=STATE_CLASS_MEASUREMENT, icon="mdi:angle-acute"
+        ),
+        # Position calculée (repère du radar : x vers la droite, y droit devant), 0,1 m.
+        cv.Optional(CONF_X): sensor.sensor_schema(
+            unit_of_measurement=UNIT_METER, accuracy_decimals=1, device_class=DEVICE_CLASS_DISTANCE, state_class=STATE_CLASS_MEASUREMENT, icon="mdi:axis-x-arrow"
+        ),
+        cv.Optional(CONF_Y): sensor.sensor_schema(
+            unit_of_measurement=UNIT_METER, accuracy_decimals=1, device_class=DEVICE_CLASS_DISTANCE, state_class=STATE_CLASS_MEASUREMENT, icon="mdi:axis-y-arrow"
         ),
     }
 )
@@ -73,6 +83,10 @@ async def to_code(config):
             cg.add(hub.set_speed_sensor(i, await sensor.new_sensor(target[CONF_SPEED])))
         if CONF_ANGLE in target:
             cg.add(hub.set_angle_sensor(i, await sensor.new_sensor(target[CONF_ANGLE])))
+        if CONF_X in target:
+            cg.add(hub.set_x_sensor(i, await sensor.new_sensor(target[CONF_X])))
+        if CONF_Y in target:
+            cg.add(hub.set_y_sensor(i, await sensor.new_sensor(target[CONF_Y])))
     if CONF_BYTES_RECEIVED in config:
         cg.add(hub.set_bytes_received_sensor(await sensor.new_sensor(config[CONF_BYTES_RECEIVED])))
     if CONF_FRAMES_VALID in config:

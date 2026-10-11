@@ -20,7 +20,12 @@ Utilisation :
     max_distance: 100      # m (10-255)
     direction: both        # both | approaching | away
     min_speed: 0           # km/h (0-120)
-    no_target_delay: 5s    # maintien après disparition de la cible (0-255 s)
+    no_target_delay: 5s    # maintien après disparition de la cible (0-255 s) : radar ET présence
+    throttle: 500ms        # publication des cibles au plus toutes les 500 ms, seulement au changement
+
+Réglages en direct depuis Home Assistant (sans recompiler) : des entités template appellent
+id(radar).set_max_distance(x), set_direction(), set_min_speed(), set_no_target_delay(),
+set_enabled() puis id(radar).update_profile() ; apply_profile() renvoie le profil tout de suite.
 """
 import esphome.codegen as cg
 from esphome.components import uart
@@ -38,6 +43,7 @@ CONF_MIN_SPEED = "min_speed"
 CONF_NO_TARGET_DELAY = "no_target_delay"
 CONF_TRIGGER_COUNT = "trigger_count"
 CONF_SNR_THRESHOLD = "snr_threshold"
+CONF_THROTTLE = "throttle"
 
 DIRECTIONS = {"away": 0, "approaching": 1, "both": 2}
 
@@ -77,6 +83,9 @@ CONFIG_SCHEMA = (
             cv.Optional(CONF_NO_TARGET_DELAY, default="5s"): cv.All(
                 cv.positive_time_period_seconds, cv.Range(max=cv.TimePeriod(seconds=255))
             ),
+            cv.Optional(CONF_THROTTLE, default="500ms"): cv.All(
+                cv.positive_time_period_milliseconds, cv.Range(min=cv.TimePeriod(milliseconds=100), max=cv.TimePeriod(seconds=60))
+            ),
             # Sensibilité (commande 0x0003), envoyée seulement si l'une des deux clés est présente.
             cv.Optional(CONF_TRIGGER_COUNT): cv.int_range(min=1, max=10),
             cv.Optional(CONF_SNR_THRESHOLD): _snr,
@@ -100,5 +109,6 @@ async def to_code(config):
     cg.add(var.set_direction(config[CONF_DIRECTION]))
     cg.add(var.set_min_speed(config[CONF_MIN_SPEED]))
     cg.add(var.set_no_target_delay(config[CONF_NO_TARGET_DELAY].total_seconds))
+    cg.add(var.set_throttle(config[CONF_THROTTLE].total_milliseconds))
     if CONF_TRIGGER_COUNT in config or CONF_SNR_THRESHOLD in config:
         cg.add(var.set_sensitivity(config.get(CONF_TRIGGER_COUNT, 1), config.get(CONF_SNR_THRESHOLD, 0)))

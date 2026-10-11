@@ -2,6 +2,7 @@
 //   tests/ld2451/run.sh   (ou : c++ -std=c++17 -Istubs -I../../components/ld2451 test_ld2451.cpp ../../components/ld2451/ld2451.cpp)
 // Trames tirées du protocole HLK-LD2451 V1.03 (exemples officiels) et du flux réel du radar.
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -35,6 +36,13 @@ static const Bytes EMPTY_FRAME = {0xF4, 0xF3, 0xF2, 0xF1, 0x00, 0x00, 0xF8, 0xF7
 // Une personne à 3 m, -5°, qui s'approche à 4 km/h, SNR 40 ; alarme « cible qui approche ».
 static const Bytes PERSON_FRAME = {0xF4, 0xF3, 0xF2, 0xF1, 0x07, 0x00, 0x01, 0x01, 0x7B, 0x03,
                                    0x00, 0x04, 0x28, 0xF8, 0xF7, 0xF6, 0xF5};
+
+// Une voiture à 12 m, +20°, qui s'éloigne à 18 km/h ; alarme 0.
+static const Bytes AWAY_FRAME = {0xF4, 0xF3, 0xF2, 0xF1, 0x07, 0x00, 0x01, 0x00, 0x94, 0x0C,
+                                 0x01, 0x12, 0x30, 0xF8, 0xF7, 0xF6, 0xF5};
+// Cible qui approche selon l'octet de sens (00) alors que l'octet d'alarme vaut 0.
+static const Bytes APPROACH_NO_ALARM = {0xF4, 0xF3, 0xF2, 0xF1, 0x07, 0x00, 0x01, 0x00, 0x80, 0x08,
+                                        0x00, 0x0A, 0x30, 0xF8, 0xF7, 0xF6, 0xF5};
 
 static std::vector<Event> feed_all(FrameParser &p, const Bytes &b, int *data = nullptr) {
   std::vector<Event> ev;
@@ -166,10 +174,14 @@ struct FakeRadar {
 struct Rig {
   LD2451Component comp;
   FakeRadar radar;
-  sensor::Sensor count, dist, speed, angle, bytes, ok, bad;
+  sensor::Sensor count, dist, speed, angle, x, y, bytes, ok, bad, dist5;
   binary_sensor::BinarySensor presence, approaching;
-  text_sensor::TextSensor last, cfg;
+  text_sensor::TextSensor last, cfg, dir;
   Rig() {
+    comp.set_x_sensor(0, &x);
+    comp.set_y_sensor(0, &y);
+    comp.set_distance_sensor(4, &dist5);
+    comp.set_direction_text_sensor(0, &dir);
     comp.set_target_count_sensor(&count);
     comp.set_distance_sensor(0, &dist);
     comp.set_speed_sensor(0, &speed);
@@ -183,10 +195,11 @@ struct Rig {
     comp.set_radar_config_text_sensor(&cfg);
   }
   /// Avance le temps par pas de 10 ms ; le radar envoie `frame` toutes les 100 ms (sauf en mode config).
-  void run(uint32_t ms, const Bytes *frame) {
+  void run(uint32_t ms, const Bytes *frame, const Bytes *alt = nullptr) {
     for (uint32_t t = 0; t < ms; t += 10) {
       g_fake_millis += 10;
-      if (frame && !radar.config_mode && g_fake_millis % 100 == 0) comp.rx.insert(comp.rx.end(), frame->begin(), frame->end());
+      const Bytes *f = (alt && (g_fake_millis / 100) % 2) ? alt : frame;
+      if (f && !radar.config_mode && g_fake_millis % 100 == 0) comp.rx.insert(comp.rx.end(), f->begin(), f->end());
       comp.loop();
       radar.process(comp);
     }
@@ -226,6 +239,8 @@ static void test_component_ok() {
   rig.run(1000, &PERSON_FRAME);
   CHECK(rig.count.state == 1 && rig.presence.state && rig.approaching.state);
   CHECK(rig.dist.state == 3 && rig.speed.state == 4 && rig.angle.state == -5);
+  CHECK(std::fabs(rig.x.state - -0.3f) < 0.01f && std::fabs(rig.y.state - 3.0f) < 0.01f && rig.dir.state == "approche");
+  CHECK(std::isnan(rig.dist5.state));
   rig.run(600, &DOC_FRAME);
   CHECK(rig.count.state == 3 && rig.dist.state == 40 && rig.angle.state == 10 && rig.speed.state == 60);
 
@@ -276,11 +291,75 @@ static void test_component_noise() {
   CHECK(rig.radar.commands.empty());
 }
 
+static void test_presence_hold() {
+  puts("Présence : détection intermittente (1 trame sur 2 vide) → présence et cible tenues, pas de clignotement");
+  g_logs.clear();
+  g_fake_millis = 20000;
+  Rig rig;
+  rig.comp.set_presence_profile(false);
+  rig.comp.setup();
+  rig.run(1000, &EMPTY_FRAME);
+  CHECK(rig.presence.has_state && !rig.presence.state && rig.count.state == 0);
+  int dist_pubs = rig.dist.count;
+  rig.run(1000, &AWAY_FRAME);
+  bool always = true, never_nan = true;
+  for (int k = 0; k < 100; k++) {
+    rig.run(100, &AWAY_FRAME, &EMPTY_FRAME);
+    always = always && rig.presence.state;
+    never_nan = never_nan && !std::isnan(rig.dist.state);
+  }
+  CHECK(always && never_nan);
+  CHECK(rig.count.state == 1);
+  CHECK(!rig.approaching.state && rig.dir.state == "s'éloigne");
+  CHECK(rig.dist.state == 12 && rig.speed.state == 18 && rig.angle.state == 20);
+  CHECK(std::fabs(rig.x.state - 4.1f) < 0.01f && std::fabs(rig.y.state - 11.3f) < 0.01f);
+  // Mise à jour seulement au changement : 11 s de trames → une poignée de publications, pas 110.
+  CHECK(rig.dist.count - dist_pubs <= 3);
+
+  puts("Présence : maintien no_target_delay (5 s) puis retour à « rien », cibles à « — » au même moment");
+  rig.run(4500, &EMPTY_FRAME);
+  CHECK(rig.presence.state && rig.dist.state == 12);
+  rig.run(1000, &EMPTY_FRAME);
+  CHECK(!rig.presence.state && std::isnan(rig.dist.state) && rig.count.state == 0 && rig.dir.state == "aucune");
+
+  puts("Approche : octet de sens 00 suffit, même avec l'octet d'alarme à 0");
+  rig.run(600, &APPROACH_NO_ALARM);
+  CHECK(rig.presence.state && rig.approaching.state);
+
+  puts("Délai sans cible modifié en direct (2 s)");
+  rig.comp.set_no_target_delay(2);
+  rig.run(2200, &EMPTY_FRAME);
+  CHECK(!rig.presence.state && !rig.approaching.state);
+
+  puts("Détection coupée : présence forcée à off, plus aucune publication ; réactivée : reprise");
+  rig.run(600, &PERSON_FRAME);
+  CHECK(rig.presence.state);
+  rig.comp.set_enabled(false);
+  CHECK(!rig.presence.state && !rig.approaching.state && rig.count.state == 0 && std::isnan(rig.dist.state));
+  int pubs = rig.count.count + rig.dist.count;
+  rig.run(3000, &PERSON_FRAME);
+  CHECK(!rig.presence.state && rig.count.count + rig.dist.count == pubs);
+  rig.comp.set_enabled(true);
+  rig.run(600, &PERSON_FRAME);
+  CHECK(rig.presence.state && rig.count.state == 1 && rig.dist.state == 3);
+
+  puts("Profil modifié en direct (number/select) → renvoyé au radar une seule fois");
+  int sets = count_cmd(rig.radar, CMD_SET_DETECTION);
+  rig.comp.set_max_distance(40);
+  rig.comp.update_profile();
+  rig.comp.set_direction(1);
+  rig.comp.update_profile();
+  rig.run(1500, &PERSON_FRAME);
+  CHECK(count_cmd(rig.radar, CMD_SET_DETECTION) == sets + 1);
+  CHECK(rig.radar.params[0] == 40 && rig.radar.params[1] == 1 && rig.radar.params[3] == 2);
+}
+
 int main() {
   test_parser();
   test_component_ok();
   test_component_silent();
   test_component_noise();
+  test_presence_hold();
   if (failures) {
     printf("%d échec(s)\n", failures);
     return 1;
