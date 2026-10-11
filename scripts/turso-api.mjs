@@ -151,6 +151,7 @@ function isApiPath(path) {
     path === "/api/esphome/catalog" ||
     path === "/api/esphome/catalog/stats" ||
     path === "/api/esphome/catalog/sync" ||
+    path === "/api/esphome/catalog/import/status" ||
     path.startsWith("/api/esphome/devices/") ||
     path.startsWith("/api/esphome/components/") ||
     path === "/api/esphome/compile" ||
@@ -662,18 +663,36 @@ async function routeTurso(req, res, next) {
       return;
     }
     
+    if (path === "/api/esphome/catalog/import/status" && method === "GET") {
+      const { getImportState } = await import("./esphome-catalog-state.mjs");
+      json(res, 200, getImportState());
+      return;
+    }
+    
     if (path === "/api/esphome/catalog/sync" && method === "POST") {
-      const { syncCatalog } = await import("./sync-esphome-catalog.mjs");
+      const { getImportState } = await import("./esphome-catalog-state.mjs");
+      const state = getImportState();
       
-      try {
-        console.log("🚀 Synchronisation du catalogue ESPHome (JSON local)...");
-        const result = await syncCatalog();
-        console.log(`✅ Synchronisation terminée : ${result.devices} appareils, ${result.components} composants`);
-        json(res, 200, { ok: true, ...result });
-      } catch (error) {
-        console.error("❌ Erreur synchronisation:", error);
-        json(res, 500, { error: error.message });
+      if (state.status === "importing") {
+        json(res, 409, { error: "Import déjà en cours", state });
+        return;
       }
+      
+      // Lancer en arrière-plan
+      (async () => {
+        try {
+          console.log("🚀 Import catalogue ESPHome...");
+          const { syncCatalogWithYield } = await import("./sync-esphome-catalog-v2.mjs");
+          const result = await syncCatalogWithYield();
+          console.log(`✅ Import OK : ${result.devices} devices, ${result.components} components`);
+        } catch (error) {
+          console.error("❌ Erreur import:", error);
+          const { setImportState } = await import("./esphome-catalog-state.mjs");
+          setImportState({ status: "error", error: error.message, completedAt: new Date().toISOString() });
+        }
+      })();
+      
+      json(res, 202, { message: "Import démarré en arrière-plan", checkStatus: "/api/esphome/catalog/import/status" });
       return;
     }
     

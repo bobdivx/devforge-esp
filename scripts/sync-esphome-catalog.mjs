@@ -9,8 +9,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { ensureTurso, db } from "./turso-store.mjs";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
+import { setImportState } from "./esphome-catalog-state.mjs";
 
 const CATALOG_JSON = join(process.cwd(), "data/esphome-catalog.json");
+const BATCH_SIZE = 50;
 
 async function syncCatalogFromJSON() {
   await ensureTurso();
@@ -20,6 +23,17 @@ async function syncCatalogFromJSON() {
     throw new Error(`Fichier catalogue introuvable : ${CATALOG_JSON}`);
   }
   
+  setImportState({
+    status: "importing",
+    progress: 0,
+    total: 0,
+    devicesImported: 0,
+    componentsImported: 0,
+    error: null,
+    startedAt: new Date().toISOString(),
+    completedAt: null,
+  });
+  
   console.log("📥 Chargement du catalogue...");
   const raw = readFileSync(CATALOG_JSON, "utf-8");
   console.log(`📄 Fichier : ${CATALOG_JSON} (${(raw.length / 1024 / 1024).toFixed(2)} MB)`);
@@ -27,6 +41,8 @@ async function syncCatalogFromJSON() {
   const { devices, components, version } = catalogData;
   
   console.log(`📦 ${devices.length} appareils, ${components.length} composants (version ${version})`);
+  
+  setImportState({ total: devices.length + components.length });
   
   const now = new Date().toISOString();
   let importedDevices = 0;
@@ -77,9 +93,16 @@ async function syncCatalogFromJSON() {
       }
     }
     
-    if ((i + 50) % 100 === 0 || i + 50 >= devices.length) {
+    if ((i + BATCH_SIZE) % 100 === 0 || i + BATCH_SIZE >= devices.length) {
       console.log(`  ⏳ ${importedDevices}/${devices.length}...`);
+      setImportState({
+        progress: Math.round((importedDevices / (devices.length + components.length)) * 100),
+        devicesImported: importedDevices,
+      });
     }
+    
+    // Yield à la boucle d'événements entre chaque lot
+    await setImmediate();
   }
   
   // Import components
