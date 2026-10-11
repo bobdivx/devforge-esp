@@ -1,0 +1,105 @@
+INFO ESPHome 2026.9.1
+INFO Reading configuration b2.yaml...
+WARNING 'ota' password wastes significant flash and RAM (about 3.5 KB and 60 bytes plus the password on the heap): the device already offers encryption with the 'api' encryption key, which authenticates any uploader that takes it, and a password only matters for uploaders without encryption support; remove 'password' and add 'encryption' under 'ota' so uploads use the key and encryption is required
+INFO Core config or version changed, cleaning build files...
+INFO Deleting /tmp/fx/esp8266/.esphome/build/prise-test
+INFO Deleting /tmp/fx/esp8266/.esphome/idedata/prise-test.json
+INFO Generating C++ source...
+INFO Compiling app... Build path: /tmp/fx/esp8266/.esphome/build/prise-test
+INFO Installing 2 PlatformIO package(s) with 2 extraction worker(s): noise-c@0.1.30, libsodium@1.10021.11
+Library Manager: Installing esphome/noise-c @ 0.1.30
+Library Manager: Installing esphome/libsodium @ 1.10021.11
+Unpacking...
+Unpacking...
+Library Manager: noise-c@0.1.30 has been installed!
+Library Manager: libsodium@1.10021.11 has been installed!
+Processing [36m[1mprise-test[0m (board: d1_mini; framework: arduino; platform: platformio/espressif8266@4.2.1)
+[1m--------------------------------------------------------------------------------[0m
+[0mHARDWARE: ESP8266 80MHz, 80KB RAM, 4MB Flash
+[0mESPHome: Excluding Updater.cpp from build (using native OTA backend)
+[0mESPHome: Excluding core_esp8266_waveform_phase.cpp from build (waveform not required)
+[0mESPHome: Excluding core_esp8266_waveform_pwm.cpp from build (waveform not required)
+[0mDependency Graph
+[0m|-- ESP8266WiFi @ 1.0
+[0m|-- ESP8266mDNS @ 1.2
+[0m|-- noise-c @ 0.1.30
+[0m|-- libsodium @ 1.10021.11
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/api_buffer.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/api_connection.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/api_frame_helper.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/api_frame_helper_noise.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/api_overflow_buffer.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/api_pb2.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/api_pb2_service.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/api_server.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/list_entities.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/proto.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/subscribe_state.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/dht/dht.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/core.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/crash_handler.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/gpio.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/hal.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/helpers.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/lwip_glue_stubs.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/preferences.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/printf_stubs.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/waveform_stubs.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esphome/ota/ota_esphome.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esphome/ota/ota_esphome_noise.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/gpio/switch/gpio_switch.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/logger/logger.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/logger/logger_esp8266.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/md5/md5.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/mdns/mdns_component.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/mdns/mdns_esp8266.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/network/network_component.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/network/util.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/noise/noise.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/noise/noise_handshake.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/ota/ota_backend.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/ota/ota_backend_esp8266.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/safe_mode/safe_mode.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/sensor/sensor.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/sha256/sha256.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/socket/lwip_raw_tcp_impl.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/socket/socket.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/switch/switch.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/wifi/wifi_component.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/wifi/wifi_component_esp8266.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/alloc_helpers.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/application.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/build_info_data.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/color.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/component.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/component_iterator.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/controller_registry.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/entity_base.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/gpio.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/helpers.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/log.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/scheduler.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/time.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/time_64.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/util.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/wake/wake_esp8266.cpp.o
+[0mCompiling .pioenvs/prise-test/src/main.cpp.o
+[0mGenerating LD script .pioenvs/prise-test/ld/local.eagle.app.v6.common.ld
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/BearSSLHelpers.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/CertStoreBearSSL.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/ESP8266WiFi.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/ESP8266WiFiAP.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/ESP8266WiFiGeneric.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/ESP8266WiFiGratuitous.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/ESP8266WiFiMulti.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/ESP8266WiFiSTA-WPS.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/ESP8266WiFiSTA.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/ESP8266WiFiScan.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/WiFiClient.cpp.o
+[33mb2.yaml: In lambda function:
+[0m[31mb2.yaml:31:15: error: 'fonction_inconnue' was not declared in this scope
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/WiFiClientSecureBearSSL.cpp.o
+[0m[31m*** [.pioenvs/prise-test/src/main.cpp.o] Error 1
+[0m========================== [[31m[1mFAILED[0m] Took 9.28 seconds ==========================[0m
+[0m
+

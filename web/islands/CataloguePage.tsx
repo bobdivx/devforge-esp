@@ -145,6 +145,25 @@ export default function CataloguePage() {
     );
   }
 
+  // Création depuis un modèle : une page, pas une modale (le flash se fait en ligne dans ce panneau).
+  if (showWizard && selectedDevice) {
+    return (
+      <div class="min-h-screen bg-base-200">
+        <div class="container mx-auto px-4 py-6">
+          <EsphomeWizard
+            device={selectedDevice}
+            onClose={() => {
+              setShowWizard(false);
+              const url = new URL(window.location.href);
+              url.searchParams.delete("template");
+              window.history.pushState({}, "", url);
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div class="min-h-screen bg-base-200">
       {/* Header */}
@@ -375,7 +394,6 @@ export default function CataloguePage() {
                   const url = new URL(window.location.href);
                   url.searchParams.set("template", selectedDevice.slug);
                   window.history.pushState({}, "", url);
-                  handleCloseDetail();
                 }}
               >
                 <span>🚀</span>
@@ -403,15 +421,6 @@ export default function CataloguePage() {
         </div>
       )}
 
-      {/* Wizard de création */}
-      {showWizard && (
-        <EsphomeWizard
-          device={selectedDevice}
-          onClose={() => {
-            setShowWizard(false);
-          }}
-        />
-      )}
     </div>
   );
 }

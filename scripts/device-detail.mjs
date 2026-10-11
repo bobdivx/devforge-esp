@@ -50,7 +50,6 @@ export async function readDeviceDesk(id) {
     mqttHost: fresh.mqtt_host ? String(fresh.mqtt_host) : null,
     gpioMap: parseJson(fresh.gpio_map, null),
     wifi,
-    yaml: typeof meta.yaml === "string" ? meta.yaml : "",
     notes: typeof meta.notes === "string" ? meta.notes : "",
     localUrl: typeof meta.localUrl === "string" ? meta.localUrl : "",
     deviceToken: typeof meta.deviceToken === "string" ? meta.deviceToken : "",

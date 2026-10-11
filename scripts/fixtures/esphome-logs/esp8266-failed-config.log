@@ -1,0 +1,13 @@
+INFO ESPHome 2026.9.1
+INFO Reading configuration broken.yaml...
+Failed config
+
+interval: [source broken.yaml:27]
+  - interval: 10s
+    then: 
+      - 
+        Couldn't find ID 'inexistant'. Please check you have defined an ID with that name in your configuration.
+        lambda: !lambda |-
+          id(inexistant).publish_state(42);
+    startup_delay: 0s
+

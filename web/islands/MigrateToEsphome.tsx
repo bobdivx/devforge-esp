@@ -24,7 +24,7 @@ export function MigrateToEsphome({
   onMigrated,
   onEditYaml,
 }: {
-  device: { id: string; deviceKey: string; chip: string; esphomeYaml?: string; yamlVersion?: number | null; ip?: string | null; wifiId?: string | null };
+  device: { id: string; name?: string; deviceKey: string; chip: string; esphomeYaml?: string; yamlVersion?: number | null; ip?: string | null; wifiId?: string | null };
   onMigrated: () => void;
   onEditYaml: () => void;
 }) {
@@ -57,13 +57,14 @@ export function MigrateToEsphome({
     });
   }
 
-  async function confirm(mode: "usb" | "ota") {
+  async function confirm(mode: "usb" | "ota", reload = false) {
     await apiJson(`/api/devices/${encodeURIComponent(device.id)}`, {
       method: "PATCH",
       body: JSON.stringify({ meta: { firmware: "esphome", migratedToEsphome: new Date().toISOString(), wifiId: wifiId || undefined } }),
     });
     setDone(mode === "usb" ? "Firmware ESPHome flashé par USB." : "Migration confirmée.");
-    onMigrated();
+    // Flash depuis le panneau : il affiche la fin (en ligne, Ouvrir le Live) ; recharger la fiche le démonterait.
+    if (reload) onMigrated();
   }
 
   async function legacyOta() {
@@ -129,6 +130,8 @@ export function MigrateToEsphome({
             build={build}
             onCompile={() => void compile()}
             compileLabel="Compiler le YAML"
+            deviceName={device.name || device.deviceKey}
+            defaultErase
             onFlashed={(mode) => void confirm(mode)}
             otaSlot={
               <div class={`record-tile ${ready ? "" : "opacity-60"}`}>
@@ -157,7 +160,7 @@ export function MigrateToEsphome({
         </li>
       </ol>
       {ota.msg && !done ? (
-        <button class="btn btn-primary min-h-11 w-fit rounded-2xl" type="button" onClick={() => void confirm("ota")}>
+        <button class="btn btn-primary min-h-11 w-fit rounded-2xl" type="button" onClick={() => void confirm("ota", true)}>
           <Check size={16} aria-hidden="true" /> La carte a redémarré sous ESPHome
         </button>
       ) : null}

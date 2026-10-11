@@ -1,0 +1,310 @@
+INFO ESPHome 2026.9.1
+INFO Reading configuration plug.yaml...
+WARNING 'ota' password wastes significant flash and RAM (about 3.5 KB and 60 bytes plus the password on the heap): the device already offers encryption with the 'api' encryption key, which authenticates any uploader that takes it, and a password only matters for uploaders without encryption support; remove 'password' and add 'encryption' under 'ota' so uploads use the key and encryption is required
+INFO Core config or version changed, cleaning build files...
+INFO Generating C++ source...
+INFO Compiling app... Build path: /tmp/fx/esp8266/.esphome/build/prise-test
+Platform Manager: Installing platformio/espressif8266 @ 4.2.1
+Downloading 0% 10% 20% 30% 40%
+Unpacking 0% 10% 20% 30% 40% 50% 60% 70% 80% 90% 100%
+Platform Manager: espressif8266@4.2.1 has been installed!
+INFO Prefetching 7 PlatformIO package(s): toolchain-xtensa@2.100300.220621, framework-arduinoespressif8266@3.30102.0, tool-esptool@1.413.0, tool-esptoolpy@1.30000.201119, tool-scons@4.40801.0, noise-c@0.1.30, libsodium@1.10021.11
+INFO Installing 5 PlatformIO package(s) with 5 extraction worker(s): toolchain-xtensa@2.100300.220621, framework-arduinoespressif8266@3.30102.0, tool-esptool@1.413.0, tool-esptoolpy@1.30000.201119, tool-scons@4.40801.0
+Tool Manager: Installing platformio/toolchain-xtensa @ ~2.100300.220621
+Tool Manager: Installing platformio/framework-arduinoespressif8266 @ ~3.30102.0
+Tool Manager: Installing platformio/tool-esptool @ <2
+Tool Manager: Installing platformio/tool-esptoolpy @ ~1.30000.0
+Tool Manager: Installing platformio/tool-scons @ ~4.40801.0
+Unpacking...
+Tool Manager: tool-esptool@1.413.0 has been installed!
+Unpacking...
+Tool Manager: tool-scons@4.40801.0 has been installed!
+Unpacking...
+Tool Manager: tool-esptoolpy@1.30000.201119 has been installed!
+Unpacking...
+Unpacking...
+Tool Manager: framework-arduinoespressif8266@3.30102.0 has been installed!
+Tool Manager: toolchain-xtensa@2.100300.220621 has been installed!
+INFO Installing 2 PlatformIO package(s) with 2 extraction worker(s): noise-c@0.1.30, libsodium@1.10021.11
+Library Manager: Installing esphome/libsodium @ 1.10021.11
+Library Manager: Installing esphome/noise-c @ 0.1.30
+Unpacking...
+Unpacking...
+Library Manager: noise-c@0.1.30 has been installed!
+Library Manager: libsodium@1.10021.11 has been installed!
+********************************************************************************
+If you like [36mPlatformIO[0m, please:
+- [36mstar[0m it on GitHub > [36mhttps://github.com/platformio/platformio-core[0m
+- [36mfollow[0m us on LinkedIn to stay up-to-date on the latest project news > [36mhttps://www.linkedin.com/company/platformio/[0m
+- [36mtry[0m PlatformIO IDE for embedded development > [36mhttps://platformio.org/platformio-ide[0m
+********************************************************************************
+
+Processing [36m[1mprise-test[0m (board: d1_mini; framework: arduino; platform: platformio/espressif8266@4.2.1)
+[1m--------------------------------------------------------------------------------[0m
+[0mHARDWARE: ESP8266 80MHz, 80KB RAM, 4MB Flash
+[0mESPHome: Excluding Updater.cpp from build (using native OTA backend)
+[0mESPHome: Excluding core_esp8266_waveform_phase.cpp from build (waveform not required)
+[0mESPHome: Excluding core_esp8266_waveform_pwm.cpp from build (waveform not required)
+[0mDependency Graph
+[0m|-- ESP8266WiFi @ 1.0
+[0m|-- ESP8266mDNS @ 1.2
+[0m|-- noise-c @ 0.1.30
+[0m|-- libsodium @ 1.10021.11
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/api_buffer.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/api_connection.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/api_frame_helper.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/api_frame_helper_noise.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/api_overflow_buffer.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/api_pb2.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/api_pb2_service.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/api_server.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/list_entities.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/proto.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/api/subscribe_state.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/dht/dht.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/core.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/crash_handler.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/gpio.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/hal.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/helpers.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/lwip_glue_stubs.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/preferences.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/printf_stubs.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esp8266/waveform_stubs.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esphome/ota/ota_esphome.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/gpio/switch/gpio_switch.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/esphome/ota/ota_esphome_noise.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/logger/logger.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/logger/logger_esp8266.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/md5/md5.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/mdns/mdns_component.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/mdns/mdns_esp8266.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/network/network_component.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/network/util.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/noise/noise.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/noise/noise_handshake.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/ota/ota_backend.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/ota/ota_backend_esp8266.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/safe_mode/safe_mode.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/sensor/sensor.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/sha256/sha256.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/socket/lwip_raw_tcp_impl.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/socket/socket.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/switch/switch.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/wifi/wifi_component.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/components/wifi/wifi_component_esp8266.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/alloc_helpers.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/application.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/build_info_data.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/color.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/component.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/component_iterator.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/controller_registry.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/entity_base.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/gpio.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/helpers.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/log.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/scheduler.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/time.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/time_64.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/util.cpp.o
+[0mCompiling .pioenvs/prise-test/src/esphome/core/wake/wake_esp8266.cpp.o
+[0mCompiling .pioenvs/prise-test/src/main.cpp.o
+[0mGenerating LD script .pioenvs/prise-test/ld/local.eagle.app.v6.common.ld
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/BearSSLHelpers.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/CertStoreBearSSL.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/ESP8266WiFi.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/ESP8266WiFiAP.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/ESP8266WiFiGeneric.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/ESP8266WiFiGratuitous.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/ESP8266WiFiMulti.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/ESP8266WiFiSTA-WPS.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/ESP8266WiFiSTA.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/ESP8266WiFiScan.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/WiFiClient.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/WiFiClientSecureBearSSL.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/WiFiServer.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/WiFiServerSecureBearSSL.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/WiFiUdp.cpp.o
+[0mCompiling .pioenvs/prise-test/lib08c/ESP8266WiFi/enable_wifi_at_boot_time.cpp.o
+[0mCompiling .pioenvs/prise-test/libffd/ESP8266mDNS/ESP8266mDNS.cpp.o
+[0mCompiling .pioenvs/prise-test/libffd/ESP8266mDNS/LEAmDNS.cpp.o
+[0mCompiling .pioenvs/prise-test/libffd/ESP8266mDNS/LEAmDNS_Control.cpp.o
+[0mCompiling .pioenvs/prise-test/libffd/ESP8266mDNS/LEAmDNS_Helpers.cpp.o
+[0mCompiling .pioenvs/prise-test/libffd/ESP8266mDNS/LEAmDNS_Structs.cpp.o
+[0mCompiling .pioenvs/prise-test/libffd/ESP8266mDNS/LEAmDNS_Transfer.cpp.o
+[0mCompiling .pioenvs/port/version.c.o
+[0mArchiving .pioenvs/prise-test/lib08c/libESP8266WiFi.a
+[0mIndexing .pioenvs/prise-test/lib08c/libESP8266WiFi.a
+[0mCompiling .pioenvs/port/x25519_m15.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_aead/chacha20poly1305/aead_chacha20poly1305.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_core/ed25519/ref10/ed25519_ref10.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_core/salsa/ref/core_salsa_ref.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_hash/crypto_hash.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_hash/sha256/cp/hash_sha256_cp.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_hash/sha256/hash_sha256.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_onetimeauth/crypto_onetimeauth.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_onetimeauth/poly1305/donna/poly1305_donna.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_onetimeauth/poly1305/onetimeauth_poly1305.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_scalarmult/crypto_scalarmult.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_scalarmult/curve25519/ref10/x25519_ref10.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_scalarmult/curve25519/scalarmult_curve25519.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_stream/chacha20/ref/chacha20_ref.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_stream/chacha20/stream_chacha20.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_stream/crypto_stream.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_stream/salsa20/ref/salsa20_ref.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_stream/salsa20/stream_salsa20.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_stream/salsa20/xmm6/salsa20_xmm6-asm.S.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_stream/salsa20/xmm6/salsa20_xmm6.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_stream/salsa20/xmm6int/salsa20_xmm6int-avx2.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_stream/salsa20/xmm6int/salsa20_xmm6int-sse2.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/crypto_verify/verify.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/randombytes/internal/randombytes_internal_random.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/randombytes/randombytes.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/randombytes/sysrandom/randombytes_sysrandom.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/sodium/codecs.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/sodium/core.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/sodium/runtime.c.o
+[0mCompiling .pioenvs/prise-test/liba81/libsodium/sodium/utils.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/backend/openssl/cipher-aesgcm.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/backend/ref/cipher-aesgcm.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/backend/ref/cipher-chachapoly.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/backend/ref/dh-curve25519.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/backend/ref/hash-blake2b.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/backend/ref/hash-blake2s.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/backend/ref/hash-sha256.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/backend/sodium/cipher-aesgcm.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/backend/sodium/cipher-chachapoly.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/backend/sodium/dh-curve25519.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/backend/sodium/hash-blake2b.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/backend/sodium/hash-sha256.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/crypto/aes/rijndael-alg-fst.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/crypto/blake2/blake2b.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/crypto/blake2/blake2s.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/crypto/chacha/chacha.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/crypto/donna/curve25519-donna-c64.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/crypto/donna/curve25519-donna.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/crypto/donna/poly1305-donna.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/crypto/sha2/sha256.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/crypto/sha2/sha512.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/crypto/x25519/x25519.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/protocol/cipherstate.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/protocol/dhstate.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/protocol/errors.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/protocol/handshakestate.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/protocol/hashstate.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/protocol/internal.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/protocol/names-single.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/protocol/names.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/protocol/patterns-single.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/protocol/patterns.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/protocol/rand_os.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/protocol/rand_sodium.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/protocol/randstate.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/protocol/signstate.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/protocol/symmetricstate.c.o
+[0mCompiling .pioenvs/prise-test/lib40c/noise-c/protocol/util.c.o
+[0mArchiving .pioenvs/prise-test/libFrameworkArduinoVariant.a
+[0mIndexing .pioenvs/prise-test/libFrameworkArduinoVariant.a
+[0mArchiving .pioenvs/prise-test/libffd/libESP8266mDNS.a
+[0mIndexing .pioenvs/prise-test/libffd/libESP8266mDNS.a
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/Crypto.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/Esp-frag.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/Esp-version.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/Esp.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/FS.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/FSnoop.cpp.o
+[0mArchiving .pioenvs/prise-test/lib40c/libnoise-c.a
+[0mIndexing .pioenvs/prise-test/lib40c/libnoise-c.a
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/FunctionalInterrupt.cpp.o
+[0mArchiving .pioenvs/prise-test/liba81/libsodium.a
+[0mIndexing .pioenvs/prise-test/liba81/libsodium.a
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/HardwareSerial.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/IPAddress.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/LwipDhcpServer-NonOS.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/LwipDhcpServer.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/LwipIntf.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/LwipIntfCB.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/MD5Builder.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/Print.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/Schedule.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/StackThunk.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/Stream.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/StreamSend.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/Tone.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/TypeConversion.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/WMath.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/WString.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/abi.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/aes_unwrap.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/base64.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/cbuf.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/cont_util.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/cont.S.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_app_entry_noextra4k.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_eboot_command.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_features.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_flash_quirks.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_flash_utils.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_i2s.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_main.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_non32xfer.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_noniso.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_phy.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_postmortem.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_si2c.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_sigma_delta.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_spi_utils.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_timer.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_vm.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_wiring.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_wiring_analog.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_wiring_digital.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_wiring_pulse.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_wiring_pwm.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/core_esp8266_wiring_shift.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/crc32.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/debug.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/exc-c-wrapper-handler.S.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/exc-sethandler.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/flash_hal.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/gdb_hooks.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/heap.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/hwdt_app_entry.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/libb64/cdecode.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/libb64/cencode.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/libc_replacements.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/mmu_iram.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/reboot_uart_dwnld.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/spiffs/spiffs_cache.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/spiffs/spiffs_check.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/spiffs/spiffs_gc.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/spiffs/spiffs_hydrogen.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/spiffs/spiffs_nucleus.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/spiffs_api.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/sqrt32.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/stdlib_noniso.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/time.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/uart.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/umm_malloc/umm_info.c.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/umm_malloc/umm_integrity.c.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/umm_malloc/umm_local.c.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/umm_malloc/umm_malloc.cpp.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/umm_malloc/umm_poison.c.o
+[0mCompiling .pioenvs/prise-test/FrameworkArduino/wpa2_eap_patch.cpp.o
+[0mArchiving .pioenvs/prise-test/libFrameworkArduino.a
+[0mIndexing .pioenvs/prise-test/libFrameworkArduino.a
+[0mrelocate_ratetable([".pioenvs/prise-test/firmware.elf"], [".pioenvs/prise-test/src/esphome/components/api/api_buffer.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/api_connection.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/api_frame_helper.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/api_frame_helper_noise.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/api_overflow_buffer.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/api_pb2.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/api_pb2_service.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/api_server.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/list_entities.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/proto.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/subscribe_state.cpp.o", ".pioenvs/prise-test/src/esphome/components/dht/dht.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/core.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/crash_handler.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/gpio.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/hal.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/helpers.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/lwip_glue_stubs.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/preferences.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/printf_stubs.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/waveform_stubs.cpp.o", ".pioenvs/prise-test/src/esphome/components/esphome/ota/ota_esphome.cpp.o", ".pioenvs/prise-test/src/esphome/components/esphome/ota/ota_esphome_noise.cpp.o", ".pioenvs/prise-test/src/esphome/components/gpio/switch/gpio_switch.cpp.o", ".pioenvs/prise-test/src/esphome/components/logger/logger.cpp.o", ".pioenvs/prise-test/src/esphome/components/logger/logger_esp8266.cpp.o", ".pioenvs/prise-test/src/esphome/components/md5/md5.cpp.o", ".pioenvs/prise-test/src/esphome/components/mdns/mdns_component.cpp.o", ".pioenvs/prise-test/src/esphome/components/mdns/mdns_esp8266.cpp.o", ".pioenvs/prise-test/src/esphome/components/network/network_component.cpp.o", ".pioenvs/prise-test/src/esphome/components/network/util.cpp.o", ".pioenvs/prise-test/src/esphome/components/noise/noise.cpp.o", ".pioenvs/prise-test/src/esphome/components/noise/noise_handshake.cpp.o", ".pioenvs/prise-test/src/esphome/components/ota/ota_backend.cpp.o", ".pioenvs/prise-test/src/esphome/components/ota/ota_backend_esp8266.cpp.o", ".pioenvs/prise-test/src/esphome/components/safe_mode/safe_mode.cpp.o", ".pioenvs/prise-test/src/esphome/components/sensor/sensor.cpp.o", ".pioenvs/prise-test/src/esphome/components/sha256/sha256.cpp.o", ".pioenvs/prise-test/src/esphome/components/socket/lwip_raw_tcp_impl.cpp.o", ".pioenvs/prise-test/src/esphome/components/socket/socket.cpp.o", ".pioenvs/prise-test/src/esphome/components/switch/switch.cpp.o", ".pioenvs/prise-test/src/esphome/components/wifi/wifi_component.cpp.o", ".pioenvs/prise-test/src/esphome/components/wifi/wifi_component_esp8266.cpp.o", ".pioenvs/prise-test/src/esphome/core/alloc_helpers.cpp.o", ".pioenvs/prise-test/src/esphome/core/application.cpp.o", ".pioenvs/prise-test/src/esphome/core/build_info_data.cpp.o", ".pioenvs/prise-test/src/esphome/core/color.cpp.o", ".pioenvs/prise-test/src/esphome/core/component.cpp.o", ".pioenvs/prise-test/src/esphome/core/component_iterator.cpp.o", ".pioenvs/prise-test/src/esphome/core/controller_registry.cpp.o", ".pioenvs/prise-test/src/esphome/core/entity_base.cpp.o", ".pioenvs/prise-test/src/esphome/core/gpio.cpp.o", ".pioenvs/prise-test/src/esphome/core/helpers.cpp.o", ".pioenvs/prise-test/src/esphome/core/log.cpp.o", ".pioenvs/prise-test/src/esphome/core/scheduler.cpp.o", ".pioenvs/prise-test/src/esphome/core/time.cpp.o", ".pioenvs/prise-test/src/esphome/core/time_64.cpp.o", ".pioenvs/prise-test/src/esphome/core/util.cpp.o", ".pioenvs/prise-test/src/esphome/core/wake/wake_esp8266.cpp.o", ".pioenvs/prise-test/src/main.cpp.o"])
+[0mESPHome: Relocated wifi rate tables to DRAM (fixes beacon parse crash)
+[0mremove_scanf_float_flag([".pioenvs/prise-test/firmware.elf"], [".pioenvs/prise-test/src/esphome/components/api/api_buffer.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/api_connection.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/api_frame_helper.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/api_frame_helper_noise.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/api_overflow_buffer.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/api_pb2.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/api_pb2_service.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/api_server.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/list_entities.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/proto.cpp.o", ".pioenvs/prise-test/src/esphome/components/api/subscribe_state.cpp.o", ".pioenvs/prise-test/src/esphome/components/dht/dht.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/core.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/crash_handler.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/gpio.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/hal.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/helpers.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/lwip_glue_stubs.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/preferences.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/printf_stubs.cpp.o", ".pioenvs/prise-test/src/esphome/components/esp8266/waveform_stubs.cpp.o", ".pioenvs/prise-test/src/esphome/components/esphome/ota/ota_esphome.cpp.o", ".pioenvs/prise-test/src/esphome/components/esphome/ota/ota_esphome_noise.cpp.o", ".pioenvs/prise-test/src/esphome/components/gpio/switch/gpio_switch.cpp.o", ".pioenvs/prise-test/src/esphome/components/logger/logger.cpp.o", ".pioenvs/prise-test/src/esphome/components/logger/logger_esp8266.cpp.o", ".pioenvs/prise-test/src/esphome/components/md5/md5.cpp.o", ".pioenvs/prise-test/src/esphome/components/mdns/mdns_component.cpp.o", ".pioenvs/prise-test/src/esphome/components/mdns/mdns_esp8266.cpp.o", ".pioenvs/prise-test/src/esphome/components/network/network_component.cpp.o", ".pioenvs/prise-test/src/esphome/components/network/util.cpp.o", ".pioenvs/prise-test/src/esphome/components/noise/noise.cpp.o", ".pioenvs/prise-test/src/esphome/components/noise/noise_handshake.cpp.o", ".pioenvs/prise-test/src/esphome/components/ota/ota_backend.cpp.o", ".pioenvs/prise-test/src/esphome/components/ota/ota_backend_esp8266.cpp.o", ".pioenvs/prise-test/src/esphome/components/safe_mode/safe_mode.cpp.o", ".pioenvs/prise-test/src/esphome/components/sensor/sensor.cpp.o", ".pioenvs/prise-test/src/esphome/components/sha256/sha256.cpp.o", ".pioenvs/prise-test/src/esphome/components/socket/lwip_raw_tcp_impl.cpp.o", ".pioenvs/prise-test/src/esphome/components/socket/socket.cpp.o", ".pioenvs/prise-test/src/esphome/components/switch/switch.cpp.o", ".pioenvs/prise-test/src/esphome/components/wifi/wifi_component.cpp.o", ".pioenvs/prise-test/src/esphome/components/wifi/wifi_component_esp8266.cpp.o", ".pioenvs/prise-test/src/esphome/core/alloc_helpers.cpp.o", ".pioenvs/prise-test/src/esphome/core/application.cpp.o", ".pioenvs/prise-test/src/esphome/core/build_info_data.cpp.o", ".pioenvs/prise-test/src/esphome/core/color.cpp.o", ".pioenvs/prise-test/src/esphome/core/component.cpp.o", ".pioenvs/prise-test/src/esphome/core/component_iterator.cpp.o", ".pioenvs/prise-test/src/esphome/core/controller_registry.cpp.o", ".pioenvs/prise-test/src/esphome/core/entity_base.cpp.o", ".pioenvs/prise-test/src/esphome/core/gpio.cpp.o", ".pioenvs/prise-test/src/esphome/core/helpers.cpp.o", ".pioenvs/prise-test/src/esphome/core/log.cpp.o", ".pioenvs/prise-test/src/esphome/core/scheduler.cpp.o", ".pioenvs/prise-test/src/esphome/core/time.cpp.o", ".pioenvs/prise-test/src/esphome/core/time_64.cpp.o", ".pioenvs/prise-test/src/esphome/core/util.cpp.o", ".pioenvs/prise-test/src/esphome/core/wake/wake_esp8266.cpp.o", ".pioenvs/prise-test/src/main.cpp.o"])
+[0mESPHome: Removing _scanf_float (saves ~8KB flash)
+[0mLinking .pioenvs/prise-test/firmware.elf
+[0mRAM:   [====      ]  36.6% (used 29948 bytes from 81920 bytes)
+Flash: [====      ]  36.8% (used 384539 bytes from 1044464 bytes)
+Building .pioenvs/prise-test/firmware.bin
+[0mesp8266_copy_factory_bin([".pioenvs/prise-test/firmware.bin"], [".pioenvs/prise-test/firmware.elf"])
+[0mesp8266_copy_ota_bin([".pioenvs/prise-test/firmware.bin"], [".pioenvs/prise-test/firmware.elf"])
+[0m========================= [[32m[1mSUCCESS[0m] Took 20.55 seconds =========================[0m
+INFO Build Info: config_hash=0x91a5e54a build_time_str=2026-10-11 23:23:44 +0200
+INFO Successfully compiled program.
+

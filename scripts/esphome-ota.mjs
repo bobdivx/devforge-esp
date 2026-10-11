@@ -12,6 +12,12 @@ const OTA_SCRIPT = `
 import os, sys
 from pathlib import Path
 from esphome import espota2
+try:
+    # Sans TTY, ProgressBar d'ESPHome reste muet sauf en mode dashboard : on l'active pour relayer les « Uploading: NN% ».
+    from esphome.core import CORE
+    CORE.dashboard = True
+except Exception:
+    pass
 host = os.environ["DFESP_OTA_HOST"]
 port = int(os.environ.get("DFESP_OTA_PORT", "3232"))
 password = os.environ.get("DFESP_OTA_PASSWORD") or None

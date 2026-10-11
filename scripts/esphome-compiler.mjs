@@ -18,6 +18,7 @@ import { ensureTurso, db } from "./turso-store.mjs";
 import { getAllWifiSecretsDecrypted, getWifiSecret, findDeviceRow } from "./turso-store.mjs";
 import { resolveDevforgeComponents, usesDevforgeComponents } from "./shared/esphome-yaml.mjs";
 import { listLocalComponents, localComponentsDir } from "./esphome-local-components.mjs";
+import { BuildTracker, cleanBuildLog } from "./shared/build-progress.mjs";
 
 const WORK_DIR = process.env.DFESP_ESPHOME_WORK_DIR || "/tmp/esphome-builds";
 export const ARTIFACTS_DIR = process.env.DFESP_ESPHOME_ARTIFACTS_DIR || "/app/esphome-artifacts";
@@ -355,24 +356,6 @@ export function findFirmware(projectDir, deviceName) {
   return { firmwarePath, factoryPath };
 }
 
-/** Progression estimée à partir des étapes visibles dans les logs ESPHome / PlatformIO. */
-export function estimateProgress(logs) {
-  const text = String(logs || "");
-  if (/Successfully compiled|Building .*firmware\.bin|Creating .*image/i.test(text)) return 95;
-  if (/Linking/i.test(text)) return 88;
-  // ESP-IDF / ninja : « [822/1175] Building … »
-  const steps = [...text.slice(-20000).matchAll(/\[(\d+)\/(\d+)\]/g)];
-  if (steps.length) {
-    const [, done, total] = steps[steps.length - 1];
-    if (Number(total) > 0) return Math.min(92, 20 + Math.round((70 * Number(done)) / Number(total)));
-  }
-  const compiled = (text.match(/^Compiling /gm) || []).length;
-  if (compiled > 0) return Math.min(85, 25 + Math.round(compiled * 0.25));
-  if (/Generating C\+\+|Compiling app/i.test(text)) return 20;
-  if (/Reading configuration|Detected timezone|INFO/i.test(text)) return 12;
-  return 10;
-}
-
 /**
  * YAML réellement compilé : la référence neutre aux composants maison (devforge://components,
  * ou l'ancienne github://bobdivx/devforge-esp) devient une source locale vers le dossier embarqué.
@@ -385,6 +368,45 @@ export function yamlForBuild(yamlContent) {
     throw new Error("Composants DevForge introuvables dans l'image (/app/esphome-components) : reconstruisez l'image Docker.");
   }
   return resolveDevforgeComponents(yamlContent, dir);
+}
+
+/**
+ * Repères du build précédent pour estimer la progression : nombre de fichiers compilés (max des
+ * derniers builds réussis du même appareil, sinon de la même plateforme) et durée du dernier build.
+ */
+export async function previousBuildHints(deviceId, chip) {
+  const rows = async (where, args) =>
+    (
+      await db().execute({
+        sql: `SELECT progress_json, started_at, completed_at FROM esphome_compile_jobs
+              WHERE status IN ('success', 'completed') AND ${where} ORDER BY completed_at DESC LIMIT 5`,
+        args,
+      })
+    ).rows;
+  let found = deviceId ? await rows("device_id = ?", [deviceId]) : [];
+  if (!found.length) found = await rows("chip = ?", [chip]);
+  const counts = found
+    .map((r) => {
+      try {
+        return Number(JSON.parse(String(r.progress_json || "{}")).compiledCount || 0);
+      } catch {
+        return 0;
+      }
+    })
+    .filter((n) => n > 0);
+  const last = found[0];
+  const duration = last && last.started_at && last.completed_at ? (Date.parse(String(last.completed_at)) - Date.parse(String(last.started_at))) / 1000 : null;
+  const anyForChip = found.length ? true : (await rows("chip = ?", [chip])).length > 0;
+  return {
+    estimatedFiles: counts.length ? Math.max(...counts) : null,
+    previousDurationSec: duration && duration > 0 && duration < 7200 ? Math.round(duration) : null,
+    firstBuildHint: !anyForChip,
+  };
+}
+
+/** Logs stockés : nettoyés (ANSI, \r, séries de progression regroupées), sans secrets, bornés. */
+export function storedLogs(raw) {
+  return sanitizeLogs(cleanBuildLog(raw, 600).join("\n")).slice(-40000);
 }
 
 async function compile(jobId, yamlContent, chip, secretsOptions = {}) {
@@ -423,6 +445,9 @@ async function compile(jobId, yamlContent, chip, secretsOptions = {}) {
   let logs = "";
   let binPath = null;
   let binSize = null;
+  const hints = await previousBuildHints(deviceId && !String(deviceId).startsWith("anon-") ? String(deviceId) : null, chip).catch(() => ({}));
+  const tracker = new BuildTracker({ chip, ...hints }, Date.now());
+  let snapshot = tracker.update("", Date.now());
   
   try {
     // Lancer ESPHome compile
@@ -446,23 +471,25 @@ async function compile(jobId, yamlContent, chip, secretsOptions = {}) {
     }, COMPILE_TIMEOUT);
     
     // Capturer logs (ESPHome écrit surtout sur stderr) et les pousser en base toutes les 2 s
-    esphome.stdout.on("data", (data) => {
+    const append = (data) => {
       logs += data.toString();
-    });
-    esphome.stderr.on("data", (data) => {
-      logs += data.toString();
-    });
-    let flushed = 0;
+      // Borne mémoire : on garde la fin (le début utile — config, toolchain — est déjà analysé).
+      if (logs.length > 4_000_000) logs = logs.slice(-3_000_000);
+    };
+    esphome.stdout.on("data", append);
+    esphome.stderr.on("data", append);
+    let flushed = -1;
     const flusher = setInterval(() => {
-      if (logs.length === flushed) return;
+      snapshot = tracker.update(logs, Date.now());
+      if (logs.length === flushed && snapshot.etaSec == null) return;
       flushed = logs.length;
       void connection
         .execute({
-          sql: "UPDATE esphome_compile_jobs SET logs = ?, progress = ? WHERE id = ? AND status = 'compiling'",
-          args: [sanitizeLogs(logs).slice(-10000), estimateProgress(logs), jobId],
+          sql: "UPDATE esphome_compile_jobs SET logs = ?, progress = ?, progress_json = ? WHERE id = ? AND status = 'compiling'",
+          args: [storedLogs(logs), Math.round(snapshot.globalProgress), JSON.stringify(snapshot), jobId],
         })
         .catch(() => undefined);
-    }, 2000);
+    }, 1500);
     
     // Attendre la fin
     const exitCode = await new Promise((resolve) => {
@@ -514,32 +541,32 @@ async function compile(jobId, yamlContent, chip, secretsOptions = {}) {
       throw new Error(`Firmware binary not found: ${error.message}`);
     }
     
-    // Purger mots de passe des logs avant sauvegarde
-    const sanitizedLogs = sanitizeLogs(logs);
-    
-    // Marquer comme réussi
+    // Logs nettoyés et sans mots de passe, progression finale (tailles RAM / flash).
+    snapshot = tracker.update(logs, Date.now(), "success");
     const completedAt = new Date().toISOString();
     await connection.execute({
       sql: `
         UPDATE esphome_compile_jobs 
-        SET status = 'success', progress = 100, logs = ?, bin_path = ?, bin_size = ?, completed_at = ?
+        SET status = 'success', progress = 100, logs = ?, bin_path = ?, bin_size = ?, completed_at = ?, progress_json = ?
         WHERE id = ?
       `,
-      args: [sanitizedLogs.slice(-10000), binPath, binSize, completedAt, jobId],
+      args: [storedLogs(logs), binPath, binSize, completedAt, JSON.stringify(snapshot), jobId],
     });
     
     console.log(`✅ Compilation ${jobId} terminée (${binSize} octets)`);
     
   } catch (error) {
-    const sanitizedLogs = sanitizeLogs(logs);
+    snapshot = tracker.update(logs, Date.now(), "failed");
     const completedAt = new Date().toISOString();
+    // Message lisible : la ligne d'erreur pertinente (C++ ou config) plutôt que le code de sortie.
+    const message = snapshot.errorLine ? sanitizeLogs(snapshot.errorLine).slice(0, 400) : error.message;
     await connection.execute({
       sql: `
         UPDATE esphome_compile_jobs 
-        SET status = 'failed', progress = 0, logs = ?, error = ?, completed_at = ?
+        SET status = 'failed', progress = ?, logs = ?, error = ?, completed_at = ?, progress_json = ?
         WHERE id = ?
       `,
-      args: [sanitizedLogs.slice(-10000), error.message, completedAt, jobId],
+      args: [Math.round(snapshot.globalProgress), storedLogs(logs), message, completedAt, JSON.stringify(snapshot), jobId],
     });
     
     console.error(`❌ Compilation ${jobId} échouée:`, error.message);

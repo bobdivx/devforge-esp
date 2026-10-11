@@ -1,13 +1,16 @@
 /** @jsxImportSource preact */
 /**
- * Étape « Compiler puis flasher » commune à /appareils/flash et au catalogue ESPHome :
- * progression, logs live, puis flash USB (esp-web-tools, manifest du job) ou OTA.
+ * Étape « Compiler puis flasher » commune à /appareils/flash, à la migration et au catalogue ESPHome :
+ * animation de compilation (phases, %, temps restant), puis flash USB (esptool-js, manifest du job)
+ * ou OTA avec la même animation, jusqu'à « En ligne » quand l'appareil répond par l'API native.
  */
 import { Cpu, Download, Radio, RefreshCw, Usb } from "lucide-preact";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import EspFlasher from "./EspFlasher";
-import { firmwareUrl, runEsphomeOta, type BuildState } from "../lib/use-esphome-build";
+import { BuildProgress, type ProgressView } from "./BuildProgress";
+import { COMPILE_PHASES, FLASH_PHASES, weightedProgress } from "../lib/build-progress";
+import { flashOtaFromJob, flashUsbFromJob, waitOnline, type FlashPhaseId, type FlashStep } from "../lib/esphome-flash";
+import { firmwareUrl, type BuildState } from "../lib/use-esphome-build";
 
 interface Props {
   build: BuildState & { busy: boolean };
@@ -19,86 +22,220 @@ interface Props {
   compileLabel?: string;
   /** Remplace la tuile OTA ESPHome (ex. OTA depuis le firmware maison pendant une migration). */
   otaSlot?: ComponentChildren;
+  /** Nom lisible de l'appareil (affiché à la place de son identifiant). */
+  deviceName?: string | null;
+  /** Case « Effacer la carte avant » cochée par défaut (premier flash, migration). */
+  defaultErase?: boolean;
 }
 
-export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compileLabel = "Compiler", otaSlot }: Props) {
+function chipLabel(chip: string | null | undefined): string {
+  const c = String(chip || "").toLowerCase();
+  if (c.includes("8266")) return "ESP8266";
+  if (c.includes("s3")) return "ESP32-S3";
+  if (c.includes("c3")) return "ESP32-C3";
+  return "ESP32";
+}
+
+/** Vue d'animation d'une compilation à partir de l'état du job. */
+export function compileView(build: BuildState, deviceName?: string | null): ProgressView {
+  const info = build.info;
+  const status = build.status === "pending" ? "queued" : build.status === "success" ? "success" : build.status === "failed" ? "failed" : "running";
+  return {
+    kind: "compile",
+    title: deviceName ? `Compilation · ${deviceName}` : "Compilation du firmware",
+    phases: COMPILE_PHASES,
+    phaseIndex: status === "success" ? COMPILE_PHASES.length - 1 : info?.phaseIndex ?? 0,
+    status,
+    progress: status === "success" ? 100 : Math.max(info?.globalProgress ?? 0, build.progress || 0),
+    detail: status === "queued" ? "Une autre compilation est peut-être en cours." : info?.detail || "",
+    elapsedSec: info?.elapsedSec ?? null,
+    etaSec: info?.etaSec ?? null,
+    at: build.infoAt || undefined,
+    firstBuild: info?.firstBuild,
+    streaming: info?.phase === "toolchain" && Boolean(info.download),
+    chipLabel: chipLabel(build.chip),
+    ram: info?.ram,
+    flash: info?.flash,
+    errorLine: info?.errorLine ?? null,
+    errorMessage: build.error,
+    successText: `Firmware prêt${build.binSize ? ` · ${(build.binSize / 1024).toFixed(0)} Ko` : ""}`,
+    logs: build.logs,
+  };
+}
+
+interface FlashRun {
+  mode: "usb" | "ota";
+  phase: FlashPhaseId;
+  phaseProgress: number | null;
+  detail: string;
+  status: "running" | "success" | "failed";
+  best: number;
+  startedAt: number;
+  endedAt?: number;
+  error?: string;
+  log: string[];
+  /** Après flash : true = répond par l'API native, false = pas détecté au bout de 2 min. */
+  online?: boolean | null;
+}
+
+export function flashView(run: FlashRun, chip: string | null, withOnline: boolean, deviceName?: string | null): ProgressView {
+  const phases = FLASH_PHASES.filter((p) => withOnline || p.id !== "online");
+  const index = Math.max(0, phases.findIndex((p) => p.id === run.phase));
+  const elapsed = ((run.endedAt ?? Date.now()) - run.startedAt) / 1000;
+  return {
+    kind: "flash",
+    title: `${run.mode === "usb" ? "Flash USB" : "Mise à jour OTA"}${deviceName ? ` · ${deviceName}` : ""}`,
+    phases,
+    phaseIndex: run.status === "success" ? phases.length - 1 : index,
+    status: run.status,
+    progress: run.status === "success" ? 100 : run.best,
+    detail: run.detail,
+    elapsedSec: elapsed,
+    etaSec: null,
+    at: Date.now(),
+    streaming: run.phase === "write",
+    chipLabel: chipLabel(chip),
+    errorMessage: run.error ?? null,
+    errorLine: run.error ?? null,
+    successText: run.online ? `${deviceName || "L’appareil"} est en ligne` : run.online === false ? "Firmware installé" : "Flash terminé",
+    muted: run.online === false,
+    logs: run.log,
+  };
+}
+
+export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compileLabel = "Compiler", otaSlot, deviceName, defaultErase = false }: Props) {
   const ready = build.status === "success" && Boolean(build.jobId);
-  const [showUsb, setShowUsb] = useState(false);
+  const [eraseAll, setEraseAll] = useState(defaultErase);
   const [otaIp, setOtaIp] = useState(deviceIp || "");
-  const [ota, setOta] = useState<{ busy: boolean; progress: number; message: string; error: string | null }>({
-    busy: false,
-    progress: 0,
-    message: "",
-    error: null,
-  });
-  const logsRef = useRef<HTMLDivElement>(null);
+  const [run, setRun] = useState<FlashRun | null>(null);
+  const [detecting, setDetecting] = useState(false);
+  const abort = useRef<AbortController | null>(null);
+  const withOnline = Boolean(build.deviceId);
 
   useEffect(() => {
     if (deviceIp && !otaIp) setOtaIp(deviceIp);
   }, [deviceIp]);
-
+  useEffect(() => () => abort.current?.abort(), []);
+  // Nouvelle compilation : l'ancien flash n'a plus de sens.
   useEffect(() => {
-    const box = logsRef.current;
-    if (box) box.scrollTop = box.scrollHeight;
-  }, [build.logs.length]);
+    if (build.status === "pending") setRun(null);
+  }, [build.status]);
 
-  async function startOta() {
-    if (!build.jobId || !otaIp.trim()) return;
-    setOta({ busy: true, progress: 0, message: "Connexion…", error: null });
+  const phasesFor = FLASH_PHASES.filter((p) => withOnline || p.id !== "online");
+  function step(s: FlashStep) {
+    setRun((prev) => {
+      if (!prev) return prev;
+      const ratio = s.phaseProgress == null ? 0.35 : s.phaseProgress;
+      const best = Math.max(prev.best, Math.round(weightedProgress(s.phase, ratio, phasesFor)));
+      const line = `${new Date().toLocaleTimeString("fr-FR")} · ${s.detail}`;
+      const log = prev.log[prev.log.length - 1]?.endsWith(s.detail) ? prev.log : [...prev.log.slice(-200), line];
+      return { ...prev, phase: s.phase, phaseProgress: s.phaseProgress, detail: s.detail, best, log };
+    });
+  }
+
+  async function watchOnline(deviceId: string, timeoutMs: number) {
+    step({ phase: "online", phaseProgress: null, detail: "Attente du redémarrage, puis détection par l’API native…" });
+    const online = await waitOnline(deviceId, timeoutMs, abort.current?.signal);
+    setRun(
+      (prev) =>
+        prev && {
+          ...prev,
+          phase: "done",
+          status: "success",
+          online,
+          endedAt: Date.now(),
+          best: 100,
+          detail: online ? "L’appareil répond par l’API native." : "Firmware installé, mais l’appareil n’a pas répondu en 2 minutes.",
+        },
+    );
+  }
+
+  async function detectAgain() {
+    if (!build.deviceId) return;
+    setDetecting(true);
     try {
-      await runEsphomeOta(build.jobId, otaIp.trim(), (progress, message) =>
-        setOta((prev) => ({ ...prev, progress, message })),
-      );
-      setOta({ busy: false, progress: 100, message: "OTA terminé : l’ESP redémarre.", error: null });
-      onFlashed?.("ota");
-    } catch (err) {
-      setOta({ busy: false, progress: 0, message: "", error: err instanceof Error ? err.message : "OTA échoué." });
+      const res = await fetch(`/api/devices/${encodeURIComponent(build.deviceId)}/detect`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: "{}" });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean };
+      setRun((prev) => prev && { ...prev, status: "running", phase: "online", online: null, detail: data.ok ? "Adresse trouvée, connexion…" : "Recherche de l’appareil sur le réseau…" });
+      await watchOnline(build.deviceId, 60000);
+    } finally {
+      setDetecting(false);
     }
   }
 
-  const statusText =
-    build.status === "idle"
-      ? "Pas encore compilé."
-      : build.status === "pending"
-        ? "En file d’attente sur le serveur…"
-        : build.status === "compiling"
-          ? `Compilation… ${Math.round(build.progress)} %`
-          : build.status === "success"
-            ? `Firmware prêt${build.binSize ? ` (${(build.binSize / 1024).toFixed(0)} Ko)` : ""}.`
-            : build.error || "Compilation échouée.";
+  async function startFlash(mode: "usb" | "ota") {
+    if (!build.jobId || run?.status === "running") return;
+    abort.current?.abort();
+    abort.current = new AbortController();
+    setRun({ mode, phase: "connect", phaseProgress: null, detail: "Préparation…", status: "running", best: 0, startedAt: Date.now(), log: [] });
+    try {
+      if (mode === "usb") await flashUsbFromJob(build.jobId, step, { eraseAll });
+      else await flashOtaFromJob(build.jobId, otaIp.trim(), step);
+      // Firmware écrit : l'écran appelant enregistre (firmware ESPHome, migration), sans quitter ce panneau.
+      onFlashed?.(mode);
+      if (build.deviceId) await watchOnline(build.deviceId, 120000);
+      else setRun((prev) => prev && { ...prev, phase: "done", status: "success", endedAt: Date.now(), best: 100, detail: "La carte redémarre sur le nouveau firmware." });
+    } catch (err) {
+      const message = err instanceof DOMException && err.name === "NotFoundError" ? "Aucun port USB choisi." : err instanceof Error ? err.message : "Flash échoué.";
+      setRun((prev) => prev && { ...prev, status: "failed", endedAt: Date.now(), error: message, log: [...prev.log, `Erreur : ${message}`] });
+    }
+  }
+
+  function flashFooter() {
+    if (!run || run.status !== "success") return null;
+    const fiche = build.deviceId ? `/appareils/fiche/?id=${encodeURIComponent(build.deviceId)}` : null;
+    if (run.online === false && fiche) {
+      return (
+        <div class="bp-help" role="status">
+          <strong>{deviceName || "L’appareil"} n’est pas encore détecté.</strong>
+          <ul>
+            <li>Vérifiez que la carte est alimentée et que le Wi‑Fi choisi est à portée (mot de passe correct).</li>
+            <li>Sans réseau connu, la carte ouvre son propre Wi‑Fi « … Fallback » : connectez-vous-y pour choisir le réseau.</li>
+            <li>Si elle a une nouvelle adresse, lancez la détection ou saisissez son IP dans Réglages.</li>
+          </ul>
+          <div class="bp-actions">
+            <button type="button" class="btn btn-primary btn-sm rounded-xl" disabled={detecting} onClick={() => void detectAgain()}>
+              {detecting ? <span class="loading loading-spinner loading-xs" /> : null}
+              Détecter automatiquement
+            </button>
+            <a class="btn btn-ghost btn-sm rounded-xl" href={`${fiche}&onglet=reglages`}>
+              Entrer l’IP à la main
+            </a>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div class="bp-actions">
+        {fiche && run.online ? (
+          <a class="btn btn-primary btn-sm rounded-xl" href={`${fiche}&onglet=live`}>
+            Ouvrir le Live
+          </a>
+        ) : null}
+        <a class="btn btn-ghost btn-sm rounded-xl" href="/appareils">
+          Voir les appareils
+        </a>
+      </div>
+    );
+  }
+
+  const flashing = run?.status === "running";
+  const usbSupported = typeof navigator !== "undefined" && "serial" in navigator;
 
   return (
     <div class="flex flex-col gap-4">
       <div class="flex flex-wrap items-center gap-2">
-        <button class="btn btn-primary min-h-12 rounded-2xl px-6" type="button" disabled={build.busy} onClick={onCompile}>
+        <button class="btn btn-primary min-h-12 rounded-2xl px-6" type="button" disabled={build.busy || flashing} onClick={onCompile}>
           {build.busy ? <span class="loading loading-spinner loading-sm" /> : build.status === "idle" ? <Cpu size={18} aria-hidden="true" /> : <RefreshCw size={18} aria-hidden="true" />}
           {build.status === "idle" ? compileLabel : build.busy ? "Compilation…" : "Recompiler"}
         </button>
-        <span class={`text-sm ${build.status === "failed" ? "text-error" : build.status === "success" ? "text-success" : "text-base-content/70"}`}>
-          {statusText}
-        </span>
+        {build.status === "idle" ? <span class="text-sm text-base-content/70">Pas encore compilé.</span> : null}
       </div>
 
-      <div class="flash-progress" role="progressbar" aria-valuenow={Math.round(build.progress)} aria-valuemin={0} aria-valuemax={100}>
-        <div
-          class={`flash-progress__bar ${build.status === "pending" ? "is-indeterminate" : ""}`}
-          style={build.status === "pending" ? undefined : { width: `${build.status === "idle" ? 0 : build.progress}%` }}
-        />
-      </div>
-
-      {build.status !== "idle" ? (
-        <div
-          ref={logsRef}
-          class="h-64 overflow-y-auto rounded-2xl bg-neutral p-3 font-mono text-xs leading-relaxed text-neutral-content"
-          aria-live="polite"
-          aria-label="Logs de compilation"
-        >
-          {build.logs.length ? build.logs.map((line, i) => <div key={i}>{line}</div>) : <div>En attente des logs…</div>}
-        </div>
-      ) : null}
+      {build.status !== "idle" ? <BuildProgress view={compileView(build, deviceName)} /> : null}
 
       <div class="tile-grid">
-        <button type="button" class={`record-tile text-left ${ready ? "" : "opacity-60"}`} disabled={!ready} onClick={() => setShowUsb(true)}>
+        <div class={`record-tile ${ready ? "" : "opacity-60"}`}>
           <div class="record-tile-body">
             <div class="record-tile-head">
               <span class="record-tile-icon">
@@ -106,49 +243,61 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
               </span>
               <div class="record-tile-meta">
                 <span class="record-tile-title">Flasher via USB</span>
-                <span class="record-tile-hint">Chrome / Edge · esp-web-tools</span>
+                <span class="record-tile-hint">Chrome / Edge · carte branchée sur ce poste</span>
               </div>
             </div>
-            <p class="text-sm text-base-content/70">Premier flash ou carte branchée sur ce poste.</p>
+            {usbSupported ? (
+              <label class="flex items-center gap-2 text-xs text-base-content/70">
+                <input type="checkbox" class="checkbox checkbox-xs" checked={eraseAll} disabled={!ready || flashing} onChange={(e) => setEraseAll((e.currentTarget as HTMLInputElement).checked)} />
+                Effacer la carte avant
+              </label>
+            ) : (
+              <p class="text-xs text-warning-content/90">
+                Ce navigateur ne gère pas le flash USB (Web Serial). Utilisez Chrome ou Edge sur ordinateur, ou téléchargez le firmware.bin pour esptool / ESPHome Web.
+              </p>
+            )}
           </div>
-          <span class={`quick-btn ${ready ? "quick-btn-primary" : "quick-btn-ghost"}`}>{ready ? "Flasher" : "Compilez d’abord"}</span>
-        </button>
-
-        {otaSlot ? otaSlot : (
-        <div class={`record-tile ${ready ? "" : "opacity-60"}`}>
-          <div class="record-tile-body">
-            <div class="record-tile-head">
-              <span class="record-tile-icon">
-                <Radio size={18} aria-hidden="true" />
-              </span>
-              <div class="record-tile-meta">
-                <span class="record-tile-title">Mise à jour OTA</span>
-                <span class="record-tile-hint">{deviceIp ? `IP connue : ${deviceIp}` : "Carte déjà sous ESPHome"}</span>
-              </div>
-            </div>
-            <input
-              class="input input-bordered input-sm mt-1 w-full rounded-xl font-mono"
-              placeholder="192.168.1.50"
-              value={otaIp}
-              disabled={!ready || ota.busy}
-              onInput={(e) => setOtaIp((e.currentTarget as HTMLInputElement).value)}
-              aria-label="Adresse IP de l’ESP"
-            />
-            {ota.busy || ota.message ? <p class="text-xs text-base-content/70">{ota.message} {ota.busy ? `${ota.progress} %` : ""}</p> : null}
-            {ota.error ? <p class="text-xs text-error">{ota.error}</p> : null}
-          </div>
-          <button class={`quick-btn ${ready && otaIp.trim() ? "quick-btn-primary" : "quick-btn-ghost"}`} type="button" disabled={!ready || !otaIp.trim() || ota.busy} onClick={() => void startOta()}>
-            {ota.busy ? "Envoi…" : "Envoyer en OTA"}
-          </button>
+          {usbSupported ? (
+            <button type="button" class={`quick-btn ${ready ? "quick-btn-primary" : "quick-btn-ghost"}`} disabled={!ready || flashing} onClick={() => void startFlash("usb")}>
+              {ready ? (flashing && run?.mode === "usb" ? "Flash en cours…" : "Flasher") : "Compilez d’abord"}
+            </button>
+          ) : (
+            <a class={`quick-btn ${ready ? "quick-btn-primary" : "quick-btn-ghost pointer-events-none"}`} href={ready && build.jobId ? firmwareUrl(build.jobId, !String(build.chip || "").includes("8266")) : undefined} download>
+              Télécharger le .bin
+            </a>
+          )}
         </div>
+
+        {otaSlot ? (
+          otaSlot
+        ) : (
+          <div class={`record-tile ${ready ? "" : "opacity-60"}`}>
+            <div class="record-tile-body">
+              <div class="record-tile-head">
+                <span class="record-tile-icon">
+                  <Radio size={18} aria-hidden="true" />
+                </span>
+                <div class="record-tile-meta">
+                  <span class="record-tile-title">Mise à jour OTA</span>
+                  <span class="record-tile-hint">{deviceIp ? `IP connue : ${deviceIp}` : "Carte déjà sous ESPHome"}</span>
+                </div>
+              </div>
+              <input
+                class="input input-bordered input-sm mt-1 w-full rounded-xl font-mono"
+                placeholder="192.168.1.50"
+                value={otaIp}
+                disabled={!ready || flashing}
+                onInput={(e) => setOtaIp((e.currentTarget as HTMLInputElement).value)}
+                aria-label="Adresse IP de l’ESP"
+              />
+            </div>
+            <button class={`quick-btn ${ready && otaIp.trim() ? "quick-btn-primary" : "quick-btn-ghost"}`} type="button" disabled={!ready || !otaIp.trim() || flashing} onClick={() => void startFlash("ota")}>
+              {flashing && run?.mode === "ota" ? "Envoi…" : "Envoyer en OTA"}
+            </button>
+          </div>
         )}
 
-        <a
-          class={`record-tile text-left ${ready ? "" : "pointer-events-none opacity-60"}`}
-          href={ready && build.jobId ? firmwareUrl(build.jobId) : undefined}
-          aria-disabled={!ready}
-          download
-        >
+        <a class={`record-tile text-left ${ready ? "" : "pointer-events-none opacity-60"}`} href={ready && build.jobId ? firmwareUrl(build.jobId) : undefined} aria-disabled={!ready} download>
           <div class="record-tile-body">
             <div class="record-tile-head">
               <span class="record-tile-icon">
@@ -165,16 +314,8 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
         </a>
       </div>
 
-      {showUsb && build.jobId ? (
-        <EspFlasher
-          jobId={build.jobId}
-          onClose={() => setShowUsb(false)}
-          onDone={() => {
-            setShowUsb(false);
-            onFlashed?.("usb");
-          }}
-        />
-      ) : null}
+      {run ? <BuildProgress view={{ ...flashView(run, build.chip, withOnline, deviceName), footer: flashFooter() }} /> : null}
+
     </div>
   );
 }

@@ -66,17 +66,17 @@ export default function EsphomeWizard({ device, onClose }: Props) {
   if (!device) return null;
 
   return (
-    <div class="modal modal-open">
-      <div class="modal-box flex h-[90vh] max-w-6xl flex-col">
-        <div class="mb-4 flex items-center justify-between">
+    <section class="wizard-panel surface flex flex-col p-5 sm:p-6" aria-label={`Créer depuis ${device.name}`}>
+      <div>
+        <div class="mb-4 flex items-center justify-between gap-3">
           <div>
             <h3 class="text-2xl font-bold">Créer depuis {device.name}</h3>
             <p class="text-sm opacity-70">
               {device.brand} • {device.chip}
             </p>
           </div>
-          <button class="btn btn-circle btn-ghost btn-sm" onClick={onClose} aria-label="Fermer">
-            ✕
+          <button class="btn btn-ghost btn-sm rounded-xl" type="button" onClick={onClose}>
+            Retour au catalogue
           </button>
         </div>
 
@@ -86,7 +86,7 @@ export default function EsphomeWizard({ device, onClose }: Props) {
           <li class={`step ${build.status === "success" ? "step-primary" : ""}`}>Flasher</li>
         </ul>
 
-        <div class="flex-1 overflow-y-auto">
+        <div>
           {step === "config" ? (
             <div class="space-y-4">
               <label class="form-control">
@@ -119,11 +119,11 @@ export default function EsphomeWizard({ device, onClose }: Props) {
               ) : null}
             </div>
           ) : (
-            <EsphomeBuildPanel build={build} onCompile={startCompile} />
+            <EsphomeBuildPanel build={build} onCompile={startCompile} deviceName={device.name} defaultErase />
           )}
         </div>
 
-        <div class="modal-action">
+        <div class="mt-6 flex flex-wrap justify-end gap-2">
           {step === "config" ? (
             <>
               <button class="btn" onClick={onClose}>
@@ -138,13 +138,10 @@ export default function EsphomeWizard({ device, onClose }: Props) {
               <button class="btn" onClick={() => setStep("config")} disabled={build.busy}>
                 Modifier le YAML
               </button>
-              <button class="btn" onClick={onClose}>
-                Fermer
-              </button>
             </>
           )}
         </div>
       </div>
-    </div>
+    </section>
   );
 }

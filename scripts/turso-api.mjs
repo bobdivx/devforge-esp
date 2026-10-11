@@ -249,6 +249,15 @@ function compileJobJson(job) {
     deviceId: job.device_id ? String(job.device_id) : null,
     createdAt: job.created_at ? String(job.created_at) : null,
     completedAt: job.completed_at ? String(job.completed_at) : null,
+    startedAt: job.started_at ? String(job.started_at) : null,
+    // Progression structurée (phase, %, détail, temps restant, tailles) : voir web/lib/build-progress.ts.
+    progressInfo: (() => {
+      try {
+        return job.progress_json ? JSON.parse(String(job.progress_json)) : null;
+      } catch {
+        return null;
+      }
+    })(),
   };
 }
 

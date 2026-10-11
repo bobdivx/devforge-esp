@@ -3,6 +3,7 @@
  * Partagé par EspCreateWizard (/appareils/flash) et EsphomeWizard (catalogue).
  */
 import { useEffect, useRef, useState } from "preact/hooks";
+import type { BuildSnapshot } from "./build-progress";
 
 export type BuildStatus = "idle" | "pending" | "compiling" | "success" | "failed";
 
@@ -25,9 +26,16 @@ export interface BuildState {
   logs: string[];
   error: string | null;
   binSize: number | null;
+  /** Progression structurée renvoyée par le serveur (phases, détail, temps restant, tailles). */
+  info: BuildSnapshot | null;
+  /** Instant (horloge locale) de la dernière mise à jour de `info`, pour faire avancer les compteurs. */
+  infoAt: number;
+  /** Puce et appareil de la compilation en cours (animation, attente « en ligne » après flash). */
+  chip: string | null;
+  deviceId: string | null;
 }
 
-const INITIAL: BuildState = { jobId: null, status: "idle", progress: 0, logs: [], error: null, binSize: null };
+const INITIAL: BuildState = { jobId: null, status: "idle", progress: 0, logs: [], error: null, binSize: null, info: null, infoAt: 0, chip: null, deviceId: null };
 
 /** Logs ESPHome → lignes lisibles (sans séquences ANSI ni retours chariot de progression). */
 export function splitLogs(text: string): string[] {
@@ -57,7 +65,7 @@ async function readError(response: Response, fallback: string): Promise<string> 
   return typeof data.error === "string" ? data.error : fallback;
 }
 
-export function useEsphomeBuild(pollMs = 2000) {
+export function useEsphomeBuild(pollMs = 1500) {
   const [state, setState] = useState<BuildState>(INITIAL);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const active = useRef<string | null>(null);
@@ -80,6 +88,7 @@ export function useEsphomeBuild(pollMs = 2000) {
         logs?: string | null;
         error?: string | null;
         binSize?: number | null;
+        progressInfo?: BuildSnapshot | null;
       };
       if (active.current !== jobId) return;
       const done = isBuildDone(job.status);
@@ -91,6 +100,8 @@ export function useEsphomeBuild(pollMs = 2000) {
         logs: job.logs ? splitLogs(job.logs) : prev.logs,
         error: failed ? job.error || "Erreur de compilation." : null,
         binSize: job.binSize ?? prev.binSize,
+        info: job.progressInfo ?? prev.info,
+        infoAt: job.progressInfo ? Date.now() : prev.infoAt,
       }));
       if (!done && !failed) timer.current = setTimeout(() => void poll(jobId), pollMs);
     } catch (err) {
@@ -105,7 +116,8 @@ export function useEsphomeBuild(pollMs = 2000) {
   async function start(request: CompileRequest): Promise<string | null> {
     stop();
     active.current = null;
-    setState({ ...INITIAL, status: "pending", progress: 2, logs: ["Envoi du YAML au serveur…"] });
+    const ctx = { chip: request.chip || null, deviceId: request.deviceId || null };
+    setState({ ...INITIAL, ...ctx, status: "pending", progress: 0, logs: ["Envoi du YAML au serveur…"] });
     try {
       const response = await fetch("/api/esphome/compile", {
         method: "POST",
@@ -122,7 +134,7 @@ export function useEsphomeBuild(pollMs = 2000) {
       timer.current = setTimeout(() => void poll(jobId), 800);
       return jobId;
     } catch (err) {
-      setState({ ...INITIAL, status: "failed", error: err instanceof Error ? err.message : "Compilation impossible." });
+      setState({ ...INITIAL, ...ctx, status: "failed", error: err instanceof Error ? err.message : "Compilation impossible." });
       return null;
     }
   }

@@ -350,7 +350,7 @@ async function ensureEsphomeCatalog(connection) {
     );
   `);
   // Colonnes ajoutées par la migration 013 : idempotent si déjà présentes.
-  for (const column of ["ota_password_encrypted TEXT", "api_key_encrypted TEXT"]) {
+  for (const column of ["ota_password_encrypted TEXT", "api_key_encrypted TEXT", "progress_json TEXT"]) {
     try {
       await connection.execute(`ALTER TABLE esphome_compile_jobs ADD COLUMN ${column}`);
     } catch {
@@ -625,7 +625,7 @@ function ipOf(value) {
   return "";
 }
 
-const SETUP_META_KEYS = ["purposeId", "componentIds", "gpio", "pins", "uart", "yaml", "esphomeYaml", "board", "wifiId", "setupVersion", "esphomeExtras", "firmware", "migratedToEsphome"];
+const SETUP_META_KEYS = ["purposeId", "componentIds", "gpio", "pins", "uart", "esphomeYaml", "board", "wifiId", "setupVersion", "esphomeExtras", "firmware", "migratedToEsphome"];
 
 /** Ne garde que les métadonnées de configuration connues (wizard), avec des tailles bornées. */
 export function sanitizeSetupMeta(input) {
@@ -652,7 +652,7 @@ export function sanitizeSetupMeta(input) {
       if (value === "esphome" || value === "dfesp") out[key] = value;
     } else if (key === "migratedToEsphome") {
       out[key] = value ? String(value).slice(0, 40) : null;
-    } else if (key === "yaml" || key === "esphomeYaml") {
+    } else if (key === "esphomeYaml") {
       out[key] = String(value ?? "").replace(/\u0000/g, "").slice(0, 64000);
     } else {
       out[key] = clip(value, 64);

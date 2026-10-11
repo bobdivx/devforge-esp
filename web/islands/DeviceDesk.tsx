@@ -1,7 +1,6 @@
 /** @jsxImportSource preact */
 import { Activity, Plus, Radio, RefreshCw, Power, Trash2 } from "lucide-preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { fieldsFromYaml, manifestYaml } from "../lib/device-yaml";
 import { DEVICE_PROFILES, pinLabel, profileBlurb, type BoardKind } from "../lib/esp-wiring";
 import { apiJson } from "../lib/spaces";
 import { probeUsbDevice } from "../lib/esp32-flash";
@@ -61,7 +60,6 @@ interface Desk {
   mqttHost: string | null;
   gpioMap: Record<string, unknown> | null;
   wifi: { ssid?: string } | null;
-  yaml: string;
   notes: string;
   localUrl: string;
   deviceToken: string;
@@ -187,9 +185,7 @@ function SparkCanvas({ points }: { points: { at: number; value: number }[] }) {
   );
 }
 
-function stubYaml(desk: Desk): string {
-  return manifestYaml(desk);
-}
+
 
 export function DeviceDesk({ deviceId }: { deviceId: string }) {
   const id = resolveDeviceId(deviceId);
@@ -201,7 +197,6 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
   const [showToken, setShowToken] = useState(false);
-  const [yaml, setYaml] = useState("");
   const [name, setName] = useState("");
   const [localUrl, setLocalUrl] = useState("");
 
@@ -216,7 +211,6 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
     setDesk(next);
     setName(next.name);
     setLocalUrl(next.localUrl || "");
-    setYaml(next.yaml || stubYaml(next));
     setDraftYaml(null);
   }
 
@@ -266,11 +260,10 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
             componentIds: desk.componentIds,
             pins: desk.pins,
             esphomeYaml: desk.esphomeYaml,
-            yaml: desk.yaml,
             bus: desk.bus,
           })
         : null,
-    [desk?.profile, desk?.fwVersion, JSON.stringify(desk?.componentIds), JSON.stringify(desk?.pins), desk?.esphomeYaml, desk?.yaml, desk?.bus?.length],
+    [desk?.profile, desk?.fwVersion, JSON.stringify(desk?.componentIds), JSON.stringify(desk?.pins), desk?.esphomeYaml, desk?.bus?.length],
   );
   const boardKind = boardOf(desk?.chip || "");
   const schemaComponents = useMemo(
@@ -687,6 +680,17 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
 
       {desk && tab === "yaml" ? (
         <div class="flex flex-col gap-4">
+          {!isEsphome ? (
+            <div class="surface flex flex-wrap items-center justify-between gap-3 p-4">
+              <div class="text-sm">
+                <p class="font-semibold">Cet appareil tourne encore sur le firmware maison DevForge.</p>
+                <p class="text-base-content/65">Le YAML ESPHome ci-dessous est sa configuration cible : migrez pour qu’il devienne le firmware réel.</p>
+              </div>
+              <button class="btn btn-primary btn-sm rounded-xl" type="button" onClick={() => openTab("flash")}>
+                Migrer vers ESPHome
+              </button>
+            </div>
+          ) : null}
           {desk.esphomeYaml ? (
             <div class="flex flex-wrap items-center gap-2 text-sm">
               <a class="btn btn-ghost btn-sm rounded-xl" href={`/api/devices/${encodeURIComponent(desk.id)}/yaml/export.zip`} download>
@@ -719,21 +723,21 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
             />
           ) : null}
           {desk.yamlVersion ? <YamlHistory deviceId={desk.id} current={desk.yamlVersion} onRestored={load} /> : null}
-          <YamlEditor
-            initialYaml={yaml}
-            device={desk}
-            title={desk.esphomeYaml ? "Fiche DevForge (firmware maison)" : undefined}
-            onApply={async (newYaml, patches) => {
-              await saveSettings({ ...patches, meta: { yaml: newYaml } }, "YAML appliqué à la fiche.");
-              setYaml(newYaml);
-            }}
-          />
+          {!desk.esphomeYaml ? (
+            <div class="surface p-5 text-sm text-base-content/70">
+              Aucun YAML ESPHome n’est encore enregistré pour cet appareil.{" "}
+              <a class="link" href={`/appareils/flash?device=${encodeURIComponent(desk.id)}&etape=yaml`}>
+                Le générer avec l’assistant
+              </a>
+              .
+            </div>
+          ) : null}
         </div>
       ) : null}
 
       {desk && tab === "flash" && !isEsphome ? (
         <MigrateToEsphome
-          device={{ id: desk.id, deviceKey: desk.deviceKey, chip: desk.chip, esphomeYaml: desk.esphomeYaml, yamlVersion: desk.yamlVersion, ip: desk.ip, wifiId: desk.wifiId }}
+          device={{ id: desk.id, name: desk.name, deviceKey: desk.deviceKey, chip: desk.chip, esphomeYaml: desk.esphomeYaml, yamlVersion: desk.yamlVersion, ip: desk.ip, wifiId: desk.wifiId }}
           onMigrated={() => void load().catch(() => undefined)}
           onEditYaml={() => openTab("yaml")}
         />

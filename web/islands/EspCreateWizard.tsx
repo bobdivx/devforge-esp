@@ -462,8 +462,8 @@ export function EspCreateWizard() {
           ? "Firmware ESPHome flashé. Connectez-vous au Wi‑Fi « … Setup » ouvert par la carte pour choisir le réseau."
           : "Firmware ESPHome flashé. La carte rejoint le Wi‑Fi et envoie son heartbeat à DevForge.",
     );
+    // Le panneau de flash affiche lui-même la fin (succès, « en ligne », Ouvrir le Live) : on reste sur cette étape.
     setProgress(100);
-    go("done");
   }
 
   async function checkUsbAndDetect() {
@@ -1161,6 +1161,8 @@ export function EspCreateWizard() {
             onCompile={() => void compileFirmware()}
             deviceIp={device?.ip || null}
             onFlashed={finishEsphome}
+            deviceName={device?.name || deviceName}
+            defaultErase={!/esphome/i.test(device?.fwVersion || "")}
           />
 
           <details
