@@ -11,7 +11,7 @@ import { deviceWiring } from "./shared/device-wiring.mjs";
 
 export const YAML_MAX_BYTES = 200_000;
 export const YAML_KEEP_VERSIONS = 30;
-const SOURCES = new Set(["migration", "wizard", "editor", "import", "api", "catalog"]);
+const SOURCES = new Set(["migration", "wizard", "editor", "import", "api", "catalog", "update", "troubleshoot"]);
 
 let tableReady = null;
 let migrated = null;

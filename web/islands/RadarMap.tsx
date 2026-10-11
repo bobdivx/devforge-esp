@@ -52,7 +52,11 @@ function viewOf(points: RadarPoint[]): { range: number; beam: number; title: str
 }
 
 /** Plan : radar en bas, Y devant, X à droite. Le cône dépend du module. */
-export function RadarMap({ points }: { points: RadarPoint[] }) {
+/**
+ * `legacy` : points issus du firmware maison (télémétrie MQTT). Son décodage LD2451 (cibles de
+ * 13 octets) et ses commandes de profil ne suivent pas le protocole HLK : affichage non fiable.
+ */
+export function RadarMap({ points, legacy = false }: { points: RadarPoint[]; legacy?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const view = viewOf(points);
 
@@ -123,6 +127,12 @@ export function RadarMap({ points }: { points: RadarPoint[] }) {
 
   return (
     <div class="surface p-3">
+      {legacy && points[0]?.model !== "ld2450" ? (
+        <p class="mb-3 rounded-xl bg-warning/15 p-3 text-sm" role="alert" data-testid="radar-legacy-warning">
+          <span class="font-semibold">Radar LD2451 sous firmware maison : affichage non fiable.</span> Son décodage ne suit pas le protocole HLK (cibles ignorées ou
+          fantaisistes) et son profil de détection n’est jamais appliqué. Migrez vers ESPHome (onglet Flash) : le composant DevForge LD2451 est corrigé.
+        </p>
+      ) : null}
       <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/45">{view.title}</p>
       <canvas ref={ref} width={640} height={420} class="w-full rounded-xl" />
       <p class="mt-2 text-xs text-base-content/55">

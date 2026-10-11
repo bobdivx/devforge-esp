@@ -1179,6 +1179,10 @@ void radarExitConfig() {
   delay(100);
 }
 
+// NON FIABLE (conservé tel quel, firmware maison déconseillé) : ces octets ne sont pas des commandes
+// LD2451 (protocole HLK V1.03 : FD FC FB FA | len | cmd | valeur | 04 03 02 01), le radar les ignore.
+// Le décodage parseLd2451() suppose des cibles de 13 octets alors que le LD2451 envoie
+// nb_cibles | alarme | N x 5 octets. Version correcte : components/ld2451 (ESPHome).
 void radarSetPresenceProfile() {
   radarEnterConfig();
   uint8_t maxDist[] = {0xFF, 0x00, 0x07, 0x00, 0x02, 0x00, 0x64, 0x6D, 0x0F, 0xD9, 0xF0};

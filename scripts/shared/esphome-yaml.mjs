@@ -5,6 +5,7 @@
  * secrets.yaml au moment de la compilation (scripts/esphome-compiler.mjs).
  */
 import { componentById } from "./esp-components.mjs";
+import { markerLine } from "./yaml-templates.mjs";
 /** Secrets fournis par le serveur dans secrets.yaml. */
 /** Dépôt qui publie les composants externes (components/ld2451). */
 /**
@@ -222,7 +223,7 @@ export function generateEsphomeYaml(input) {
     // LD2451 : pas de composant natif ESPHome → composant externe DevForge (components/ld2451).
     if (uarts.includes("hlk_ld2451")) {
         lines.splice(lines.indexOf("logger:"), 0, "# HLK-LD2451 : composant externe DevForge (protocole HLK V1.03, profil et diagnostic UART).", "external_components:", `  - source: ${input.externalSource || DEVFORGE_COMPONENTS_SOURCE}`, "    components: [ld2451]", "");
-        push("ld2451:", "  - id: radar_hlk_ld2451", "    uart_id: uart_hlk_ld2451", "    # Profil envoyé au radar au démarrage et à chaque reconnexion (réglage usine : souvent approche seule, 5 km/h min).", "    max_distance: 100", "    direction: both", "    min_speed: 0", "");
+        push(markerLine("ld2451"), "ld2451:", "  - id: radar_hlk_ld2451", "    uart_id: uart_hlk_ld2451", "    # Profil envoyé au radar au démarrage et à chaque reconnexion (réglage usine : souvent approche seule, 5 km/h min).", "    max_distance: 100", "    direction: both", "    min_speed: 0", "");
         binarySensors.push("  - platform: ld2451", "    ld2451_id: radar_hlk_ld2451", "    has_target:", `      name: ${q("Présence LD2451")}`, "    has_approaching_target:", `      name: ${q("Cible qui approche LD2451")}`);
         sensors.push("  - platform: ld2451", "    ld2451_id: radar_hlk_ld2451", "    target_count:", `      name: ${q("Cibles LD2451")}`, "    target_1:", "      distance:", `        name: ${q("Cible 1 distance")}`, "      speed:", `        name: ${q("Cible 1 vitesse")}`, "      angle:", `        name: ${q("Cible 1 angle")}`, "    # Diagnostic UART (publié toutes les 10 s) : 0 octet = câblage, alimentation ou débit.", "    bytes_received:", `      name: ${q("LD2451 octets reçus")}`, "    frames_valid:", `      name: ${q("LD2451 trames valides")}`, "    frames_invalid:", `      name: ${q("LD2451 trames invalides")}`);
         textSensors.push("  - platform: ld2451", "    ld2451_id: radar_hlk_ld2451", "    last_bytes:", `      name: ${q("LD2451 derniers octets")}`, "    radar_config:", `      name: ${q("LD2451 réglage radar")}`);
@@ -295,7 +296,7 @@ export function generateEsphomeYaml(input) {
         push("# Présence dans DevForge : heartbeat HTTPS authentifié par le jeton de l'appareil.", 
         // http_request est bloquant (poignée de main TLS ≈ 2 s sur ESP32 → « interval took a long time ») :
         // délai court et envoi toutes les 30 s, sous le seuil de présence du serveur (ONLINE_MS = 45 s).
-        "http_request:", "  timeout: 5s", ...(board === "ESP8266" ? ["  verify_ssl: false"] : []), "", "interval:", "  - interval: 30s", "    then:", "      - if:", "          condition:", "            wifi.connected:", "          then:", "            - http_request.post:", `                url: ${q(input.heartbeat.url)}`, "                request_headers:", "                  Content-Type: application/json", "                  X-Device-Token: !secret dfesp_device_token", "                json:", "                  ip: !lambda 'return id(dfesp_ip).state;'", "                  fw: esphome", "");
+        markerLine("heartbeat"), "http_request:", "  timeout: 5s", ...(board === "ESP8266" ? ["  verify_ssl: false"] : []), "", "interval:", "  - interval: 30s", "    then:", "      - if:", "          condition:", "            wifi.connected:", "          then:", "            - http_request.post:", `                url: ${q(input.heartbeat.url)}`, "                request_headers:", "                  Content-Type: application/json", "                  X-Device-Token: !secret dfesp_device_token", "                json:", "                  ip: !lambda 'return id(dfesp_ip).state;'", "                  fw: esphome", "");
     }
     return `${lines.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;
 }

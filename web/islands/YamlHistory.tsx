@@ -16,6 +16,8 @@ const SOURCE_LABEL: Record<string, string> = {
   import: "Import",
   catalog: "Catalogue",
   api: "API",
+  update: "Mise à jour",
+  troubleshoot: "Dépannage",
 };
 
 function when(iso: string) {

@@ -19,6 +19,7 @@ import { ComponentWiringSchema } from "./ComponentGuide";
 import { LiveTile } from "../components/LiveTile";
 import { deviceWiring, wiredComponents, WIRING_SOURCE_LABEL } from "../lib/device-wiring";
 import { chartSeries } from "../lib/device-chart";
+import { YamlUpdateBanner } from "./YamlUpdateBanner";
 
 interface DeskItem {
   at: string;
@@ -403,6 +404,10 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
 
       {msg ? <p class="text-sm text-base-content/70">{msg}</p> : null}
 
+      {desk?.esphomeYaml ? (
+        <YamlUpdateBanner device={{ id: desk.id, chip: desk.chip, ip: desk.ip || "", wifiId: desk.wifiId }} yaml={desk.esphomeYaml} onSaved={() => load().catch(() => undefined)} />
+      ) : null}
+
       {desk && isEsphome && ["live", "donnees", "logs", "reglages"].includes(tab) ? (
         <NativeStatus state={native.state} onRetry={native.retry} onDetect={native.retry} />
       ) : null}
@@ -499,7 +504,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
             ))}
           </div>
           {desk.items.length === 0 ? <p class="text-sm text-base-content/55">Aucune mesure à afficher. Un ping ou une lecture remplira le banc.</p> : null}
-          {desk.profile === "radar" || desk.profile === "radar2450" ? <RadarMap points={pointsFromTelemetry(desk.items)} /> : null}
+          {desk.profile === "radar" || desk.profile === "radar2450" ? <RadarMap points={pointsFromTelemetry(desk.items)} legacy /> : null}
           {desk.profile === "radar" ? (
             <section class="surface p-4">
               <p class="page-kicker">Configuration LD2451</p>

@@ -1,0 +1,34 @@
+// Généré par scripts/build-shared.mjs depuis web/lib/yaml-templates.ts — ne pas modifier à la main.
+/**
+ * Versions des blocs YAML générés par DevForge (composants maison, heartbeat…).
+ * Chaque bloc généré porte un marqueur `# devforge: <id> v<N>` juste au-dessus de sa clé racine ;
+ * un YAML sans marqueur mais contenant le bloc est en v1. web/lib/yaml-updates.ts compare ces
+ * versions au modèle courant et propose la mise à jour (fusion sans écraser les réglages).
+ * Sans dépendance : importé par le générateur (esphome-yaml.ts) côté navigateur et serveur.
+ */
+export const TEMPLATES = {
+    ld2451: { id: "ld2451", anchor: "ld2451", version: 2, label: "LD2451", summary: "diagnostic et profil de détection" },
+    heartbeat: { id: "heartbeat", anchor: "http_request", version: 2, label: "Heartbeat DevForge", summary: "requête HTTPS plus courte et espacée (boucle moins bloquée)" },
+};
+export function markerLine(id, version = TEMPLATES[id]?.version ?? 1) {
+    return `# devforge: ${id} v${version}`;
+}
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Version portée par le marqueur, ou null s'il n'y en a pas. */
+export function markedVersion(text, id) {
+    const m = String(text ?? "").match(new RegExp(`^# devforge: ${esc(id)} v(\\d+)\\s*$`, "m"));
+    return m ? Number(m[1]) : null;
+}
+/** Pose (ou remplace) le marqueur au-dessus de la clé racine `anchor`. Sans clé racine : texte inchangé. */
+export function setMarker(text, id, version = TEMPLATES[id]?.version ?? 1) {
+    const info = TEMPLATES[id];
+    const anchor = info?.anchor ?? id;
+    const ls = String(text ?? "").replace(/\r\n/g, "\n").split("\n");
+    const marker = new RegExp(`^# devforge: ${esc(id)} v\\d+\\s*$`);
+    const kept = ls.filter((l) => !marker.test(l));
+    const at = kept.findIndex((l) => new RegExp(`^${esc(anchor)}:(\\s|$)`).test(l));
+    if (at < 0)
+        return text;
+    kept.splice(at, 0, markerLine(id, version));
+    return kept.join("\n");
+}

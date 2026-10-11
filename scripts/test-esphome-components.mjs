@@ -128,5 +128,57 @@ await test("Insertion dans un YAML ESP8266 : broches Dxx valides, pas de broche 
   assert.ok(gpios.every((g) => g != null && engine.pinWarnings(engine.CHIPS.ESP8266, g).length === 0), JSON.stringify(gpios));
 });
 
+const updates = await loadWebLib("yaml-updates");
+const radar51v1 = readFileSync(new URL("./test-lib/fixtures/radar51-v1.yaml", import.meta.url), "utf8");
+
+await test("Mises à jour YAML : radar51 v1 → LD2451 v2 + heartbeat v2, fusion sans écraser broches ni noms", () => {
+  const pending = updates.pendingUpdates(radar51v1);
+  assert.deepEqual(pending.map((u) => [u.id, u.from, u.to]), [["ld2451", 1, 2], ["heartbeat", 1, 2]]);
+  assert.equal(pending[0].label, "LD2451");
+  assert.equal(pending[0].summary, "diagnostic et profil de détection");
+  const next = updates.applyUpdates(radar51v1);
+  // Réglages personnalisés conservés : broches inversées, nom de la présence.
+  assert.match(next, /rx_pin: GPIO17\n    tx_pin: GPIO16\n    baud_rate: 115200/);
+  assert.match(next, /name: "Présence garage"/);
+  // Ajouts : diagnostic, profil, tampon, logger, marqueurs.
+  for (const key of ["bytes_received", "frames_valid", "frames_invalid", "last_bytes", "radar_config", "max_distance: 100", "direction: both", "min_speed: 0", "rx_buffer_size: 1024"]) assert.ok(next.includes(key), key);
+  assert.match(next, /^logger:\n  level: DEBUG/m);
+  assert.match(next, /^# devforge: ld2451 v2\nld2451:/m);
+  assert.match(next, /^# devforge: heartbeat v2\nhttp_request:\n  timeout: 5s/m);
+  assert.match(next, /- interval: 30s/);
+  assert.deepEqual(updates.pendingUpdates(next), [], "idempotent : plus rien à proposer");
+  assert.equal(updates.applyUpdates(next), next);
+  assert.deepEqual(model.parseEsphomeYaml(next).errors, []);
+  const diff = updates.lineDiff(radar51v1, next);
+  assert.ok(diff.some((l) => l.kind === "add" && l.text.includes("bytes_received")));
+  assert.ok(diff.some((l) => l.kind === "del" && l.text.includes("timeout: 10s")));
+  assert.ok(diff.some((l) => l.kind === "gap"), "diff réduit aux changements");
+});
+
+await test("Mises à jour YAML : YAML généré à jour, réglages choisis respectés, forme dictionnaire", () => {
+  const gen = yamlLib.generateEsphomeYaml({ name: "R", deviceKey: "dfesp-r", board: "ESP32", componentIds: ["wifi", "hlk_ld2451", "uart_bus"], heartbeat: { url: "https://x/hb" } });
+  assert.deepEqual(updates.pendingUpdates(gen), []);
+  // Valeurs personnalisées : ni écrasées ni dupliquées ; timeout/intervalle choisis gardés.
+  const custom = radar51v1
+    .replace("    uart_id: uart_hlk_ld2451\n", "    uart_id: uart_hlk_ld2451\n    min_speed: 3\n")
+    .replace("timeout: 10s", "timeout: 8s")
+    .replace("- interval: 20s", "- interval: 25s");
+  const next = updates.applyUpdates(custom);
+  assert.equal((next.match(/min_speed:/g) || []).length, 1);
+  assert.match(next, /min_speed: 3/);
+  assert.match(next, /timeout: 8s/);
+  assert.match(next, /- interval: 25s/);
+  // Forme dictionnaire (esphome-test-configs) et logger avec niveau choisi.
+  const dict = "esphome:\n  name: t\nlogger:\n  level: INFO\nuart:\n  id: u\n  rx_pin: GPIO16\n  tx_pin: GPIO17\n  baud_rate: 115200\nld2451:\n  id: radar\n  uart_id: u\n";
+  const out = updates.applyUpdates(dict);
+  assert.match(out, /ld2451:\n  id: radar\n  uart_id: u\n  max_distance: 100/);
+  assert.match(out, /  baud_rate: 115200\n  rx_buffer_size: 1024/);
+  assert.match(out, /level: INFO/);
+  assert.match(out, /sensor:\n  - platform: ld2451\n    ld2451_id: radar\n    bytes_received:/);
+  assert.deepEqual(model.parseEsphomeYaml(out).errors, []);
+  // Sans le composant : rien.
+  assert.deepEqual(updates.pendingUpdates(base), []);
+});
+
 console.log(`\n${passed} test(s) réussi(s)${failed ? `, ${failed} en échec` : ""}.`);
 process.exit(failed ? 1 : 0);

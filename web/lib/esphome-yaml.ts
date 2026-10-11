@@ -5,6 +5,7 @@
  */
 import { componentById } from "./esp-components";
 import type { BoardKind } from "./esp-wiring";
+import { markerLine } from "./yaml-templates";
 
 /** Secrets fournis par le serveur dans secrets.yaml. */
 /** Dépôt qui publie les composants externes (components/ld2451). */
@@ -362,6 +363,7 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
       "",
     );
     push(
+      markerLine("ld2451"),
       "ld2451:",
       "  - id: radar_hlk_ld2451",
       "    uart_id: uart_hlk_ld2451",
@@ -568,6 +570,7 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
       "# Présence dans DevForge : heartbeat HTTPS authentifié par le jeton de l'appareil.",
       // http_request est bloquant (poignée de main TLS ≈ 2 s sur ESP32 → « interval took a long time ») :
       // délai court et envoi toutes les 30 s, sous le seuil de présence du serveur (ONLINE_MS = 45 s).
+      markerLine("heartbeat"),
       "http_request:",
       "  timeout: 5s",
       ...(board === "ESP8266" ? ["  verify_ssl: false"] : []),

@@ -396,7 +396,7 @@ export function Fleet() {
             {selected.chip ? ` · ${selected.chip}` : ""}
           </p>
 
-          <RadarMap points={pointsFromTelemetry(telemetry)} />
+          <RadarMap points={pointsFromTelemetry(telemetry)} legacy />
 
           {sparkValues.length >= 2 ? (
             <div class="surface p-3">
