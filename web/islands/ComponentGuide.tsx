@@ -27,7 +27,7 @@ import {
 import { pinLabel, type BoardKind } from "../lib/esp-wiring";
 import { resolveVariant, variantsFor, type BoardVariantId } from "../lib/esp-boards";
 import type { BoardRef } from "../lib/esp-pinout";
-import { InteractiveBoardV2, wiresFromComponentsV2, useLiveWiresV2 } from "./InteractiveBoardV2";
+import { InteractiveBoardV3, wiresFromComponentsV3, useLiveWiresV3 } from "./InteractiveBoardV3";
 
 const ROLE_COLOR = WIRE_COLORS;
 
@@ -203,15 +203,51 @@ export function ComponentWiringSchema({
 }) {
   const variant = resolveVariant(board);
   const components = componentIds.map(componentById).filter(Boolean) as EspComponent[];
-  const wires = wiresFromComponentsV2(board, components, (wire) => resolveWirePad(board, wire));
-  const [live, setLive] = useLiveWiresV2(wires);
+  const wires = wiresFromComponentsV3(board, components, (wire) => resolveWirePad(board, wire));
+  const [live, setLive] = useLiveWiresV3(wires);
 
   return (
     <div class="flash-wizard__schema">
-      <InteractiveBoardV2 board={board} components={components} wires={live} onWires={setLive} />
+      <InteractiveBoardV3 board={board} components={components} wires={live} onWires={setLive} />
       <p class="mt-2 px-1 text-xs text-base-content/55">
         Silkscreen {variant.title} — {variant.source}. Les numéros à côté du nom de broche sont les GPIO du code.
       </p>
+      
+      {/* Tableau des connexions */}
+      <div class="mt-4 overflow-x-auto">
+        <table class="table table-sm">
+          <thead>
+            <tr>
+              <th>Périphérique</th>
+              <th>Broche périph.</th>
+              <th>Rôle</th>
+              <th>Broche ESP</th>
+              <th>GPIO</th>
+            </tr>
+          </thead>
+          <tbody>
+            {components.flatMap(comp => 
+              comp.wires.map(wire => {
+                const pad = resolveWirePad(board, wire);
+                const gpio = familyOf(board) === "ESP8266" ? wire.gpioEsp8266 : wire.gpioEsp32;
+                return (
+                  <tr key={`${comp.id}-${wire.role}`}>
+                    <td class="font-semibold">{comp.name}</td>
+                    <td>{wire.label.split('→')[0].trim()}</td>
+                    <td>
+                      <span class="badge badge-sm" style={{ backgroundColor: WIRE_COLORS[wire.role], color: "#fff" }}>
+                        {wire.role.toUpperCase()}
+                      </span>
+                    </td>
+                    <td>{pad?.silk || "—"}</td>
+                    <td class="font-mono">{gpio != null ? `GPIO ${gpio}` : "—"}</td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

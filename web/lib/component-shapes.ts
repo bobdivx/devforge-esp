@@ -23,35 +23,38 @@ export interface ComponentShape {
 /** DS18B20 TO-92 (boîtier plastique 3 pattes) avec résistance pull-up */
 function ds18b20Shape(): ComponentShape {
   return {
-    width: 48,
-    height: 56,
+    width: 60,
+    height: 70,
     pins: [
-      { id: "gnd", role: "gnd", label: "GND", x: 8, y: 52 },
-      { id: "data", role: "data", label: "DQ", x: 24, y: 52 },
-      { id: "vcc", role: "vcc", label: "VDD", x: 40, y: 52 },
+      { id: "gnd", role: "gnd", label: "GND", x: 10, y: 65 },
+      { id: "data", role: "data", label: "DQ", x: 30, y: 65 },
+      { id: "vcc", role: "vcc", label: "VDD", x: 50, y: 65 },
     ],
     render: (x, y, scale = 1) => `
       <g transform="translate(${x}, ${y}) scale(${scale})">
-        <!-- Corps TO-92 -->
-        <path d="M 10 12 L 10 28 Q 10 40 24 40 Q 38 40 38 28 L 38 12 Q 38 8 24 8 Q 10 8 10 12 Z" 
-              fill="#1a1a1a" stroke="#333" stroke-width="0.5"/>
-        <text x="24" y="24" text-anchor="middle" fill="#ddd" font-size="7" font-family="monospace">DS18B20</text>
+        <!-- Corps TO-92 agrandi -->
+        <path d="M 12 14 L 12 32 Q 12 46 30 46 Q 48 46 48 32 L 48 14 Q 48 10 30 10 Q 12 10 12 14 Z" 
+              fill="#1a1a1a" stroke="#333" stroke-width="0.8"/>
+        <text x="30" y="28" text-anchor="middle" fill="#ddd" font-size="9" font-weight="600" font-family="monospace">DS18B20</text>
         
         <!-- Pattes -->
-        <line x1="8" y1="40" x2="8" y2="52" stroke="#c0c0c0" stroke-width="1.5"/>
-        <line x1="24" y1="40" x2="24" y2="52" stroke="#c0c0c0" stroke-width="1.5"/>
-        <line x1="40" y1="40" x2="40" y2="52" stroke="#c0c0c0" stroke-width="1.5"/>
+        <line x1="10" y1="46" x2="10" y2="65" stroke="#c0c0c0" stroke-width="2"/>
+        <line x1="30" y1="46" x2="30" y2="65" stroke="#c0c0c0" stroke-width="2"/>
+        <line x1="50" y1="46" x2="50" y2="65" stroke="#c0c0c0" stroke-width="2"/>
         
-        <!-- Résistance pull-up 4.7kΩ entre VDD et DQ -->
-        <path d="M 24 46 L 28 46 L 30 44 L 32 48 L 34 44 L 36 48 L 38 46 L 40 46" 
-              fill="none" stroke="#d4a574" stroke-width="1.5" stroke-linecap="round"/>
-        <rect x="28" y="43" width="10" height="6" rx="1" fill="#d4a574" opacity="0.3"/>
-        <text x="32" y="37" text-anchor="middle" fill="#78716c" font-size="5" font-family="monospace">4.7kΩ</text>
+        <!-- Résistance pull-up 4.7kΩ entre VDD et DQ (plus visible) -->
+        <rect x="32" y="52" width="16" height="8" rx="2" fill="#d4a574" stroke="#8b4513" stroke-width="0.8"/>
+        <line x1="34" y1="54" x2="36" y2="58" stroke="#8b4513" stroke-width="0.6"/>
+        <line x1="38" y1="54" x2="40" y2="58" stroke="#8b4513" stroke-width="0.6"/>
+        <line x1="42" y1="54" x2="44" y2="58" stroke="#8b4513" stroke-width="0.6"/>
+        <text x="40" y="48" text-anchor="middle" fill="#78716c" font-size="7" font-weight="700" font-family="sans-serif">4.7kΩ</text>
+        <line x1="30" y1="56" x2="32" y2="56" stroke="#d4a574" stroke-width="1.5"/>
+        <line x1="48" y1="56" x2="50" y2="56" stroke="#d4a574" stroke-width="1.5"/>
         
         <!-- Points de connexion -->
-        <circle cx="8" cy="52" r="2.5" fill="#1e293b" stroke="#94a3b8" stroke-width="1"/>
-        <circle cx="24" cy="52" r="2.5" fill="#1e293b" stroke="#94a3b8" stroke-width="1"/>
-        <circle cx="40" cy="52" r="2.5" fill="#1e293b" stroke="#94a3b8" stroke-width="1"/>
+        <circle cx="10" cy="65" r="3" fill="#1e293b" stroke="#94a3b8" stroke-width="1"/>
+        <circle cx="30" cy="65" r="3" fill="#1e293b" stroke="#94a3b8" stroke-width="1"/>
+        <circle cx="50" cy="65" r="3" fill="#1e293b" stroke="#94a3b8" stroke-width="1"/>
       </g>
     `,
   };
@@ -92,37 +95,37 @@ function dht22Shape(): ComponentShape {
 /** BME280 (module breakout PCB violet/bleu) */
 function bme280Shape(): ComponentShape {
   return {
-    width: 40,
-    height: 36,
+    width: 56,
+    height: 50,
     pins: [
-      { id: "vcc", role: "vcc", label: "VCC", x: 8, y: 34 },
-      { id: "gnd", role: "gnd", label: "GND", x: 16, y: 34 },
-      { id: "scl", role: "scl", label: "SCL", x: 24, y: 34 },
-      { id: "sda", role: "sda", label: "SDA", x: 32, y: 34 },
+      { id: "vcc", role: "vcc", label: "VCC", x: 11, y: 47 },
+      { id: "gnd", role: "gnd", label: "GND", x: 23, y: 47 },
+      { id: "scl", role: "scl", label: "SCL", x: 35, y: 47 },
+      { id: "sda", role: "sda", label: "SDA", x: 47, y: 47 },
     ],
     render: (x, y, scale = 1) => `
       <g transform="translate(${x}, ${y}) scale(${scale})">
         <!-- PCB -->
-        <rect x="2" y="2" width="36" height="28" rx="1.5" fill="#5b21b6" stroke="#4c1d95" stroke-width="0.5"/>
+        <rect x="2" y="2" width="52" height="40" rx="2" fill="#5b21b6" stroke="#4c1d95" stroke-width="0.8"/>
         
         <!-- Puce BME280 -->
-        <rect x="12" y="8" width="16" height="12" fill="#1a1a1a" stroke="#333" stroke-width="0.3"/>
-        <text x="20" y="16" text-anchor="middle" fill="#ddd" font-size="4" font-family="monospace">BME280</text>
+        <rect x="16" y="10" width="24" height="18" fill="#1a1a1a" stroke="#333" stroke-width="0.5"/>
+        <text x="28" y="22" text-anchor="middle" fill="#ddd" font-size="7" font-weight="600" font-family="monospace">BME280</text>
         
         <!-- Trous de montage -->
-        <circle cx="5" cy="5" r="1.2" fill="none" stroke="#7c3aed" stroke-width="0.8"/>
-        <circle cx="35" cy="5" r="1.2" fill="none" stroke="#7c3aed" stroke-width="0.8"/>
+        <circle cx="7" cy="7" r="2" fill="none" stroke="#7c3aed" stroke-width="1"/>
+        <circle cx="49" cy="7" r="2" fill="none" stroke="#7c3aed" stroke-width="1"/>
         
         <!-- Pins header -->
-        <rect x="6" y="30" width="4" height="4" fill="#e0e0e0" stroke="#999"/>
-        <rect x="14" y="30" width="4" height="4" fill="#e0e0e0" stroke="#999"/>
-        <rect x="22" y="30" width="4" height="4" fill="#e0e0e0" stroke="#999"/>
-        <rect x="30" y="30" width="4" height="4" fill="#e0e0e0" stroke="#999"/>
+        <rect x="8" y="42" width="6" height="5" fill="#e0e0e0" stroke="#999"/>
+        <rect x="20" y="42" width="6" height="5" fill="#e0e0e0" stroke="#999"/>
+        <rect x="32" y="42" width="6" height="5" fill="#e0e0e0" stroke="#999"/>
+        <rect x="44" y="42" width="6" height="5" fill="#e0e0e0" stroke="#999"/>
         
-        <circle cx="8" cy="34" r="2" fill="#1e293b" stroke="#94a3b8"/>
-        <circle cx="16" cy="34" r="2" fill="#1e293b" stroke="#94a3b8"/>
-        <circle cx="24" cy="34" r="2" fill="#1e293b" stroke="#94a3b8"/>
-        <circle cx="32" cy="34" r="2" fill="#1e293b" stroke="#94a3b8"/>
+        <circle cx="11" cy="47" r="2.5" fill="#1e293b" stroke="#94a3b8"/>
+        <circle cx="23" cy="47" r="2.5" fill="#1e293b" stroke="#94a3b8"/>
+        <circle cx="35" cy="47" r="2.5" fill="#1e293b" stroke="#94a3b8"/>
+        <circle cx="47" cy="47" r="2.5" fill="#1e293b" stroke="#94a3b8"/>
       </g>
     `,
   };
@@ -166,37 +169,37 @@ function relayShape(): ComponentShape {
 /** LD2451 radar (PCB avec antenne) */
 function ld2451Shape(): ComponentShape {
   return {
-    width: 50,
-    height: 56,
+    width: 70,
+    height: 76,
     pins: [
-      { id: "vcc", role: "vcc", label: "5V", x: 10, y: 54 },
-      { id: "gnd", role: "gnd", label: "GND", x: 20, y: 54 },
-      { id: "tx", role: "tx", label: "TX", x: 30, y: 54 },
-      { id: "rx", role: "rx", label: "RX", x: 40, y: 54 },
+      { id: "vcc", role: "vcc", label: "5V", x: 14, y: 72 },
+      { id: "gnd", role: "gnd", label: "GND", x: 28, y: 72 },
+      { id: "tx", role: "tx", label: "TX", x: 42, y: 72 },
+      { id: "rx", role: "rx", label: "RX", x: 56, y: 72 },
     ],
     render: (x, y, scale = 1) => `
       <g transform="translate(${x}, ${y}) scale(${scale})">
         <!-- PCB vert -->
-        <rect x="2" y="2" width="46" height="48" rx="2" fill="#059669" stroke="#047857" stroke-width="0.5"/>
+        <rect x="2" y="2" width="66" height="66" rx="3" fill="#059669" stroke="#047857" stroke-width="0.8"/>
         
         <!-- Zone antenne (grille) -->
-        <rect x="8" y="8" width="34" height="24" rx="1" fill="#10b981" stroke="#059669" stroke-width="0.3"/>
-        ${[0, 1, 2, 3, 4].map(i => `<line x1="10" y1="${12 + i * 5}" x2="40" y2="${12 + i * 5}" stroke="#047857" stroke-width="0.3" opacity="0.5"/>`).join('')}
+        <rect x="10" y="10" width="50" height="34" rx="2" fill="#10b981" stroke="#059669" stroke-width="0.5"/>
+        ${[0, 1, 2, 3, 4, 5, 6].map(i => `<line x1="12" y1="${14 + i * 5}" x2="58" y2="${14 + i * 5}" stroke="#047857" stroke-width="0.5" opacity="0.5"/>`).join('')}
         
         <!-- Puce HLK -->
-        <rect x="16" y="34" width="18" height="10" fill="#1a1a1a" stroke="#333" stroke-width="0.3"/>
-        <text x="25" y="41" text-anchor="middle" fill="#ddd" font-size="4" font-family="monospace">LD2451</text>
+        <rect x="22" y="48" width="26" height="14" fill="#1a1a1a" stroke="#333" stroke-width="0.5"/>
+        <text x="35" y="57" text-anchor="middle" fill="#ddd" font-size="6" font-weight="600" font-family="monospace">LD2451</text>
         
         <!-- Pins -->
-        <rect x="8" y="50" width="4" height="4" fill="#e0e0e0" stroke="#999"/>
-        <rect x="18" y="50" width="4" height="4" fill="#e0e0e0" stroke="#999"/>
-        <rect x="28" y="50" width="4" height="4" fill="#e0e0e0" stroke="#999"/>
-        <rect x="38" y="50" width="4" height="4" fill="#e0e0e0" stroke="#999"/>
+        <rect x="11" y="68" width="6" height="4" fill="#e0e0e0" stroke="#999"/>
+        <rect x="25" y="68" width="6" height="4" fill="#e0e0e0" stroke="#999"/>
+        <rect x="39" y="68" width="6" height="4" fill="#e0e0e0" stroke="#999"/>
+        <rect x="53" y="68" width="6" height="4" fill="#e0e0e0" stroke="#999"/>
         
-        <circle cx="10" cy="54" r="2" fill="#1e293b" stroke="#94a3b8"/>
-        <circle cx="20" cy="54" r="2" fill="#1e293b" stroke="#94a3b8"/>
-        <circle cx="30" cy="54" r="2" fill="#1e293b" stroke="#94a3b8"/>
-        <circle cx="40" cy="54" r="2" fill="#1e293b" stroke="#94a3b8"/>
+        <circle cx="14" cy="72" r="2.5" fill="#1e293b" stroke="#94a3b8"/>
+        <circle cx="28" cy="72" r="2.5" fill="#1e293b" stroke="#94a3b8"/>
+        <circle cx="42" cy="72" r="2.5" fill="#1e293b" stroke="#94a3b8"/>
+        <circle cx="56" cy="72" r="2.5" fill="#1e293b" stroke="#94a3b8"/>
       </g>
     `,
   };
