@@ -258,22 +258,18 @@ async function ensureEsphomeCatalog(connection) {
 
 async function checkEsphomeSchemaMigration(connection) {
   try {
-    // Vérifier si esphome_devices existe
-    const devicesInfo = await connection.execute("PRAGMA table_info(esphome_devices)");
-    if (devicesInfo.rows.length === 0) return false; // Table n'existe pas, sera créée
-    
-    // Vérifier présence de la colonne slug
-    const hasSlug = devicesInfo.rows.some(row => String(row.name) === "slug");
-    if (!hasSlug) {
-      console.log("⚠️  Ancienne structure esphome_devices détectée (sans slug)");
+    // Essayer de sélectionner la colonne slug
+    await connection.execute("SELECT slug FROM esphome_components LIMIT 1");
+    // Si réussit, schéma OK
+    return false;
+  } catch (error) {
+    if (error.message && error.message.includes("no column named slug")) {
+      console.log("⚠️  Ancienne structure esphome détectée (sans slug)");
       return true;
     }
-  } catch (error) {
-    // Table n'existe pas encore
+    // Table n'existe pas encore, pas de migration
     return false;
   }
-  
-  return false;
 }
 
 async function migrateEsphomeTables(connection) {
