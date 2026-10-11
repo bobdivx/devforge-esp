@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "preact/hooks";
+import EspFlasher from "./EspFlasher";
 
 interface Device {
   id: string;
@@ -33,6 +34,7 @@ export default function EsphomeWizard({ device, onClose }: Props) {
   const [compileLogs, setCompileLogs] = useState<string[]>([]);
   const [binPath, setBinPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showFlasher, setShowFlasher] = useState(false);
   const logsEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -306,17 +308,20 @@ web_server:
           {step === "compile" && binPath && (
             <>
               <button class="btn" onClick={onClose}>Fermer</button>
-              <button
-                class="btn btn-primary"
-                onClick={() => {
-                  // Télécharger le binaire
-                  window.open(binPath, "_blank");
-                }}
+              <a
+                href={`/api/esphome/compile/${compileJobId}/firmware.bin`}
+                download
+                class="btn btn-primary gap-2"
               >
-                📥 Télécharger le firmware
-              </button>
-              <button class="btn btn-secondary" onClick={() => setStep("flash")}>
-                Flash via Web Serial
+                <span>📥</span>
+                Télécharger le firmware
+              </a>
+              <button
+                class="btn btn-secondary gap-2"
+                onClick={() => setShowFlasher(true)}
+              >
+                <span>⚡</span>
+                Flash via USB
               </button>
             </>
           )}
@@ -331,6 +336,14 @@ web_server:
           )}
         </div>
       </div>
+      
+      {/* Flasher ESP Web Serial */}
+      {showFlasher && compileJobId && (
+        <EspFlasher
+          jobId={compileJobId}
+          onClose={() => setShowFlasher(false)}
+        />
+      )}
     </div>
   );
 }
