@@ -164,7 +164,7 @@ sensor:
 # Pas de composant natif ESPHome : composant externe DevForge (components/ld2451 du dépôt).
 # Débit vérifié : 115200 (certains modules : 256000).
 external_components:
-  - source: github://bobdivx/devforge-esp@main
+  - source: devforge://components
     components: [ld2451]
 
 uart:

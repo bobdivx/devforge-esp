@@ -15,7 +15,9 @@ esp32:
     type: arduino
 
 external_components:
-  - source: github://bobdivx/devforge-esp@main
+  - source:
+      type: local
+      path: ../components
     components: [ld2451]
 
 wifi:

@@ -5,7 +5,9 @@ trame F4 F3 F2 F1 | longueur (2 o) | cibles de 13 octets | F8 F7 F6 F5, UART 115
 
 Utilisation :
   external_components:
-    - source: github://bobdivx/devforge-esp@main
+    - source:
+        type: local
+        path: /app/esphome-components   # dans l'image Docker DevForgeESP (ou ./components après export zip)
       components: [ld2451]
   ld2451:
     id: radar

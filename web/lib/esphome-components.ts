@@ -63,7 +63,7 @@ export const DEVFORGE_EXTERNAL: RefComponent[] = [
     params: [{ key: "presence_profile", required: false, default: true }],
     multiConf: true,
     doc: "https://github.com/bobdivx/devforge-esp/tree/main/components/ld2451",
-    external: { source: "github://bobdivx/devforge-esp@main" },
+    external: { source: "devforge://components" },
   },
 ];
 

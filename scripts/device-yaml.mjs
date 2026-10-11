@@ -6,7 +6,7 @@
  */
 import { db, ensureTurso, findDeviceRow, publicApiBase } from "./turso-store.mjs";
 import { parseEsphomeYaml } from "./shared/esphome-model.mjs";
-import { generateEsphomeYaml } from "./shared/esphome-yaml.mjs";
+import { generateEsphomeYaml, neutralizeDevforgeComponents } from "./shared/esphome-yaml.mjs";
 import { deviceWiring } from "./shared/device-wiring.mjs";
 
 export const YAML_MAX_BYTES = 200_000;
@@ -198,8 +198,29 @@ export async function migrateDeviceYamls() {
 }
 
 /** Une seule migration par processus (appelée paresseusement par les routes). */
+/**
+ * YAML stockés qui pointent encore vers le dépôt GitHub (privé) pour les composants maison :
+ * nouvelle version avec la référence neutre devforge://components (traduite à la compilation).
+ */
+export async function migrateDevforgeSources() {
+  await ensureYamlStore();
+  const r = await db().execute(`
+    SELECT v.device_id, v.yaml FROM device_yaml_versions v
+    WHERE v.version = (SELECT MAX(version) FROM device_yaml_versions w WHERE w.device_id = v.device_id)
+      AND v.yaml LIKE '%github://bobdivx/devforge-esp%'
+  `);
+  let count = 0;
+  for (const row of r.rows) {
+    const next = neutralizeDevforgeComponents(String(row.yaml));
+    if (next === String(row.yaml)) continue;
+    await saveDeviceYaml(String(row.device_id), next, { source: "migration", note: "Composants DevForge embarqués (sans GitHub)", validate: false });
+    count++;
+  }
+  return count;
+}
+
 export function ensureYamlMigrated() {
-  migrated ??= migrateDeviceYamls().catch((err) => {
+  migrated ??= migrateDeviceYamls().then(async (n) => n + (await migrateDevforgeSources())).catch((err) => {
     migrated = null;
     throw err;
   });

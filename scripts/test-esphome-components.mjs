@@ -103,7 +103,7 @@ await test("Insertion : LD2450 (UART + hub), LD2451 externe, DS18B20 (bus 1-Wire
   assert.ok(m.components.some((c) => c.domain === "sensor" && c.platform === "ld2450" && c.parent === hub.id));
   r = refLib.insertComponent(base, pick("ld2451/sensor"));
   m = model.parseEsphomeYaml(r.yaml);
-  assert.ok(m.externalComponents.some((s) => s.includes("bobdivx/devforge-esp")));
+  assert.ok(m.externalComponents.some((s) => s === "devforge://components"));
   assert.equal(m.buses.find((b) => b.kind === "uart").baud, 115200);
   r = refLib.insertComponent(base, pick("dallas_temp/sensor"));
   m = model.parseEsphomeYaml(r.yaml);

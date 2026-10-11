@@ -17,6 +17,8 @@ import {
 } from "./device-yaml.mjs";
 import { callDevice, detectCandidates, hostOf, isAllowedNativePath, resolvePrivateHost } from "./device-native.mjs";
 import { existingSession, nativeSession } from "./esphome-native.mjs";
+import { componentFiles, componentsUsedBy, listLocalComponents, localComponentsDir } from "./esphome-local-components.mjs";
+import { zipStore } from "./zip-store.mjs";
 import {
   createFirstAdmin,
   createUser,
@@ -258,6 +260,8 @@ function parseMeta(value) {
   }
 }
 
+let yamlKick = false;
+
 /** Jetons de téléchargement OTA de migration (mémoire, courte durée). */
 const migrationGrants = new Map();
 
@@ -306,6 +310,13 @@ function isApiPath(path) {
 }
 
 export async function handleTursoRequest(req, res) {
+  // Migrations YAML (appareils sans YAML, références GitHub des composants maison) : une fois par processus.
+  if (!yamlKick && String(req.url || "").startsWith("/api/devices")) {
+    yamlKick = true;
+    ensureYamlMigrated().catch(() => {
+      yamlKick = false;
+    });
+  }
   let pass = false;
   const skip = () => {
     pass = true;
@@ -354,7 +365,9 @@ async function routeTurso(req, res, next) {
         mqttState: status.state,
         transport: status.transport,
         // Repère de déploiement (vérifiable sans session).
-        features: ["appareils", "wifi-networks", "provisioning", "esphome-yaml-wizard", "heartbeat", "native-relay", "detect", "firmware-2.3", "device-yaml", "esphome-reference", "esphome-native", "migrate-esphome"],
+        features: ["appareils", "wifi-networks", "provisioning", "esphome-yaml-wizard", "heartbeat", "native-relay", "detect", "firmware-2.3", "device-yaml", "esphome-reference", "esphome-native", "migrate-esphome", "esphome-local-components"],
+        // Composants maison embarqués dans l'image (compilés en `type: local`, sans GitHub).
+        esphomeComponents: { dir: localComponentsDir() || null, components: listLocalComponents() },
       });
       return;
     }
@@ -527,6 +540,50 @@ async function routeTurso(req, res, next) {
       const url = `${origin}/api/esphome/compile/${job.id}/ota/${token}.bin`;
       const sent = await sendDeviceCmd(String(row.id), "ota", { url, chip: String(job.chip || row.chip || "esp32") });
       json(res, 200, { ok: sent.ok, topic: sent.topic, url, expiresInMin: 15 }, { "cache-control": "no-store" });
+      return;
+    }
+
+    // Export « YAML + components/ » utilisable ailleurs (source locale ./components, sans GitHub).
+    const yamlZip = path.match(/^\/api\/devices\/([^/]+)\/yaml\/export\.zip$/);
+    if (yamlZip && method === "GET") {
+      const session = await requireFleetSession(req);
+      const row = await findDeviceRow(decodeURIComponent(yamlZip[1]));
+      if (!row) {
+        json(res, 404, { error: "Appareil inconnu." });
+        return;
+      }
+      assertDeviceAccess(session, row);
+      await ensureDeviceYaml(row).catch(() => {});
+      const current = await currentDeviceYaml(String(row.id));
+      const yaml = String(current?.yaml || "");
+      if (!yaml.trim()) {
+        json(res, 404, { error: "Aucun YAML pour cet appareil." });
+        return;
+      }
+      const { resolveDevforgeComponents, usesDevforgeComponents } = await import("./shared/esphome-yaml.mjs");
+      const base = String(row.device_key || "esphome").replace(/[^a-zA-Z0-9_-]/g, "-").toLowerCase();
+      const files = [{ path: `${base}/${base}.yaml`, data: Buffer.from(usesDevforgeComponents(yaml) ? resolveDevforgeComponents(yaml, "./components") : yaml) }];
+      if (usesDevforgeComponents(yaml)) {
+        for (const name of componentsUsedBy(yaml)) for (const f of componentFiles(name)) files.push({ path: `${base}/components/${f.path}`, data: f.data });
+      }
+      files.push({
+        path: `${base}/secrets.yaml.example`,
+        data: Buffer.from('wifi_ssid: "MonWifi"\nwifi_password: "motdepasse"\napi_encryption_key: "clé base64 de 32 octets (esphome : api encryption key)"\nota_password: "motdepasse-ota"\ndfesp_device_token: "none"\n'),
+      });
+      files.push({
+        path: `${base}/LISEZMOI.txt`,
+        data: Buffer.from(
+          `${row.name} — export DevForgeESP (YAML version ${current?.version ?? "?"}).\n\nCopiez secrets.yaml.example en secrets.yaml et remplissez-le, puis :\n  esphome run ${base}.yaml\n\nLes composants maison sont dans ./components (source « type: local »), aucun accès GitHub n'est nécessaire.\n`,
+        ),
+      });
+      const zip = zipStore(files);
+      res.writeHead(200, {
+        "content-type": "application/zip",
+        "content-disposition": `attachment; filename="${base}-esphome.zip"`,
+        "content-length": zip.length,
+        "cache-control": "no-store",
+      });
+      res.end(zip);
       return;
     }
 

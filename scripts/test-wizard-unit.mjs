@@ -44,10 +44,31 @@ await test("LD2451 : UART RX GPIO16 / TX GPIO17 à 115200 bauds par défaut, com
   assert.match(text, /baud_rate: 115200/);
   assert.match(text, /^ld2451:/m);
   assert.doesNotMatch(text, /^ld2450:/m);
-  assert.match(text, /source: github:\/\/bobdivx\/devforge-esp@main/);
+  assert.match(text, /source: devforge:\/\/components/);
+  assert.doesNotMatch(text, /github/);
   assert.match(text, /components: \[ld2451\]/);
   assert.match(text, /uart_id: uart_hlk_ld2451/);
   assert.deepEqual(yaml.validateEsphomeYaml(text), []);
+});
+
+await test("Composants maison : référence neutre → source locale, migration des anciennes URL GitHub", () => {
+  const legacy = "external_components:\n  - source: github://bobdivx/devforge-esp@main\n    components: [ld2451]\nfoo:\n  source: 'github://bobdivx/devforge-esp'\n";
+  assert.equal(yaml.usesDevforgeComponents(legacy), true);
+  const neutral = yaml.neutralizeDevforgeComponents(legacy);
+  assert.doesNotMatch(neutral, /github/);
+  assert.match(neutral, /- source: devforge:\/\/components\n/);
+  const built = yaml.resolveDevforgeComponents(neutral, "/app/esphome-components");
+  assert.match(built, /  - source:\n      type: local\n      path: \/app\/esphome-components\n    components: \[ld2451\]/);
+  assert.match(built, /foo:\n  source:\n    type: local\n    path: \/app\/esphome-components/);
+  // Les GitHub tiers ne sont pas touchés.
+  const other = "external_components:\n  - source: github://poolski/esphome-components\n";
+  assert.equal(yaml.usesDevforgeComponents(other), false);
+  assert.equal(yaml.resolveDevforgeComponents(other, "/x"), other);
+  // Le YAML généré se résout et reste valide.
+  const gen = yaml.generateEsphomeYaml({ name: "R", deviceKey: "dfesp-r", board: "ESP32", componentIds: LD2451 });
+  const out = yaml.resolveDevforgeComponents(gen, "./components");
+  assert.match(out, /type: local\n\s+path: \.\/components/);
+  assert.deepEqual(yaml.validateEsphomeYaml(out), []);
 });
 
 await test("LD2451 : broches modifiables (montage RX/TX inversé)", () => {

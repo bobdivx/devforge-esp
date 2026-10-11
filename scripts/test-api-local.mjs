@@ -5,7 +5,8 @@
  * absence de mots de passe Wi-Fi en masse, heartbeat, statut des jobs ESPHome.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -32,7 +33,7 @@ async function call(method, url, { cookie, body, headers = {} } = {}) {
   req.method = method;
   req.url = url;
   req.headers = { host: "local", ...(cookie ? { cookie } : {}), ...(body ? { "content-type": "application/json" } : {}), ...headers };
-  const out = { status: 0, headers: {}, text: "" };
+  const out = { status: 0, headers: {}, text: "", chunks: [] };
   const res = {
     statusCode: 200,
     headersSent: false,
@@ -47,9 +48,11 @@ async function call(method, url, { cookie, body, headers = {} } = {}) {
       for (const [k, v] of Object.entries(h)) out.headers[k.toLowerCase()] = v;
     },
     write(chunk) {
+      if (Buffer.isBuffer(chunk)) out.chunks.push(chunk);
       out.text += String(chunk);
     },
     end(chunk = "") {
+      if (Buffer.isBuffer(chunk)) out.chunks.push(chunk);
       out.text += String(chunk);
       out.status = this.statusCode;
       this.headersSent = true;
@@ -335,6 +338,46 @@ await test("YAML ESPHome versionné : migration (radar51 → LD2451 UART), versi
   assert.match(restored.json.current.yaml, /rx_pin: GPIO16/);
   const v1 = await call("GET", "/api/devices/legacy-radar51/yaml/1", { cookie: staffCookie });
   assert.equal(v1.json.version, 1);
+});
+
+await test("Composants maison sans GitHub : migration des YAML, compilation locale, export zip", async () => {
+  const { migrateDevforgeSources, currentDeviceYaml } = await import("./device-yaml.mjs");
+  const { yamlForBuild } = await import("./esphome-compiler.mjs");
+  const before = await currentDeviceYaml("legacy-radar51");
+  const legacy = before.yaml.replace(/devforge:\/\/components/g, "github://bobdivx/devforge-esp@main");
+  assert.match(legacy, /github:\/\/bobdivx/);
+  await call("PUT", "/api/devices/legacy-radar51/yaml", { cookie: staffCookie, body: { yaml: legacy } });
+  const n = await migrateDevforgeSources();
+  assert.ok(n >= 1);
+  const after = await currentDeviceYaml("legacy-radar51");
+  assert.equal(after.source, "migration");
+  assert.doesNotMatch(after.yaml, /github/);
+  assert.match(after.yaml, /source: devforge:\/\/components/);
+  assert.equal(await migrateDevforgeSources(), 0);
+  const desk = await call("GET", "/api/devices/legacy-radar51/desk", { cookie: staffCookie });
+  assert.doesNotMatch(desk.json.esphomeYaml, /github/);
+  // Compilation : source locale vers le dossier embarqué, jamais GitHub.
+  const built = yamlForBuild(after.yaml);
+  assert.match(built, /type: local\n\s+path: .*components/);
+  assert.doesNotMatch(built, /github|devforge:\/\//);
+  // Santé : dossier et composants annoncés.
+  const health = await call("GET", "/api/health");
+  assert.ok(health.json.features.includes("esphome-local-components"));
+  assert.ok(health.json.esphomeComponents.components.includes("ld2451"));
+  // Export zip : YAML en ./components + sources du composant.
+  const noSession = await call("GET", "/api/devices/legacy-radar51/yaml/export.zip");
+  assert.equal(noSession.status, 401);
+  const zip = await call("GET", "/api/devices/legacy-radar51/yaml/export.zip", { cookie: staffCookie });
+  assert.equal(zip.status, 200);
+  assert.equal(zip.headers["content-type"], "application/zip");
+  const dir = mkdtempSync(join(tmpdir(), "dfesp-zip-"));
+  writeFileSync(join(dir, "x.zip"), Buffer.concat(zip.chunks));
+  execFileSync("python3", ["-c", "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; z.extractall(sys.argv[2])", join(dir, "x.zip"), dir]);
+  const exported = readFileSync(join(dir, "dfesp-radar51", "dfesp-radar51.yaml"), "utf8");
+  assert.match(exported, /type: local\n\s+path: \.\/components/);
+  assert.ok(existsSync(join(dir, "dfesp-radar51", "components", "ld2451", "__init__.py")));
+  assert.ok(existsSync(join(dir, "dfesp-radar51", "components", "ld2451", "ld2451.cpp")));
+  assert.ok(existsSync(join(dir, "dfesp-radar51", "secrets.yaml.example")));
 });
 
 await test("GET /api/esphome/reference : référentiel public, cache", async () => {

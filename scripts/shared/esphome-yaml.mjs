@@ -7,7 +7,31 @@
 import { componentById } from "./esp-components.mjs";
 /** Secrets fournis par le serveur dans secrets.yaml. */
 /** Dépôt qui publie les composants externes (components/ld2451). */
-export const DEVFORGE_COMPONENTS_SOURCE = "github://bobdivx/devforge-esp@main";
+/**
+ * Référence neutre aux composants maison (components/ld2451…). Elle n'est jamais envoyée telle
+ * quelle à ESPHome : le compilateur la traduit en `type: local` vers le dossier embarqué dans
+ * l'image Docker (/app/esphome-components), et l'export zip vers `./components`.
+ * Aucune dépendance à GitHub (dépôt privé, installations hors ligne).
+ */
+export const DEVFORGE_COMPONENTS_SOURCE = "devforge://components";
+/** Anciennes références (dépôt GitHub privé) encore présentes dans des YAML stockés. */
+const LEGACY_SOURCE = /github:\/\/bobdivx\/devforge-esp(?:@[\w./-]+)?/;
+const SOURCE_LINE = /^([ \t]*)(-[ \t]+)?source:[ \t]*["']?(devforge:\/\/components|github:\/\/bobdivx\/devforge-esp(?:@[\w./-]+)?)["']?[ \t]*(#.*)?$/gm;
+/** Le YAML référence-t-il les composants maison (neutre ou ancienne forme GitHub) ? */
+export function usesDevforgeComponents(yaml) {
+    return /devforge:\/\/components/.test(yaml) || LEGACY_SOURCE.test(yaml);
+}
+/** Remplace les anciennes références GitHub par la référence neutre (migration des YAML stockés). */
+export function neutralizeDevforgeComponents(yaml) {
+    return yaml.replace(new RegExp(LEGACY_SOURCE.source, "g"), DEVFORGE_COMPONENTS_SOURCE);
+}
+/** Traduit la référence neutre (ou GitHub) en source locale : `type: local`, `path: <path>`. */
+export function resolveDevforgeComponents(yaml, path) {
+    return yaml.replace(SOURCE_LINE, (_m, indent, dash) => {
+        const child = " ".repeat(indent.length + (dash ? dash.length : 0) + 2);
+        return `${indent}${dash || ""}source:\n${child}type: local\n${child}path: ${path}`;
+    });
+}
 export const SERVER_SECRETS = ["wifi_ssid", "wifi_password", "api_encryption_key", "ota_password", "dfesp_device_token"];
 /** UART : composants qui ouvrent un port série, avec leur débit par défaut. */
 const UART_DEFAULTS = {

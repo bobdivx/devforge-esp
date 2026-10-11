@@ -683,6 +683,14 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       {desk && tab === "yaml" ? (
         <div class="flex flex-col gap-4">
           {desk.esphomeYaml ? (
+            <div class="flex flex-wrap items-center gap-2 text-sm">
+              <a class="btn btn-ghost btn-sm rounded-xl" href={`/api/devices/${encodeURIComponent(desk.id)}/yaml/export.zip`} download>
+                Télécharger YAML + composants (.zip)
+              </a>
+              <span class="text-base-content/55">Utilisable avec ESPHome n’importe où : composants maison en local (./components), sans GitHub.</span>
+            </div>
+          ) : null}
+          {desk.esphomeYaml ? (
             <YamlComponentsPanel
               yaml={draftYaml ?? desk.esphomeYaml}
               onChange={(next) => setDraftYaml(next)}

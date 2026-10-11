@@ -43,6 +43,11 @@ COPY --from=web /src/scripts /app/scripts
 COPY --from=web /src/package.json /app/package.json
 COPY --from=web /src/public /app/public
 COPY --from=web /src/data /app/data
+# Composants ESPHome maison (components/ld2451…), versionnés avec l'app, en lecture seule :
+# le compilateur les référence en `type: local`, sans GitHub, même hors ligne.
+COPY --from=web /src/components /app/esphome-components
+RUN chmod -R a-w /app/esphome-components
+ENV DFESP_ESPHOME_COMPONENTS_DIR=/app/esphome-components
 # Force firmware binaries at runtime (prevent auto-recompile overwrite)
 ENV SKIP_FIRMWARE_BUILD=1
 ENV PORT=8080

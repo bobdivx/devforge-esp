@@ -16,6 +16,8 @@ import { existsSync } from "node:fs";
 import { randomUUID, randomBytes } from "node:crypto";
 import { ensureTurso, db } from "./turso-store.mjs";
 import { getAllWifiSecretsDecrypted, getWifiSecret, findDeviceRow } from "./turso-store.mjs";
+import { resolveDevforgeComponents, usesDevforgeComponents } from "./shared/esphome-yaml.mjs";
+import { listLocalComponents, localComponentsDir } from "./esphome-local-components.mjs";
 
 const WORK_DIR = process.env.DFESP_ESPHOME_WORK_DIR || "/tmp/esphome-builds";
 export const ARTIFACTS_DIR = process.env.DFESP_ESPHOME_ARTIFACTS_DIR || "/app/esphome-artifacts";
@@ -371,6 +373,20 @@ export function estimateProgress(logs) {
   return 10;
 }
 
+/**
+ * YAML réellement compilé : la référence neutre aux composants maison (devforge://components,
+ * ou l'ancienne github://bobdivx/devforge-esp) devient une source locale vers le dossier embarqué.
+ * Le YAML stocké n'est pas modifié. Aucun appel réseau vers GitHub pour ces composants.
+ */
+export function yamlForBuild(yamlContent) {
+  if (!usesDevforgeComponents(yamlContent)) return yamlContent;
+  const dir = localComponentsDir();
+  if (!dir || !listLocalComponents(dir).length) {
+    throw new Error("Composants DevForge introuvables dans l'image (/app/esphome-components) : reconstruisez l'image Docker.");
+  }
+  return resolveDevforgeComponents(yamlContent, dir);
+}
+
 async function compile(jobId, yamlContent, chip, secretsOptions = {}) {
   await ensureTurso();
   const connection = db();
@@ -383,7 +399,7 @@ async function compile(jobId, yamlContent, chip, secretsOptions = {}) {
   
   // Créer le fichier de config
   const configPath = join(buildDir, "config.yaml");
-  await writeFile(configPath, yamlContent);
+  await writeFile(configPath, yamlForBuild(yamlContent));
   
   // Générer secrets.yaml côté serveur avec Wi-Fi + API + OTA (par device)
   const secretsPath = join(buildDir, "secrets.yaml");
