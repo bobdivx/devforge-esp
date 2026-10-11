@@ -229,6 +229,21 @@ async function ensureIntegrations(connection) {
 }
 
 async function ensureEsphomeCatalog(connection) {
+  // Migration : recréer les tables si elles ont une ancienne structure sans slug
+  try {
+    const result = await connection.execute("SELECT slug FROM esphome_components LIMIT 1");
+  } catch (error) {
+    if (error.message && error.message.includes("no column named slug")) {
+      console.log("📦 Migration ESPHome: recréation des tables (ancien schéma détecté)");
+      await connection.executeMultiple(`
+        DROP TABLE IF EXISTS esphome_device_components;
+        DROP TABLE IF EXISTS esphome_components;
+        DROP TABLE IF EXISTS esphome_compile_jobs;
+        DROP TABLE IF EXISTS esphome_devices;
+      `);
+    }
+  }
+  
   await connection.executeMultiple(`
     CREATE TABLE IF NOT EXISTS esphome_devices (
       id TEXT PRIMARY KEY,
