@@ -195,9 +195,9 @@ export function FlashPage() {
           </button>
         </form>
         <p class="text-sm text-base-content/60">
-          Ou ouvrez un appareil depuis la{" "}
-          <a class="font-medium text-primary underline-offset-2 hover:underline" href="/flotte">
-            flotte
+          Ou ouvrez un appareil depuis la page{" "}
+          <a class="font-medium text-primary underline-offset-2 hover:underline" href="/appareils">
+            Appareils
           </a>
           .
         </p>

@@ -1,21 +1,21 @@
 /** @jsxImportSource preact */
-import { Home, Zap, Box, FlaskConical, Settings, Menu, X } from "lucide-preact";
+import { Home, Cpu, Box, FlaskConical, Factory, Settings, Menu, X } from "lucide-preact";
 import { useState, useEffect } from "preact/hooks";
+import { MAIN_NAV, navActive, type MainNavItem } from "../lib/spaces";
 
-interface NavItem {
-  href: string;
-  label: string;
-  icon: typeof Home;
-  match: string;
-}
+const ICONS: Record<string, typeof Home> = {
+  "/accueil": Home,
+  "/projets": Factory,
+  "/lab": FlaskConical,
+  "/appareils": Cpu,
+  "/catalogue": Box,
+  "/admin": Settings,
+};
 
-const NAV_ITEMS: NavItem[] = [
-  { href: "/accueil", label: "Accueil", icon: Home, match: "/accueil" },
-  { href: "/flotte", label: "Flotte", icon: Zap, match: "/flotte" },
-  { href: "/catalogue", label: "Catalogue", icon: Box, match: "/catalogue" },
-  { href: "/projets", label: "Projets", icon: FlaskConical, match: "/projets" },
-  { href: "/admin", label: "Admin", icon: Settings, match: "/admin" },
-];
+const NAV_ITEMS: (MainNavItem & { icon: typeof Home })[] = MAIN_NAV.map((item) => ({
+  ...item,
+  icon: ICONS[item.href] ?? Home,
+}));
 
 function getCurrentPath(): string {
   if (typeof window === "undefined") return "";
@@ -24,7 +24,7 @@ function getCurrentPath(): string {
 
 export function MobileNav() {
   const [isOpen, setIsOpen] = useState(false);
-  const [path, setPath] = useState(getCurrentPath());
+  const [path, setPath] = useState("");
 
   useEffect(() => {
     setPath(getCurrentPath());
@@ -75,7 +75,7 @@ export function MobileNav() {
             <div class="flex flex-col gap-1 p-3">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
-                const active = path.startsWith(item.match);
+                const active = navActive(item, path);
                 return (
                   <a
                     key={item.href}
@@ -101,25 +101,25 @@ export function MobileNav() {
 }
 
 export function MobileBottomNav() {
-  const [path, setPath] = useState(getCurrentPath());
+  const [path, setPath] = useState("");
 
   useEffect(() => {
     setPath(getCurrentPath());
   }, []);
 
-  const mainItems = NAV_ITEMS.slice(0, 5);
+  const mainItems = NAV_ITEMS;
 
   return (
     <nav class="fixed bottom-0 left-0 right-0 z-30 border-t border-base-300 bg-base-100/95 backdrop-blur-sm md:hidden safe-area-bottom">
-      <div class="grid grid-cols-5 gap-0.5 px-1 py-2">
+      <div class="grid grid-cols-6 gap-0.5 px-1 py-2">
         {mainItems.map((item) => {
           const Icon = item.icon;
-          const active = path.startsWith(item.match);
+          const active = navActive(item, path);
           return (
             <a
               key={item.href}
               href={item.href}
-              class={`flex flex-col items-center gap-1 rounded-lg px-2 py-1.5 text-xs transition-colors ${
+              class={`flex min-w-0 flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[0.68rem] transition-colors ${
                 active
                   ? "text-teal font-semibold"
                   : "text-base-content/60"

@@ -38,7 +38,7 @@ Guide pratique pour flasher et configurer un ESP32 avec radar HLK-LD2451.
 ### 1. Préparer
 
 1. Ouvrir Chrome ou Edge
-2. Aller sur `https://devforge-esp.jeser.app/flotte/flash`
+2. Aller sur `https://devforge-esp.jeser.app/appareils/flash`
 3. Se connecter : `admin@devforge.local` / `Admin123!`
 4. Brancher l'ESP32 en USB
 
@@ -67,7 +67,7 @@ DFESP {"cmd":"config","ssid":"MonWiFi","pass":"MonMotDePasse"}
 ### 4. Vérifier
 
 1. Attendre 30 secondes
-2. Retourner sur `/flotte`
+2. Retourner sur `/appareils`
 3. La tuile ESP32 doit apparaître avec statut "online"
 4. Cliquer sur la tuile → onglet "Live"
 5. Voir les détections radar (X, Y, distance, vitesse)
@@ -109,7 +109,7 @@ L'ESP parse `DFESP {...}`, enregistre et redémarre.
 
 ## 🔄 Mise à Jour OTA
 
-Depuis la tuile ESP32 dans `/flotte` :
+Depuis la tuile ESP32 dans `/appareils` :
 
 1. Cliquer bouton "OTA"
 2. Attendre notification "Mise à jour OTA demandée"
@@ -169,7 +169,7 @@ Publié sur `dfesp/device/{device_id}/telemetry` :
 
 ### Visualisation
 
-Depuis `/flotte` → cliquer tuile ESP32 → onglet "Radar" :
+Depuis `/appareils` → cliquer tuile ESP32 → onglet "Radar" :
 - Carte 2D avec position des cibles
 - Distance, vitesse et angle affichés
 - Mise à jour en temps réel
@@ -178,7 +178,7 @@ Depuis `/flotte` → cliquer tuile ESP32 → onglet "Radar" :
 
 ## 🛠️ Dépannage
 
-### ESP32 n'apparaît pas dans /flotte
+### ESP32 n'apparaît pas dans /appareils
 
 **Causes possibles :**
 1. WiFi non configuré → voir section "Configurer WiFi"

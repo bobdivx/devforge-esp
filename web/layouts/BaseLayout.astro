@@ -4,6 +4,7 @@ import "../styles/config-cards.css";
 import { AccountMenu } from "../islands/AccountMenu";
 import { ToastContainer } from "../components/Toast";
 import { MobileNav, MobileBottomNav } from "../islands/MobileNav";
+import { MAIN_NAV, navActive } from "../lib/spaces";
 
 interface Props {
   title?: string;
@@ -50,51 +51,18 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
               <span class="sm:hidden truncate font-display text-base font-bold tracking-tight">{title !== "DevForgeESP" ? title : "DevForge"}</span>
             </a>
             <nav class="hidden md:flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto text-sm font-medium sm:gap-1" aria-label="Navigation">
-              <a
-                class:list={[
-                  "shrink-0 rounded-lg px-2.5 py-1.5 transition-colors sm:px-3",
-                  path.startsWith("/projets") ? "bg-teal-soft text-teal" : "text-base-content/60 hover:text-primary",
-                ]}
-                href="/projets"
-              >
-                Production
-              </a>
-              <a
-                class:list={[
-                  "shrink-0 rounded-lg px-2.5 py-1.5 transition-colors sm:px-3",
-                  path.startsWith("/lab") ? "bg-teal-soft text-teal" : "text-base-content/60 hover:text-primary",
-                ]}
-                href="/lab"
-              >
-                Lab
-              </a>
-              <a
-                class:list={[
-                  "shrink-0 rounded-lg px-2.5 py-1.5 transition-colors sm:px-3",
-                  path.startsWith("/flotte") ? "bg-teal-soft text-teal" : "text-base-content/60 hover:text-primary",
-                ]}
-                href="/flotte"
-              >
-                Appareils
-              </a>
-              <a
-                class:list={[
-                  "shrink-0 rounded-lg px-2.5 py-1.5 transition-colors sm:px-3",
-                  path.startsWith("/catalogue") ? "bg-teal-soft text-teal" : "text-base-content/60 hover:text-primary",
-                ]}
-                href="/catalogue"
-              >
-                Catalogue
-              </a>
-              <a
-                class:list={[
-                  "shrink-0 rounded-lg px-2.5 py-1.5 transition-colors sm:px-3",
-                  path.startsWith("/admin") ? "bg-teal-soft text-teal" : "text-base-content/60 hover:text-primary",
-                ]}
-                href="/admin"
-              >
-                Admin
-              </a>
+              {MAIN_NAV.map((item) => (
+                <a
+                  class:list={[
+                    "shrink-0 rounded-lg px-2.5 py-1.5 transition-colors sm:px-3",
+                    navActive(item, path) ? "bg-teal-soft text-teal" : "text-base-content/60 hover:text-primary",
+                  ]}
+                  href={item.href}
+                  aria-current={navActive(item, path) ? "page" : undefined}
+                >
+                  {item.label}
+                </a>
+              ))}
             </nav>
             <div class="flex items-center gap-2">
               <AccountMenu client:load />

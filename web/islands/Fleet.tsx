@@ -244,7 +244,7 @@ export function Fleet() {
     setActionMsg(null);
     try {
       await apiJson(`/api/devices/${encodeURIComponent(selected.id)}`, { method: "DELETE" });
-      showToast("success", "Appareil supprimé", `${label} a été retiré de la flotte`);
+      showToast("success", "Appareil supprimé", `${label} a été retiré des appareils`);
       setSelected(null);
       await reload();
     } catch (err) {
@@ -319,12 +319,12 @@ export function Fleet() {
             danger={device.alerting}
             warn={!device.online}
             actionLabel="Ouvrir"
-            onAction={() => location.assign(`/flotte/${encodeURIComponent(device.id)}`)}
-            onClick={() => location.assign(`/flotte/${encodeURIComponent(device.id)}`)}
+            onAction={() => location.assign(`/appareils/fiche?id=${encodeURIComponent(device.id)}`)}
+            onClick={() => location.assign(`/appareils/fiche?id=${encodeURIComponent(device.id)}`)}
           />
         ))}
         
-        <a href="/flotte/flash" class="hub-tile" style="min-height: 11.75rem;">
+        <a href="/appareils/flash" class="hub-tile" style="min-height: 11.75rem;">
           <Plus size={32} class="mx-auto text-base-content/40" aria-hidden="true" />
           <span class="mt-auto block w-full text-center">
             <span class="block font-display text-base font-bold">Nouvel ESP</span>
@@ -345,9 +345,9 @@ export function Fleet() {
         />
       ) : null}
 
-      <nav class="mobile-dock no-print lg:hidden" aria-label="Raccourcis flotte">
+      <nav class="mobile-dock no-print lg:hidden" aria-label="Raccourcis appareils">
         <div class="mobile-dock-inner">
-          <a class="dock-item is-active" href="/flotte" aria-current="page">
+          <a class="dock-item is-active" href="/appareils" aria-current="page">
             <Cpu size={18} aria-hidden="true" />
             Appareils
           </a>
@@ -455,7 +455,7 @@ export function Fleet() {
           <button class="quick-btn quick-btn-ghost" type="button" disabled={actionBusy !== ""} onClick={() => void testUsb()}>
             {actionBusy === "usb" ? "Lecture USB…" : "Tester en USB"}
           </button>
-          <a class="quick-btn quick-btn-primary" href={`/flotte/flash?device=${encodeURIComponent(selected.id)}`}>
+          <a class="quick-btn quick-btn-primary" href={`/appareils/flash?device=${encodeURIComponent(selected.id)}`}>
             Flash USB
           </a>
           <button class="quick-btn quick-btn-ghost" type="button" disabled={actionBusy !== ""} onClick={() => void removeSelected()}>

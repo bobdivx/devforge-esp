@@ -112,7 +112,7 @@ export function Projects({ stage = "production" }: { stage?: "production" | "lab
           <AppTile
             key={project.id}
             tile={{
-              href: `/flotte?projet=${encodeURIComponent(project.id)}`,
+              href: `/appareils?projet=${encodeURIComponent(project.id)}`,
               title: project.name,
               hint: project.description || (stage === "lab" ? "Essais" : "Production"),
             }}

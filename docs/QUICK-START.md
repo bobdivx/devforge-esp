@@ -51,7 +51,7 @@ npm run firmware:build
 
 ```bash
 # Login admin : admin@devforge.local / Admin123!
-# Parcourir : /flotte, /admin, /projets
+# Parcourir : /appareils, /admin, /projets
 # Vérifier : Aucun 404, design cohérent
 # Capturer : Screenshots avant/après
 ```

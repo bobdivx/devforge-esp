@@ -117,7 +117,7 @@ function resolveDeviceId(deviceId: string): string {
   const loc = browserLocation();
   if (!loc) return "";
   const parts = loc.pathname.split("/").filter(Boolean);
-  if (parts[0] === "flotte" && parts[1] && !RESERVED.has(parts[1])) return decodeURIComponent(parts[1]);
+  if ((parts[0] === "flotte" || parts[0] === "appareils") && parts[1] && !RESERVED.has(parts[1])) return decodeURIComponent(parts[1]);
   return new URLSearchParams(loc.search).get("id") || "";
 }
 
@@ -317,7 +317,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
     setBusy("delete");
     try {
       await apiJson(`/api/devices/${encodeURIComponent(desk.id)}`, { method: "DELETE" });
-      browserLocation()?.assign("/flotte");
+      browserLocation()?.assign("/appareils");
     } catch (err) {
       setMsg(err instanceof Error ? err.message : "Suppression impossible.");
       setBusy("");
@@ -334,7 +334,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
     <div class="flex flex-col gap-4">
       <Banner message={error} />
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <a class="text-sm text-primary" href="/flotte">
+        <a class="text-sm text-primary" href="/appareils">
           ← Appareils
         </a>
         {desk ? (
@@ -615,7 +615,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       {desk && tab === "flash" ? (
         <div class="surface flex flex-col items-start gap-3 p-4">
           <p class="text-sm text-base-content/70">USB ouvre le wizard de flash. OTA envoie l’ordre au courtier si la carte est joignable.</p>
-          <a class="btn btn-primary min-h-11 rounded-2xl" href={`/flotte/flash?device=${encodeURIComponent(desk.id)}`}>
+          <a class="btn btn-primary min-h-11 rounded-2xl" href={`/appareils/flash?device=${encodeURIComponent(desk.id)}`}>
             Reflasher en USB
           </a>
           <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runOta()}>

@@ -17,9 +17,9 @@ const pages = [
   { path: "/", name: "home" },
   { path: "/connexion", name: "login" },
   { path: "/accueil", name: "accueil", auth: true },
-  { path: "/flotte", name: "flotte", auth: true },
-  { path: "/flotte/flash", name: "flash", auth: true },
-  { path: "/flotte/composants", name: "composants", auth: true },
+  { path: "/appareils", name: "flotte", auth: true },
+  { path: "/appareils/flash", name: "flash", auth: true },
+  { path: "/appareils/composants", name: "composants", auth: true },
   { path: "/projets", name: "projets", auth: true },
   { path: "/admin", name: "admin", auth: true },
 ];

@@ -38,7 +38,7 @@ Le broker lab Rust accepte les deux ; Docker proxifie les upgrades WebSocket.
 ## Parcours démo
 
 1. Connexion → **Flotte** → créer un device (`dfesp-…`)
-2. **Flash USB** (`/flotte/flash`) ou simulateur :
+2. **Flash USB** (`/appareils/flash`) ou simulateur :
    ```bash
    node scripts/simulate-telemetry.mjs dfesp-demo
    ```

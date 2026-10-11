@@ -5,8 +5,8 @@ import { FleetModern } from "../../islands/FleetModern";
 
 <BaseLayout
   title="Appareils"
-  kicker="Lab et production"
-  lede="Une carte n’apparaît en ligne que lorsqu’elle publie sur le courtier MQTT."
+  kicker="Appareils"
+  lede="Une carte est en ligne si elle a publié sur le courtier MQTT ou envoyé son heartbeat HTTPS (YAML ESPHome généré ici) depuis moins de 2 min. Son adresse IP s’affiche dès qu’elle la remonte."
 >
   <FleetModern client:load />
 </BaseLayout>

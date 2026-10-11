@@ -18,6 +18,7 @@ type Accent = "teal" | "sky" | "amber" | "rose" | "lime" | "slate";
 
 const TILE_ICONS: Record<string, typeof Cpu> = {
   Flotte: Cpu,
+  Prod: FolderKanban,
   Appareils: Cpu,
   "Flash USB": Usb,
   "Nouvel ESP": Usb,
@@ -36,6 +37,7 @@ const TILE_ICONS: Record<string, typeof Cpu> = {
 
 const ACCENTS: Record<string, Accent> = {
   Flotte: "teal",
+  Prod: "amber",
   Appareils: "teal",
   "Flash USB": "sky",
   "Nouvel ESP": "sky",
@@ -138,7 +140,7 @@ export function AppTile({
 
 export function Locked({ space }: { space: "admin" | "flotte" | "projets" }) {
   const title =
-    space === "admin" ? "Espace administration" : space === "flotte" ? "Espace flotte" : "Espace projets";
+    space === "admin" ? "Espace administration" : space === "flotte" ? "Espace appareils" : "Espace projets";
   const detail =
     space === "admin"
       ? "Réservé au compte plateforme."
@@ -237,7 +239,7 @@ export function HomeSpaces() {
     const space = tile.href === "/admin" ? "admin" : tile.href === "/projets" ? "projets" : "flotte";
     const locked = !canEnter(role, space);
     if (locked) return { status: "Réservé", tone: "muted", locked: true };
-    if (tile.href === "/flotte" && stats) {
+    if (tile.href === "/appareils" && stats) {
       if (stats.alerting > 0) return { status: `${stats.alerting} alerte${stats.alerting > 1 ? "s" : ""}`, tone: "warn", locked: false };
       if (stats.total === 0) return { status: "Aucun appareil", tone: "muted", locked: false };
       return {
@@ -260,7 +262,7 @@ export function HomeSpaces() {
 
       {session?.user && canEnter(role, "flotte") ? (
         <a
-          href="/flotte/flash"
+          href="/appareils/flash"
           class="surface flex items-center justify-between gap-4 p-5 transition hover:border-primary/40"
         >
           <div>

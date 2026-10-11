@@ -260,7 +260,7 @@ export function HomeDashboard() {
         method: "POST",
         body: JSON.stringify({ name, projectId: targetProject, profile: "generic" }),
       });
-      location.href = `/flotte/${device.id}`;
+      location.href = `/appareils/fiche?id=${encodeURIComponent(device.id)}`;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Création impossible.");
       setPending(false);

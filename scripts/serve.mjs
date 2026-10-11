@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import http from "node:http";
 import { existsSync } from "node:fs";
 import { handleTursoRequest } from "./turso-api.mjs";
+import { handleLegacyRedirect } from "./legacy-redirects.mjs";
 import { loadDotEnv } from "./load-dotenv.mjs";
 
 loadDotEnv();
@@ -160,6 +161,7 @@ await waitForRust();
 
 const server = http.createServer(async (req, res) => {
   res.setHeader("Permissions-Policy", "serial=(self), usb=(self)");
+  if (handleLegacyRedirect(req, res)) return;
   try {
     if (await handleTursoRequest(req, res)) return;
   } catch (err) {

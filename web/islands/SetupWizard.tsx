@@ -106,7 +106,7 @@ export function SetupWizard() {
               Créez le compte admin
             </h1>
             <p class="mt-1 text-sm text-base-content/65">
-              Une seule fois : ce compte gère la plateforme, les firmwares et la flotte.
+              Une seule fois : ce compte gère la plateforme, les firmwares et les appareils.
             </p>
           </header>
         </div>

@@ -142,7 +142,7 @@ export function HomeDashboardModern() {
           <LiveTile
             title="Créer un appareil"
             icon={<Activity size={28} />}
-            href="/flotte/nouveau"
+            href="/appareils/flash"
             variant="compact"
           >
             <p class="text-sm text-base-content/65">
@@ -164,11 +164,11 @@ export function HomeDashboardModern() {
           <LiveTile
             title="Tous les appareils"
             icon={<Wifi size={28} />}
-            href="/flotte"
+            href="/appareils"
             variant="compact"
           >
             <p class="text-sm text-base-content/65">
-              Gérer la flotte complète
+              Gérer tous les appareils
             </p>
           </LiveTile>
         </div>

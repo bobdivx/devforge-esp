@@ -465,7 +465,7 @@ export function ComponentsCatalog() {
             <option key={item.id} value={item.id}>{item.title}</option>
           ))}
         </select>
-        <a class="btn btn-outline min-h-11 rounded-2xl" href="/flotte/flash">
+        <a class="btn btn-outline min-h-11 rounded-2xl" href="/appareils/flash">
           Continuer vers le flash
         </a>
       </div>
