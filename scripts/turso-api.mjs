@@ -333,27 +333,6 @@ async function routeTurso(req, res, next) {
       return;
     }
 
-    if (path === "/api/esphome/catalog" && method === "GET") {
-      await requireAuthSession(req);
-      const url = new URL(req.url || "/", "http://local");
-      const search = url.searchParams.get("q") || "";
-      const chip = url.searchParams.get("chip") || "";
-      const type = url.searchParams.get("type") || "";
-      json(res, 200, await listEsphomeCatalog({ search, chip, type }));
-      return;
-    }
-    
-    const catalogDevice = path.match(/^\/api\/esphome\/catalog\/([^/]+)$/);
-    if (catalogDevice && catalogDevice[1] !== "stats" && method === "GET") {
-      await requireAuthSession(req);
-      const device = await getEsphomeDevice(decodeURIComponent(catalogDevice[1]));
-      if (!device) {
-        json(res, 404, { error: "Appareil introuvable." });
-        return;
-      }
-      json(res, 200, { device: { ...device, manufacturer: device.brand, yaml_content: device.yaml_content || "" } });
-      return;
-    }
 
     if (path === "/api/projects" && method === "GET") {
       await requireAuthSession(req);
