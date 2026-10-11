@@ -1225,7 +1225,6 @@ export async function listEsphomeDevices(filters = {}) {
     license: String(row.license || "GPL-3.0"),
   }));
 }
-}
 
 export async function getEsphomeDevice(slug) {
   await ensureTurso();
