@@ -27,7 +27,7 @@ import {
 import { pinLabel, type BoardKind } from "../lib/esp-wiring";
 import { resolveVariant, variantsFor, type BoardVariantId } from "../lib/esp-boards";
 import type { BoardRef } from "../lib/esp-pinout";
-import { InteractiveBoard, wiresFromComponents } from "./InteractiveBoard";
+import { InteractiveBoardV2, wiresFromComponentsV2, useLiveWiresV2 } from "./InteractiveBoardV2";
 
 const ROLE_COLOR = WIRE_COLORS;
 
@@ -203,16 +203,12 @@ export function ComponentWiringSchema({
 }) {
   const variant = resolveVariant(board);
   const components = componentIds.map(componentById).filter(Boolean) as EspComponent[];
-  const wires = wiresFromComponents(board, components, (wire) => resolveWirePad(board, wire));
-  const [live, setLive] = useState(wires);
-  const signature = wires.map((wire) => wire.key + ":" + wire.padId).join("|");
-  useEffect(() => {
-    setLive(wires);
-  }, [signature]);
+  const wires = wiresFromComponentsV2(board, components, (wire) => resolveWirePad(board, wire));
+  const [live, setLive] = useLiveWiresV2(wires);
 
   return (
     <div class="flash-wizard__schema">
-      <InteractiveBoard board={board} wires={live} onWires={setLive} />
+      <InteractiveBoardV2 board={board} components={components} wires={live} onWires={setLive} />
       <p class="mt-2 px-1 text-xs text-base-content/55">
         Silkscreen {variant.title} — {variant.source}. Les numéros à côté du nom de broche sont les GPIO du code.
       </p>
