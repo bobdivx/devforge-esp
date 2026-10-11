@@ -764,7 +764,19 @@ async function routeTurso(req, res, next) {
   } catch (error) {
     const status = Number(error?.status) || 500;
     const safe = status === 400 || status === 401 || status === 403 || status === 404 || status === 409 || status === 503;
-    json(res, status, { error: safe ? error.message || "Requête refusée." : "La base est indisponible." });
+    
+    // Journaliser l'erreur côté serveur avec contexte
+    console.error(`[Turso API Error] ${req.method} ${req.url} → ${status}`, {
+      message: error.message,
+      stack: error.stack?.split('\n').slice(0, 3).join('\n'),
+      safe
+    });
+    
+    const clientMessage = safe 
+      ? error.message || "Requête refusée." 
+      : "Erreur serveur. Consultez les logs.";
+    
+    json(res, status, { error: clientMessage });
   }
 }
 
