@@ -759,6 +759,99 @@ async function routeTurso(req, res, next) {
       json(res, 200, job);
       return;
     }
+    
+    const firmwareBin = path.match(/^\/api\/esphome\/compile\/([^/]+)\/firmware\.bin$/);
+    if (firmwareBin && method === "GET") {
+      await requireAuthSession(req);
+      const { getCompileJob } = await import("./esphome-compiler.mjs");
+      const { readFileSync, statSync } = await import("node:fs");
+      const job = await getCompileJob(decodeURIComponent(firmwareBin[1]));
+      
+      if (!job || job.status !== "completed" || !job.bin_path) {
+        json(res, 404, { error: "Firmware introuvable." });
+        return;
+      }
+      
+      try {
+        const binPath = `/tmp/esphome-builds/${job.id}/firmware.bin`;
+        const stats = statSync(binPath);
+        const data = readFileSync(binPath);
+        
+        res.setHeader("Content-Type", "application/octet-stream");
+        res.setHeader("Content-Disposition", `attachment; filename="firmware-${job.id}.bin"`);
+        res.setHeader("Content-Length", stats.size);
+        res.end(data);
+      } catch (error) {
+        json(res, 500, { error: "Erreur lecture firmware", details: error.message });
+      }
+      return;
+    }
+    
+    const firmwareFactory = path.match(/^\/api\/esphome\/compile\/([^/]+)\/firmware\.factory\.bin$/);
+    if (firmwareFactory && method === "GET") {
+      await requireAuthSession(req);
+      const { getCompileJob } = await import("./esphome-compiler.mjs");
+      const { readFileSync, statSync, existsSync } = await import("node:fs");
+      const job = await getCompileJob(decodeURIComponent(firmwareFactory[1]));
+      
+      if (!job || job.status !== "completed" || !job.bin_path) {
+        json(res, 404, { error: "Firmware introuvable." });
+        return;
+      }
+      
+      try {
+        const factoryPath = `/tmp/esphome-builds/${job.id}/firmware.factory.bin`;
+        if (!existsSync(factoryPath)) {
+          json(res, 404, { error: "firmware.factory.bin absent (uniquement ESP32)" });
+          return;
+        }
+        
+        const stats = statSync(factoryPath);
+        const data = readFileSync(factoryPath);
+        
+        res.setHeader("Content-Type", "application/octet-stream");
+        res.setHeader("Content-Disposition", `attachment; filename="firmware-factory-${job.id}.bin"`);
+        res.setHeader("Content-Length", stats.size);
+        res.end(data);
+      } catch (error) {
+        json(res, 500, { error: "Erreur lecture firmware.factory", details: error.message });
+      }
+      return;
+    }
+    
+    const manifestJson = path.match(/^\/api\/esphome\/compile\/([^/]+)\/manifest\.json$/);
+    if (manifestJson && method === "GET") {
+      await requireAuthSession(req);
+      const { getCompileJob } = await import("./esphome-compiler.mjs");
+      const { existsSync } = await import("node:fs");
+      const job = await getCompileJob(decodeURIComponent(manifestJson[1]));
+      
+      if (!job || job.status !== "completed" || !job.bin_path) {
+        json(res, 404, { error: "Firmware introuvable." });
+        return;
+      }
+      
+      const factoryPath = `/tmp/esphome-builds/${job.id}/firmware.factory.bin`;
+      const hasFactory = existsSync(factoryPath);
+      
+      const manifest = {
+        name: job.device_id || `devforge-${job.id}`,
+        version: new Date(job.completed_at).toISOString().split("T")[0],
+        home_assistant_domain: "esphome",
+        new_install_prompt_erase: true,
+        builds: [
+          {
+            chipFamily: job.chip === "esp8266" ? "ESP8266" : "ESP32",
+            parts: hasFactory
+              ? [{ path: `/api/esphome/compile/${job.id}/firmware.factory.bin`, offset: 0 }]
+              : [{ path: `/api/esphome/compile/${job.id}/firmware.bin`, offset: 0 }],
+          },
+        ],
+      };
+      
+      json(res, 200, manifest);
+      return;
+    }
 
     json(res, 404, { error: "Adresse inconnue." });
   } catch (error) {
