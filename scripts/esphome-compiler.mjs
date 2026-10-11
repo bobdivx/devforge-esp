@@ -207,17 +207,31 @@ async function compile(jobId, yamlContent, chip) {
       throw new Error(`ESPHome compile failed with code ${exitCode}`);
     }
     
-    // Trouver le binaire généré
-    const firmwarePath = join(buildDir, ".esphome", "build", chip, "firmware.bin");
+    // Trouver le binaire généré (PlatformIO le met dans .pioenvs/<name>/)
+    // Extraire le nom du device depuis la config
+    const deviceMatch = yamlContent.match(/name:\s*([a-zA-Z0-9_-]+)/);
+    const deviceName = deviceMatch ? deviceMatch[1] : chip;
+    
+    const firmwarePath = join(buildDir, ".esphome", "build", deviceName, ".pioenvs", deviceName, "firmware.bin");
+    const factoryPath = join(buildDir, ".esphome", "build", deviceName, ".pioenvs", deviceName, "firmware.factory.bin");
+    
     try {
-      const stats = await import("node:fs/promises").then((fs) => fs.stat(firmwarePath));
+      const { stat, copyFile } = await import("node:fs/promises");
+      const stats = await stat(firmwarePath);
       binSize = stats.size;
       binPath = `/tmp/esphome-builds/${jobId}/firmware.bin`;
       
-      // Copier le binaire à la racine du build dir pour faciliter le téléchargement
-      await import("node:fs/promises").then((fs) => fs.copyFile(firmwarePath, join(buildDir, "firmware.bin")));
-    } catch {
-      throw new Error("Firmware binary not found after compilation");
+      // Copier les binaires à la racine du build dir
+      await copyFile(firmwarePath, join(buildDir, "firmware.bin"));
+      
+      // Copier aussi firmware.factory.bin si disponible (pour Web Serial)
+      try {
+        await copyFile(factoryPath, join(buildDir, "firmware.factory.bin"));
+      } catch {
+        // factory.bin optionnel
+      }
+    } catch (error) {
+      throw new Error(`Firmware binary not found: ${error.message}`);
     }
     
     // Marquer comme réussi
