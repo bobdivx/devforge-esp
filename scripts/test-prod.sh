@@ -84,7 +84,7 @@ echo ""
 echo "🔍 Firmware size:"
 SIZE=$(curl -sI "$BASE_URL/firmware/dfesp.bin" | grep -i content-length | awk '{print $2}' | tr -d '\r')
 if [ -n "$SIZE" ]; then
-  SIZE_MB=$(echo "scale=2; $SIZE / 1024 / 1024" | bc)
+  SIZE_MB=$(awk "BEGIN { printf \"%.2f\", $SIZE / 1048576 }")
   if [ "$SIZE" -gt "1100000" ]; then
     echo "✅ /firmware/dfesp.bin → ${SIZE_MB} MB (OK: > 1.1 MB)"
   else
