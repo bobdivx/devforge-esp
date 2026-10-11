@@ -9,6 +9,7 @@ import { RadarMap, pointsFromTelemetry } from "./RadarMap";
 import { Banner, Loading, Locked, useGuard } from "./Spaces";
 import { LiveDesk } from "./LiveDesk";
 import { YamlEditor } from "./YamlEditor";
+import { ComponentWiringSchema } from "./ComponentGuide";
 
 interface DeskItem {
   at: string;
@@ -75,6 +76,33 @@ function profileLabel(id: string): string {
 
 function boardOf(chip: string): BoardKind {
   return chip.toLowerCase().includes("8266") ? "ESP8266" : "ESP32";
+}
+
+function deduceComponentIds(profile: string, bus: BusNode[]): string[] {
+  const ids = new Set<string>(["wifi", "mqtt"]);
+  
+  if (profile === "temperature" || bus.some(n => n.bus === "dallas")) {
+    ids.add("ds18b20");
+    ids.add("onewire_bus");
+  }
+  if (profile === "multi_sensor" || profile === "climate") {
+    ids.add("bme280");
+    ids.add("i2c_bus");
+  }
+  if (profile === "air") {
+    ids.add("scd40");
+    ids.add("i2c_bus");
+  }
+  if (profile === "actuator") {
+    ids.add("relay");
+  }
+  if (profile === "radar" || profile === "radar2450") {
+    if (profile === "radar2450") ids.add("hlk_ld2450");
+    else ids.add("hlk_ld2451");
+    ids.add("uart_bus");
+  }
+  
+  return Array.from(ids);
 }
 
 const RESERVED = new Set(["flash", "composants", "nouveau", "fiche"]);
@@ -540,18 +568,36 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       ) : null}
 
       {desk && tab === "schema" ? (
-        <div class="surface flex flex-col gap-3 p-4">
-          <p class="text-sm">{profileBlurb(desk.profile as never) || "Câblage enregistré au flash."}</p>
-          <pre class="overflow-x-auto rounded-2xl bg-base-200 p-3 text-xs">{JSON.stringify(desk.gpioMap || {}, null, 2)}</pre>
-          <ul class="text-sm">
-            {desk.bus.map((node) => (
-              <li key={`${node.bus}-${node.address}`}>
-                {node.bus} {node.address} {node.label ? `· ${node.label}` : ""}
-              </li>
-            ))}
-          </ul>
-          {desk.bus.length === 0 ? <p class="text-sm text-base-content/55">Aucun nœud de bus annoncé.</p> : null}
-          <p class="text-xs text-base-content/50">Broches conseillées {board} : {pinLabel(board, 4)}.</p>
+        <div class="flex flex-col gap-4">
+          <section class="surface p-4">
+            <h3 class="font-display text-xl font-bold mb-2">Schéma de câblage</h3>
+            <p class="text-sm text-base-content/65 mb-3">{profileBlurb(desk.profile as never) || "Câblage enregistré au flash."}</p>
+            <ComponentWiringSchema 
+              board={board} 
+              componentIds={deduceComponentIds(desk.profile, desk.bus)} 
+            />
+          </section>
+          
+          {desk.bus.length > 0 ? (
+            <section class="surface p-4">
+              <h3 class="font-display text-lg font-bold mb-2">Nœuds détectés</h3>
+              <ul class="space-y-2">
+                {desk.bus.map((node) => (
+                  <li key={`${node.bus}-${node.address}`} class="rounded-xl bg-base-200/70 px-3 py-2 font-mono text-sm">
+                    <span class="font-semibold">{node.bus.toUpperCase()}</span> {node.address}
+                    {node.label ? <span class="text-base-content/65"> · {node.label}</span> : ""}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          
+          {desk.gpioMap && Object.keys(desk.gpioMap).length > 0 ? (
+            <details class="surface p-4">
+              <summary class="cursor-pointer font-medium text-sm">Configuration GPIO (JSON)</summary>
+              <pre class="mt-2 overflow-x-auto rounded-xl bg-base-200 p-3 text-xs">{JSON.stringify(desk.gpioMap, null, 2)}</pre>
+            </details>
+          ) : null}
         </div>
       ) : null}
 
