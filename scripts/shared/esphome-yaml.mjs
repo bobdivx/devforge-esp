@@ -6,6 +6,7 @@
  */
 import { componentById } from "./esp-components.mjs";
 import { markerLine } from "./yaml-templates.mjs";
+import { LD2451_MAX_TARGETS, ld2451ControlItems, targetDirectionLines, targetSensorLines } from "./ld2451-yaml.mjs";
 /** Secrets fournis par le serveur dans secrets.yaml. */
 /** Dépôt qui publie les composants externes (components/ld2451). */
 /**
@@ -174,6 +175,9 @@ export function generateEsphomeYaml(input) {
     const binarySensors = [];
     const switches = [];
     const textSensors = [];
+    const numbers = [];
+    const selects = [];
+    const buttons = [];
     const outputs = [];
     const lights = [];
     const extra = [];
@@ -223,10 +227,18 @@ export function generateEsphomeYaml(input) {
     // LD2451 : pas de composant natif ESPHome → composant externe DevForge (components/ld2451).
     if (uarts.includes("hlk_ld2451")) {
         lines.splice(lines.indexOf("logger:"), 0, "# HLK-LD2451 : composant externe DevForge (protocole HLK V1.03, profil et diagnostic UART).", "external_components:", `  - source: ${input.externalSource || DEVFORGE_COMPONENTS_SOURCE}`, "    components: [ld2451]", "");
-        push(markerLine("ld2451"), "ld2451:", "  - id: radar_hlk_ld2451", "    uart_id: uart_hlk_ld2451", "    # Profil envoyé au radar au démarrage et à chaque reconnexion (réglage usine : souvent approche seule, 5 km/h min).", "    max_distance: 100", "    direction: both", "    min_speed: 0", "");
+        push(markerLine("ld2451"), "ld2451:", "  - id: radar_hlk_ld2451", "    uart_id: uart_hlk_ld2451", "    # Profil envoyé au radar au démarrage et à chaque reconnexion (réglage usine : souvent approche seule, 5 km/h min).", "    max_distance: 100", "    direction: both", "    min_speed: 0", "    no_target_delay: 5s", "");
         binarySensors.push("  - platform: ld2451", "    ld2451_id: radar_hlk_ld2451", "    has_target:", `      name: ${q("Présence LD2451")}`, "    has_approaching_target:", `      name: ${q("Cible qui approche LD2451")}`);
-        sensors.push("  - platform: ld2451", "    ld2451_id: radar_hlk_ld2451", "    target_count:", `      name: ${q("Cibles LD2451")}`, "    target_1:", "      distance:", `        name: ${q("Cible 1 distance")}`, "      speed:", `        name: ${q("Cible 1 vitesse")}`, "      angle:", `        name: ${q("Cible 1 angle")}`, "    # Diagnostic UART (publié toutes les 10 s) : 0 octet = câblage, alimentation ou débit.", "    bytes_received:", `      name: ${q("LD2451 octets reçus")}`, "    frames_valid:", `      name: ${q("LD2451 trames valides")}`, "    frames_invalid:", `      name: ${q("LD2451 trames invalides")}`);
-        textSensors.push("  - platform: ld2451", "    ld2451_id: radar_hlk_ld2451", "    last_bytes:", `      name: ${q("LD2451 derniers octets")}`, "    radar_config:", `      name: ${q("LD2451 réglage radar")}`);
+        sensors.push("  - platform: ld2451", "    ld2451_id: radar_hlk_ld2451", "    target_count:", `      name: ${q("Cibles LD2451")}`, 
+        // Jusqu'à 5 cibles (distance, vitesse, angle, x/y calculés) ; 2 à 5 désactivées par défaut dans HA.
+        ...Array.from({ length: LD2451_MAX_TARGETS }, (_, i) => targetSensorLines("    ", i + 1)).flat(), "    # Diagnostic UART (publié toutes les 10 s) : 0 octet = câblage, alimentation ou débit.", "    bytes_received:", `      name: ${q("LD2451 octets reçus")}`, "    frames_valid:", `      name: ${q("LD2451 trames valides")}`, "    frames_invalid:", `      name: ${q("LD2451 trames invalides")}`);
+        textSensors.push("  - platform: ld2451", "    ld2451_id: radar_hlk_ld2451", ...Array.from({ length: LD2451_MAX_TARGETS }, (_, i) => targetDirectionLines("    ", i + 1)).flat(), "    last_bytes:", `      name: ${q("LD2451 derniers octets")}`, "    radar_config:", `      name: ${q("LD2451 réglage radar")}`);
+        // Réglages en direct depuis Home Assistant (sans recompiler).
+        const controls = ld2451ControlItems("radar_hlk_ld2451");
+        switches.push(...controls.switch.flat());
+        numbers.push(...controls.number.flat());
+        selects.push(...controls.select.flat());
+        buttons.push(...controls.button.flat());
     }
     const radars = uarts.filter((id) => id === "hlk_ld2450");
     if (radars.length) {
@@ -292,6 +304,12 @@ export function generateEsphomeYaml(input) {
     if (lights.length)
         push("light:", ...lights, "");
     push("text_sensor:", ...textSensors, "");
+    if (numbers.length)
+        push("number:", ...numbers, "");
+    if (selects.length)
+        push("select:", ...selects, "");
+    if (buttons.length)
+        push("button:", ...buttons, "");
     if (input.heartbeat?.url) {
         push("# Présence dans DevForge : heartbeat HTTPS authentifié par le jeton de l'appareil.", 
         // http_request est bloquant (poignée de main TLS ≈ 2 s sur ESP32 → « interval took a long time ») :

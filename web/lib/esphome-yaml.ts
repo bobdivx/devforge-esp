@@ -6,6 +6,7 @@
 import { componentById } from "./esp-components";
 import type { BoardKind } from "./esp-wiring";
 import { markerLine } from "./yaml-templates";
+import { LD2451_MAX_TARGETS, ld2451ControlItems, targetDirectionLines, targetSensorLines } from "./ld2451-yaml";
 
 /** Secrets fournis par le serveur dans secrets.yaml. */
 /** Dépôt qui publie les composants externes (components/ld2451). */
@@ -245,6 +246,9 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
   const binarySensors: string[] = [];
   const switches: string[] = [];
   const textSensors: string[] = [];
+  const numbers: string[] = [];
+  const selects: string[] = [];
+  const buttons: string[] = [];
   const outputs: string[] = [];
   const lights: string[] = [];
   const extra: string[] = [];
@@ -371,6 +375,7 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
       "    max_distance: 100",
       "    direction: both",
       "    min_speed: 0",
+      "    no_target_delay: 5s",
       "",
     );
     binarySensors.push(
@@ -386,13 +391,8 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
       "    ld2451_id: radar_hlk_ld2451",
       "    target_count:",
       `      name: ${q("Cibles LD2451")}`,
-      "    target_1:",
-      "      distance:",
-      `        name: ${q("Cible 1 distance")}`,
-      "      speed:",
-      `        name: ${q("Cible 1 vitesse")}`,
-      "      angle:",
-      `        name: ${q("Cible 1 angle")}`,
+      // Jusqu'à 5 cibles (distance, vitesse, angle, x/y calculés) ; 2 à 5 désactivées par défaut dans HA.
+      ...Array.from({ length: LD2451_MAX_TARGETS }, (_, i) => targetSensorLines("    ", i + 1)).flat(),
       "    # Diagnostic UART (publié toutes les 10 s) : 0 octet = câblage, alimentation ou débit.",
       "    bytes_received:",
       `      name: ${q("LD2451 octets reçus")}`,
@@ -404,11 +404,18 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
     textSensors.push(
       "  - platform: ld2451",
       "    ld2451_id: radar_hlk_ld2451",
+      ...Array.from({ length: LD2451_MAX_TARGETS }, (_, i) => targetDirectionLines("    ", i + 1)).flat(),
       "    last_bytes:",
       `      name: ${q("LD2451 derniers octets")}`,
       "    radar_config:",
       `      name: ${q("LD2451 réglage radar")}`,
     );
+    // Réglages en direct depuis Home Assistant (sans recompiler).
+    const controls = ld2451ControlItems("radar_hlk_ld2451");
+    switches.push(...controls.switch.flat());
+    numbers.push(...controls.number.flat());
+    selects.push(...controls.select.flat());
+    buttons.push(...controls.button.flat());
   }
   const radars = uarts.filter((id) => id === "hlk_ld2450");
   if (radars.length) {
@@ -564,6 +571,9 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
   if (switches.length) push("switch:", ...switches, "");
   if (lights.length) push("light:", ...lights, "");
   push("text_sensor:", ...textSensors, "");
+  if (numbers.length) push("number:", ...numbers, "");
+  if (selects.length) push("select:", ...selects, "");
+  if (buttons.length) push("button:", ...buttons, "");
 
   if (input.heartbeat?.url) {
     push(

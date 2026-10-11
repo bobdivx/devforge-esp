@@ -1,0 +1,120 @@
+# Généré par DevForgeESP — modifiable avant compilation.
+# Les !secret sont fournis par le serveur au moment de la compilation (jamais stockés ici).
+
+esphome:
+  name: dfesp-radar51
+  friendly_name: "radar51"
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+
+# HLK-LD2451 : composant externe DevForge (décodage repris du firmware maison).
+external_components:
+  - source: devforge://components
+    components: [ld2451]
+
+logger:
+  level: DEBUG
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  # Pas de redémarrage si Home Assistant n'est pas connecté
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "radar51 Setup"
+
+captive_portal:
+
+web_server:
+  port: 80
+
+uart:
+  - id: uart_hlk_ld2451
+    rx_pin: GPIO17
+    tx_pin: GPIO16
+    baud_rate: 115200
+    parity: NONE
+    stop_bits: 1
+    rx_buffer_size: 1024
+
+# devforge: ld2451 v2
+ld2451:
+  - id: radar_hlk_ld2451
+    uart_id: uart_hlk_ld2451
+    max_distance: 100
+    direction: both
+    min_speed: 0
+
+binary_sensor:
+  - platform: ld2451
+    ld2451_id: radar_hlk_ld2451
+    has_target:
+      name: "Présence garage"
+    has_approaching_target:
+      name: "Cible qui approche LD2451"
+
+sensor:
+  - platform: ld2451
+    ld2451_id: radar_hlk_ld2451
+    target_count:
+      name: "Cibles LD2451"
+    target_1:
+      distance:
+        name: "Cible 1 distance"
+      speed:
+        name: "Cible 1 vitesse"
+      angle:
+        name: "Cible 1 angle"
+    bytes_received:
+      name: "LD2451 octets reçus"
+    frames_valid:
+      name: "LD2451 trames valides"
+    frames_invalid:
+      name: "LD2451 trames invalides"
+  - platform: wifi_signal
+    name: "Signal Wi-Fi"
+    update_interval: 60s
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: "Adresse IP"
+      id: dfesp_ip
+  - platform: ld2451
+    ld2451_id: radar_hlk_ld2451
+    last_bytes:
+      name: "LD2451 derniers octets"
+    radar_config:
+      name: "LD2451 réglage radar"
+
+# Présence dans DevForge : heartbeat HTTPS authentifié par le jeton de l'appareil.
+# devforge: heartbeat v2
+http_request:
+  timeout: 5s
+
+interval:
+  - interval: 30s
+    then:
+      - if:
+          condition:
+            wifi.connected:
+          then:
+            - http_request.post:
+                url: "https://x/api/devices/1/heartbeat"
+                request_headers:
+                  Content-Type: application/json
+                  X-Device-Token: !secret dfesp_device_token
+                json:
+                  ip: !lambda 'return id(dfesp_ip).state;'
+                  fw: esphome

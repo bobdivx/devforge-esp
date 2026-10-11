@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +17,7 @@ import { legacyRedirectTarget } from "./legacy-redirects.mjs";
 
 const yaml = await loadWebLib("esphome-yaml");
 const setup = await loadWebLib("device-setup");
+const updates = await loadWebLib("yaml-updates");
 const purposes = await loadWebLib("esp-purposes");
 const components = await loadWebLib("esp-components");
 const fleet = await loadWebLib("fleet");
@@ -82,6 +83,21 @@ await test("Composants maison : référence neutre → source locale, migration 
   const out = yaml.resolveDevforgeComponents(gen, "./components");
   assert.match(out, /type: local\n\s+path: \.\/components/);
   assert.deepEqual(yaml.validateEsphomeYaml(out), []);
+});
+
+await test("LD2451 v3 : 5 cibles (x/y, sens), réglages HA en direct, présence maintenue", () => {
+  const text = yaml.generateEsphomeYaml({ name: "Radar51", deviceKey: "dfesp-radar51", board: "ESP32", componentIds: LD2451 });
+  assert.match(text, /^# devforge: ld2451 v3\nld2451:/m);
+  assert.match(text, /    no_target_delay: 5s/);
+  for (let n = 1; n <= 5; n++) {
+    assert.ok(text.includes(`name: "Cible ${n} X"`) && text.includes(`name: "Cible ${n} sens"`), `cible ${n}`);
+  }
+  assert.ok(!/name: "Cible 1 distance"\n\s+disabled_by_default/.test(text), "cible 1 visible");
+  assert.match(text, /name: "Cible 2 distance"\n        disabled_by_default: true/);
+  assert.match(text, /^switch:\n  # Détection coupée[^\n]*\n  - platform: template\n    id: ld2451_detection/m);
+  assert.match(text, /^number:\n  - platform: template\n    id: ld2451_no_target_delay/m);
+  assert.match(text, /^select:\n  - platform: template\n    id: ld2451_direction/m);
+  assert.match(text, /^button:\n  - platform: template\n    id: ld2451_reapply_profile/m);
 });
 
 await test("LD2451 : broches modifiables (montage RX/TX inversé)", () => {
@@ -304,6 +320,10 @@ if (esphomeBin) {
       { board: "ESP32", componentIds: ["wifi", "ds18b20", "onewire_bus", "bme280", "i2c_bus", "relay"] },
       { board: "ESP8266", componentIds: ["wifi", "ds18b20", "onewire_bus", "relay"], pins: { "onewire.data": 2 } },
     ];
+    // radar51 en service (v2) mis à jour automatiquement en v3 : doit rester valide.
+    const v3 = updates.applyUpdates(readFileSync(new URL("./test-lib/fixtures/radar51-v2.yaml", import.meta.url), "utf8"));
+    writeFileSync(join(dir, "radar51-v3.yaml"), yaml.resolveDevforgeComponents(v3, fileURLToPath(new URL("../components", import.meta.url))));
+    execFileSync(esphomeBin, ["config", join(dir, "radar51-v3.yaml")], { stdio: "pipe" });
     for (const [i, c] of cases.entries()) {
       const file = join(dir, `c${i}.yaml`);
       const gen = yaml.generateEsphomeYaml({ name: `Cas ${i}`, deviceKey: `dfesp-cas-${i}`, heartbeat: { url: "https://example.test/api/devices/x/heartbeat" }, ...c });

@@ -139,6 +139,25 @@ function headerCheck(headers: string[]): string {
   return parts.join(" || ") || "false";
 }
 
+/** Retire les éléments de liste (toutes sections racines) dont le texte appelle `id(<id>)` pour l'un des `ids`. */
+export function removeItemsReferencing(text: string, ids: string[]): string {
+  if (!ids.length) return text;
+  const re = new RegExp(`\\bid\\((${ids.map((i) => i.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\)`);
+  let t = text;
+  const roots = [...new Set(t.split("\n").map((l) => l.match(/^([a-z_][a-z0-9_]*):/)?.[1]).filter(Boolean) as string[])];
+  for (const key of roots) {
+    const items = sectionItems(t, key);
+    if (items.length < 1) continue;
+    const ls = t.split("\n");
+    for (let k = items.length - 1; k >= 0; k--) {
+      const it = items[k];
+      if (!/^\s*-\s/.test(ls[it.start])) continue;
+      if (re.test(ls.slice(it.start, it.end).join("\n"))) t = removeComponent(t, { domain: key, platform: key, index: k });
+    }
+  }
+  return t;
+}
+
 export interface DiagnosticOptions {
   /** Bus UART à étudier (id) ; null pour aucun. Par défaut le premier UART. */
   uartBus?: string | null;
@@ -174,6 +193,8 @@ export function generateDiagnosticYaml(normal: string, options: DiagnosticOption
     // Entités d'abord puis hubs, par index décroissant dans chaque liste : les index restent valides.
     const order = [...consumers].sort((x, y) => Number(x.domain === "component") - Number(y.domain === "component") || x.domain.localeCompare(y.domain) || y.index - x.index);
     for (const victim of order) t = removeComponent(t, victim);
+    // Entités template qui pilotent un hub retiré (ex. réglages LD2451 v3 : id(radar).set_…) : retirées aussi.
+    t = removeItemsReferencing(t, consumers.filter((c) => c.domain === "component" && c.id).map((c) => c.id as string));
     for (const p of platforms) t = t.replace(new RegExp(`^# devforge: ${p} v\\d+\\n`, "m"), "");
     model = parseEsphomeYaml(t);
     const busIndex = model.buses.filter((b) => b.kind === "uart").findIndex((b) => b.id === bus.id && b.rx?.gpio === bus.rx?.gpio);

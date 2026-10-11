@@ -9,6 +9,7 @@
  */
 import { appendListItem, ensureLoggerDebug, rootSection } from "./esphome-components";
 import { TEMPLATES, markedVersion, setMarker, type TemplateInfo } from "./yaml-templates";
+import { LD2451_CONTROL_IDS, LD2451_MAX_TARGETS, TARGET_SENSOR_FIELDS, ld2451ControlItems, parseLd2451Settings, targetDirectionLines, targetFieldLines, targetSensorLines } from "./ld2451-yaml";
 
 // ─── Lecture / écriture textuelle d'éléments de liste (préserve commentaires et tags) ───────────
 
@@ -76,6 +77,34 @@ function ensureKey(text: string, domain: string, match: (t: string, it: TextItem
   return t;
 }
 
+/** Fin (exclue) du bloc enfant d'une clé à la ligne `at` (lignes plus indentées que `indent`). */
+function childEnd(ls: string[], at: number, end: number, indent: number): number {
+  let e = at + 1;
+  while (e < end && (/^\s*$/.test(ls[e]) || (ls[e].match(/^(\s*)/)?.[1].length ?? 0) > indent)) e++;
+  while (e - 1 > at && /^\s*(#.*)?$/.test(ls[e - 1])) e--;
+  return e;
+}
+
+/**
+ * Ajoute à l'élément `item` la clé imbriquée `parent:` → `child:` si elle manque.
+ * `make(pad)` produit les lignes de l'enfant (pad = indentation des clés de l'élément) ;
+ * `makeParent(pad)` le bloc complet si `parent:` n'existe pas encore.
+ */
+function ensureChild(text: string, item: TextItem, parent: string, child: string, make: (pad: string) => string[], makeParent: (pad: string) => string[]): string {
+  const ls = splitLines(text);
+  const pad = " ".repeat(item.keyIndent);
+  const at = (() => {
+    for (let i = item.start; i < item.end; i++) if (new RegExp(`^ {${item.keyIndent}}${esc(parent)}:\\s*(#.*)?$`).test(itemLine(ls, item, i))) return i;
+    return -1;
+  })();
+  if (at < 0) return appendToItem(text, item, makeParent(pad));
+  const end = childEnd(ls, at, item.end, item.keyIndent);
+  const childRe = new RegExp(`^ {${item.keyIndent + 2}}${esc(child)}:`);
+  if (ls.slice(at + 1, end).some((l) => childRe.test(l))) return text;
+  ls.splice(end, 0, ...make(pad));
+  return ls.join("\n");
+}
+
 // ─── Modèles versionnés ─────────────────────────────────────────────────────────────────────────
 
 export interface ComponentTemplate extends TemplateInfo {
@@ -126,6 +155,44 @@ function upgradeLd2451(text: string): string {
   const uarts = sectionItems(t, "uart");
   const targets = new Set(hubs.map((h) => h.uart).filter(Boolean) as string[]);
   t = ensureKey(t, "uart", (tt, it) => (targets.size ? targets.has(itemValue(tt, it, "id") ?? "") : uarts.length === 1), "rx_buffer_size", (p) => [`${p}rx_buffer_size: 1024`]);
+
+  // v3 : jusqu'à 5 cibles (distance, vitesse, angle, x/y, sens) ; cibles 2 à 5 désactivées par défaut dans HA.
+  for (let n = 1; n <= LD2451_MAX_TARGETS; n++) {
+    for (const [key, label] of TARGET_SENSOR_FIELDS) {
+      for (let k = 0; k < sectionItems(t, "sensor").length; k++) {
+        const it = sectionItems(t, "sensor")[k];
+        if (!isLd(t, it)) continue;
+        const sfx = suffix(hubOf(t, it));
+        t = ensureChild(t, it, `target_${n}`, key, (p) => targetFieldLines(p, n, key, label, sfx), (p) => targetSensorLines(p, n, sfx));
+      }
+    }
+    for (let k = 0; k < sectionItems(t, "text_sensor").length; k++) {
+      const it = sectionItems(t, "text_sensor")[k];
+      if (!isLd(t, it)) continue;
+      const sfx = suffix(hubOf(t, it));
+      t = ensureChild(t, it, `target_${n}`, "direction", (p) => targetDirectionLines(p, n, sfx).slice(1), (p) => targetDirectionLines(p, n, sfx));
+    }
+  }
+
+  // v3 : réglages en direct depuis Home Assistant (premier radar), seulement s'ils n'existent pas déjà.
+  const first = sectionItems(t, "ld2451")[0];
+  if (first) {
+    if (itemValue(t, first, "id") == null) t = appendToItem(t, first, [`${" ".repeat(first.keyIndent)}id: radar_ld2451`]);
+    const hubItem = sectionItems(t, "ld2451")[0];
+    const hubId = itemValue(t, hubItem, "id") as string;
+    const settings = parseLd2451Settings((key) => itemValue(t, hubItem, key));
+    const items = ld2451ControlItems(hubId, settings);
+    const has = (id: string) => new RegExp(`^\\s*(-\\s+)?id:\\s*${esc(id)}\\s*$`, "m").test(t);
+    const want: [keyof typeof items, string, number][] = [
+      ["switch", LD2451_CONTROL_IDS.detection, 0],
+      ["number", LD2451_CONTROL_IDS.noTargetDelay, 0],
+      ["number", LD2451_CONTROL_IDS.maxDistance, 1],
+      ["number", LD2451_CONTROL_IDS.minSpeed, 2],
+      ["select", LD2451_CONTROL_IDS.direction, 0],
+      ["button", LD2451_CONTROL_IDS.reapply, 0],
+    ];
+    for (const [domain, id, index] of want) if (!has(id)) t = appendListItem(t, domain, items[domain][index]);
+  }
   return ensureLoggerDebug(t);
 }
 

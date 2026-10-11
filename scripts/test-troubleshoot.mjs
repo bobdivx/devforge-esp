@@ -50,6 +50,8 @@ await test("Diagnostic radar51 : UART en écoute seule sur 17 et 16, rotation de
   assert.match(y, /- id: diag_uart_b\n    rx_pin: GPIO16/);
   assert.doesNotMatch(y, /tx_pin/, "aucune broche pilotée");
   assert.doesNotMatch(y, /platform: ld2451|^ld2451:|uart_hlk_ld2451/m, "consommateurs retirés");
+  assert.ok(radar51.includes("id: ld2451_detection"), "radar51 en v3 (réglages HA)");
+  assert.doesNotMatch(y, /radar_hlk_ld2451|ld2451_detection|ld2451_max_distance|Réappliquer le profil/, "réglages template du hub retirés aussi");
   assert.match(y, /x->set_baud_rate\(BAUDS\[step\]\);\n\s+x->load_settings\(false\);/);
   assert.match(y, /l\[0\] == 0xF4 && l\[1\] == 0xF3 && l\[2\] == 0xF2 && l\[3\] == 0xF1/);
   assert.match(y, /name: "Diag UART"/);

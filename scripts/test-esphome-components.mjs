@@ -131,11 +131,11 @@ await test("Insertion dans un YAML ESP8266 : broches Dxx valides, pas de broche 
 const updates = await loadWebLib("yaml-updates");
 const radar51v1 = readFileSync(new URL("./test-lib/fixtures/radar51-v1.yaml", import.meta.url), "utf8");
 
-await test("Mises à jour YAML : radar51 v1 → LD2451 v2 + heartbeat v2, fusion sans écraser broches ni noms", () => {
+await test("Mises à jour YAML : radar51 v1 → LD2451 v3 + heartbeat v2, fusion sans écraser broches ni noms", () => {
   const pending = updates.pendingUpdates(radar51v1);
-  assert.deepEqual(pending.map((u) => [u.id, u.from, u.to]), [["ld2451", 1, 2], ["heartbeat", 1, 2]]);
+  assert.deepEqual(pending.map((u) => [u.id, u.from, u.to]), [["ld2451", 1, 3], ["heartbeat", 1, 2]]);
   assert.equal(pending[0].label, "LD2451");
-  assert.equal(pending[0].summary, "diagnostic et profil de détection");
+  assert.equal(pending[0].summary, "présence maintenue, 5 cibles et réglages en direct depuis Home Assistant");
   const next = updates.applyUpdates(radar51v1);
   // Réglages personnalisés conservés : broches inversées, nom de la présence.
   assert.match(next, /rx_pin: GPIO17\n    tx_pin: GPIO16\n    baud_rate: 115200/);
@@ -143,7 +143,7 @@ await test("Mises à jour YAML : radar51 v1 → LD2451 v2 + heartbeat v2, fusion
   // Ajouts : diagnostic, profil, tampon, logger, marqueurs.
   for (const key of ["bytes_received", "frames_valid", "frames_invalid", "last_bytes", "radar_config", "max_distance: 100", "direction: both", "min_speed: 0", "rx_buffer_size: 1024"]) assert.ok(next.includes(key), key);
   assert.match(next, /^logger:\n  level: DEBUG/m);
-  assert.match(next, /^# devforge: ld2451 v2\nld2451:/m);
+  assert.match(next, /^# devforge: ld2451 v3\nld2451:/m);
   assert.match(next, /^# devforge: heartbeat v2\nhttp_request:\n  timeout: 5s/m);
   assert.match(next, /- interval: 30s/);
   assert.deepEqual(updates.pendingUpdates(next), [], "idempotent : plus rien à proposer");
@@ -153,6 +153,42 @@ await test("Mises à jour YAML : radar51 v1 → LD2451 v2 + heartbeat v2, fusion
   assert.ok(diff.some((l) => l.kind === "add" && l.text.includes("bytes_received")));
   assert.ok(diff.some((l) => l.kind === "del" && l.text.includes("timeout: 10s")));
   assert.ok(diff.some((l) => l.kind === "gap"), "diff réduit aux changements");
+});
+
+const radar51v2 = readFileSync(new URL("./test-lib/fixtures/radar51-v2.yaml", import.meta.url), "utf8");
+
+await test("Mises à jour YAML : radar51 v2 (en service) → v3 : 5 cibles, x/y, sens, réglages HA, noms et broches gardés", () => {
+  const pending = updates.pendingUpdates(radar51v2);
+  assert.deepEqual(pending.map((u) => [u.id, u.from, u.to]), [["ld2451", 2, 3]]);
+  const next = updates.applyUpdates(radar51v2);
+  assert.match(next, /^# devforge: ld2451 v3\nld2451:/m);
+  assert.match(next, /rx_pin: GPIO17\n    tx_pin: GPIO16/);
+  assert.match(next, /name: "Présence garage"/);
+  // Cible 1 complétée sur place (x, y) ; cibles 2 à 5 ajoutées, désactivées par défaut dans HA.
+  assert.match(next, /        name: "Cible 1 angle"\n      x:\n        name: "Cible 1 X"\n      y:\n        name: "Cible 1 Y"/);
+  for (let n = 2; n <= 5; n++) assert.match(next, new RegExp(`    target_${n}:\\n      distance:\\n        name: "Cible ${n} distance"\\n        disabled_by_default: true`));
+  for (let n = 1; n <= 5; n++) assert.ok(next.includes(`name: "Cible ${n} sens"`), `sens ${n}`);
+  assert.equal((next.match(/^    target_1:/gm) || []).length, 2, "target_1 : une fois en sensor, une fois en text_sensor");
+  // Entités de réglage HA (une seule fois chacune), reliées au hub existant.
+  for (const id of ["ld2451_detection", "ld2451_no_target_delay", "ld2451_max_distance", "ld2451_min_speed", "ld2451_direction", "ld2451_reapply_profile"]) {
+    assert.equal((next.match(new RegExp(`id: ${id}$`, "gm")) || []).length, 1, id);
+  }
+  assert.match(next, /name: "Détection activée"[\s\S]*restore_mode: RESTORE_DEFAULT_ON[\s\S]*id\(radar_hlk_ld2451\)\.set_enabled\(false\);/);
+  assert.match(next, /options: \["Approche", "Éloignement", "Les deux"\]\n    initial_option: "Les deux"/);
+  assert.match(next, /id\(radar_hlk_ld2451\)\.set_max_distance\(\(uint8_t\) x\);\n {10}id\(radar_hlk_ld2451\)\.update_profile\(\);/);
+  assert.match(next, /name: "Réappliquer le profil"[\s\S]*apply_profile\(\);/);
+  for (const name of ["Délai sans cible", "Portée max", "Vitesse min", "Direction", "Réappliquer le profil"]) {
+    assert.match(next, new RegExp(`name: "${name}"\\n(    icon: .*\\n)?    entity_category: config`), name);
+  }
+  assert.deepEqual(updates.pendingUpdates(next), [], "idempotent");
+  assert.equal(updates.applyUpdates(next), next);
+  assert.deepEqual(model.parseEsphomeYaml(next).errors, []);
+  // Valeurs de départ reprises du hub : réglages personnalisés respectés.
+  const custom = updates.applyUpdates(radar51v2.replace("    direction: both\n", "    direction: approaching\n").replace("    min_speed: 0\n", "    min_speed: 3\n"));
+  assert.match(custom, /initial_option: "Approche"/);
+  assert.match(custom, /id: ld2451_min_speed[\s\S]*?initial_value: 3\n/);
+  // Le diff montre l'ajout des réglages.
+  assert.ok(updates.lineDiff(radar51v2, next).some((l) => l.kind === "add" && l.text.includes("Détection activée")));
 });
 
 await test("Mises à jour YAML : YAML généré à jour, réglages choisis respectés, forme dictionnaire", () => {

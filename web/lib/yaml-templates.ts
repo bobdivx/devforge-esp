@@ -17,7 +17,7 @@ export interface TemplateInfo {
 }
 
 export const TEMPLATES: Record<string, TemplateInfo> = {
-  ld2451: { id: "ld2451", anchor: "ld2451", version: 2, label: "LD2451", summary: "diagnostic et profil de détection" },
+  ld2451: { id: "ld2451", anchor: "ld2451", version: 3, label: "LD2451", summary: "présence maintenue, 5 cibles et réglages en direct depuis Home Assistant" },
   heartbeat: { id: "heartbeat", anchor: "http_request", version: 2, label: "Heartbeat DevForge", summary: "requête HTTPS plus courte et espacée (boucle moins bloquée)" },
 };
 
