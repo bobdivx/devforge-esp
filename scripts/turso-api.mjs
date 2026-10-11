@@ -773,7 +773,7 @@ async function routeTurso(req, res, next) {
       }
       
       try {
-        const binPath = `/tmp/esphome-builds/${job.id}/firmware.bin`;
+        const binPath = `/app/esphome-artifacts/${job.id}/firmware.bin`;
         const stats = statSync(binPath);
         const data = readFileSync(binPath);
         
@@ -800,7 +800,7 @@ async function routeTurso(req, res, next) {
       }
       
       try {
-        const factoryPath = `/tmp/esphome-builds/${job.id}/firmware.factory.bin`;
+        const factoryPath = `/app/esphome-artifacts/${job.id}/firmware.factory.bin`;
         if (!existsSync(factoryPath)) {
           json(res, 404, { error: "firmware.factory.bin absent (uniquement ESP32)" });
           return;
@@ -831,7 +831,7 @@ async function routeTurso(req, res, next) {
         return;
       }
       
-      const factoryPath = `/tmp/esphome-builds/${job.id}/firmware.factory.bin`;
+      const factoryPath = `/app/esphome-artifacts/${job.id}/firmware.factory.bin`;
       const hasFactory = existsSync(factoryPath);
       
       const manifest = {

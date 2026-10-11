@@ -9,15 +9,19 @@
  */
 
 import { spawn } from "node:child_process";
-import { mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdir, writeFile, rm, readdir, stat } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { ensureTurso, db } from "./turso-store.mjs";
 
 const WORK_DIR = "/tmp/esphome-builds";
+const ARTIFACTS_DIR = "/app/esphome-artifacts";
 const ESPHOME_BIN = "/opt/esphome-venv/bin/esphome";
+const PLATFORMIO_DIR = process.env.PLATFORMIO_CORE_DIR || "/app/.platformio";
 const COMPILE_TIMEOUT = Number(process.env.ESPHOME_COMPILE_TIMEOUT_MS) || 1200000; // 20 minutes par défaut
 let currentCompilation = null;
+let lockFileHandle = null;
 
 // Remettre en pending les jobs bloqués en "compiling" au démarrage
 async function resetStuckJobs() {
@@ -46,8 +50,104 @@ async function resetStuckJobs() {
   }
 }
 
+// Purger les anciens builds et jobs échoués
+async function cleanupOldBuilds() {
+  try {
+    await mkdir(WORK_DIR, { recursive: true });
+    const entries = await readdir(WORK_DIR, { withFileTypes: true });
+    const now = Date.now();
+    const ONE_DAY = 24 * 60 * 60 * 1000;
+    
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      
+      const buildPath = join(WORK_DIR, entry.name);
+      const stats = await stat(buildPath);
+      const age = now - stats.mtimeMs;
+      
+      // Purger si > 24h
+      if (age > ONE_DAY) {
+        console.log(`🗑️  Purge build ancien: ${entry.name} (${Math.round(age / 3600000)}h)`);
+        await rm(buildPath, { recursive: true, force: true });
+        continue;
+      }
+      
+      // Purger job échoué
+      const jobId = entry.name;
+      try {
+        const result = await db().execute({
+          sql: "SELECT status FROM esphome_compile_jobs WHERE id = ?",
+          args: [jobId],
+        });
+        
+        if (result.rows.length > 0 && String(result.rows[0].status) === "failed") {
+          console.log(`🗑️  Purge build échoué: ${jobId}`);
+          await rm(buildPath, { recursive: true, force: true });
+        }
+      } catch (error) {
+        // Ignorer erreurs DB sur cleanup
+      }
+    }
+  } catch (error) {
+    console.error("⚠️  Erreur cleanup builds:", error.message);
+  }
+}
+
+// Acquérir le verrou PlatformIO (partagé entre conteneurs blue-green)
+async function acquirePlatformIOLock() {
+  const lockPath = join(PLATFORMIO_DIR, ".compile.lock");
+  await mkdir(PLATFORMIO_DIR, { recursive: true });
+  
+  let attempts = 0;
+  while (attempts < 120) { // 10 min max d'attente
+    try {
+      // Ouvrir en mode exclusif (échoue si déjà ouvert)
+      lockFileHandle = await open(lockPath, "wx");
+      await lockFileHandle.writeFile(`${process.pid}\n${new Date().toISOString()}\n`);
+      console.log(`🔒 Verrou PlatformIO acquis (PID ${process.pid})`);
+      return true;
+    } catch (error) {
+      if (error.code === "EEXIST") {
+        // Fichier existe, attendre
+        attempts++;
+        await new Promise((resolve) => setTimeout(resolve, 5000));
+      } else {
+        throw error;
+      }
+    }
+  }
+  
+  throw new Error("Impossible d'acquérir le verrou PlatformIO après 10 min");
+}
+
+// Libérer le verrou
+async function releasePlatformIOLock() {
+  if (lockFileHandle) {
+    try {
+      await lockFileHandle.close();
+      const lockPath = join(PLATFORMIO_DIR, ".compile.lock");
+      await rm(lockPath, { force: true });
+      console.log("🔓 Verrou PlatformIO libéré");
+    } catch (error) {
+      console.error("⚠️  Erreur libération verrou:", error.message);
+    }
+    lockFileHandle = null;
+  }
+}
+
 // Exécuter au démarrage du module
 resetStuckJobs();
+cleanupOldBuilds();
+
+// Libérer verrou à l'arrêt
+process.on("SIGTERM", async () => {
+  await releasePlatformIOLock();
+  process.exit(0);
+});
+process.on("SIGINT", async () => {
+  await releasePlatformIOLock();
+  process.exit(0);
+});
 
 export async function createCompileJob(options) {
   await ensureTurso();
@@ -104,7 +204,7 @@ export async function getCompileJob(id) {
 }
 
 async function compileInBackground(jobId, yamlContent, chip) {
-  // File d'attente simple : une seule compilation à la fois
+  // File d'attente : une seule compilation à la fois
   while (currentCompilation) {
     await new Promise((resolve) => setTimeout(resolve, 5000));
   }
@@ -112,8 +212,12 @@ async function compileInBackground(jobId, yamlContent, chip) {
   currentCompilation = jobId;
   
   try {
+    // Acquérir verrou PlatformIO (partagé entre conteneurs)
+    await acquirePlatformIOLock();
+    
     await compile(jobId, yamlContent, chip);
   } finally {
+    await releasePlatformIOLock();
     currentCompilation = null;
   }
 }
@@ -219,17 +323,28 @@ async function compile(jobId, yamlContent, chip) {
       const { stat, copyFile } = await import("node:fs/promises");
       const stats = await stat(firmwarePath);
       binSize = stats.size;
-      binPath = `/tmp/esphome-builds/${jobId}/firmware.bin`;
       
-      // Copier les binaires à la racine du build dir
-      await copyFile(firmwarePath, join(buildDir, "firmware.bin"));
+      // Créer dossier artefacts persistant
+      await mkdir(ARTIFACTS_DIR, { recursive: true });
+      const artifactDir = join(ARTIFACTS_DIR, jobId);
+      await mkdir(artifactDir, { recursive: true });
+      
+      // Copier binaires dans artefacts (persistant)
+      await copyFile(firmwarePath, join(artifactDir, "firmware.bin"));
+      binPath = join(artifactDir, "firmware.bin");
       
       // Copier aussi firmware.factory.bin si disponible (pour Web Serial)
       try {
-        await copyFile(factoryPath, join(buildDir, "firmware.factory.bin"));
+        await copyFile(factoryPath, join(artifactDir, "firmware.factory.bin"));
       } catch {
         // factory.bin optionnel
       }
+      
+      // Nettoyer le build dir (garder seulement artefacts)
+      console.log(`🗑️  Nettoyage build dir ${buildDir}...`);
+      await rm(join(buildDir, ".esphome"), { recursive: true, force: true });
+      await rm(join(buildDir, ".pio*"), { recursive: true, force: true });
+      
     } catch (error) {
       throw new Error(`Firmware binary not found: ${error.message}`);
     }
