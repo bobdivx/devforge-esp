@@ -273,31 +273,18 @@ async function checkEsphomeSchemaMigration(connection) {
 }
 
 async function migrateEsphomeTables(connection) {
-  const now = new Date().toISOString();
+  console.log("  🗑️  Suppression anciennes tables ESPHome...");
   
-  // Renommer anciennes tables
-  try {
-    await connection.execute("ALTER TABLE esphome_devices RENAME TO esphome_devices_old");
-    console.log("  ✓ esphome_devices → esphome_devices_old");
-  } catch (error) {
-    console.log("  → esphome_devices_old déjà ou inexistante");
-  }
-  
-  try {
-    await connection.execute("ALTER TABLE esphome_components RENAME TO esphome_components_old");
-    console.log("  ✓ esphome_components → esphome_components_old");
-  } catch (error) {
-    console.log("  → esphome_components_old déjà ou inexistante");
-  }
-  
-  // Supprimer tables de liaison et jobs (pas de migration nécessaire)
+  // Supprimer TOUTES les tables (ancien schéma incompatible)
   await connection.executeMultiple(`
     DROP TABLE IF EXISTS esphome_device_components;
     DROP TABLE IF EXISTS esphome_compile_jobs;
+    DROP TABLE IF EXISTS esphome_components;
+    DROP TABLE IF EXISTS esphome_devices;
   `);
-  console.log("  ✓ Tables de liaison et jobs supprimées");
+  console.log("  ✓ Anciennes tables supprimées");
   
-  // Recréer les tables avec le nouveau schéma
+  // Recréer avec nouveau schéma
   await connection.executeMultiple(`
     CREATE TABLE IF NOT EXISTS esphome_devices (
       id TEXT PRIMARY KEY,
