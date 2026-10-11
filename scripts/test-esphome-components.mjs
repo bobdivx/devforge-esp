@@ -105,6 +105,12 @@ await test("Insertion : LD2450 (UART + hub), LD2451 externe, DS18B20 (bus 1-Wire
   m = model.parseEsphomeYaml(r.yaml);
   assert.ok(m.externalComponents.some((s) => s === "devforge://components"));
   assert.equal(m.buses.find((b) => b.kind === "uart").baud, 115200);
+  assert.match(r.yaml, /rx_pin: GPIO16\n    tx_pin: GPIO17\n    baud_rate: 115200\n    rx_buffer_size: 1024/);
+  assert.match(r.yaml, /max_distance: 100\n    direction: both\n    min_speed: 0/);
+  assert.match(r.yaml, /    target_1:\n      distance:\n/);
+  assert.match(r.yaml, /    bytes_received:\n/);
+  assert.match(r.yaml, /^logger:\n  level: DEBUG/m);
+  assert.equal(refLib.ensureLoggerDebug("logger:\n  level: INFO\n"), "logger:\n  level: INFO\n", "niveau choisi conservé");
   r = refLib.insertComponent(base, pick("dallas_temp/sensor"));
   m = model.parseEsphomeYaml(r.yaml);
   assert.ok(m.buses.some((b) => b.kind === "one_wire" && b.pin?.gpio === 4));

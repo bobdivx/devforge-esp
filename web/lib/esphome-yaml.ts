@@ -208,7 +208,8 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
     push("esp32:", "  board: esp32dev", "  framework:", "    type: arduino", "");
   }
 
-  push("logger:", "");
+  // DEBUG explicite : résumés de diagnostic des composants (ex. « ld2451: N octets, ok=, bad= »).
+  push("logger:", "  level: DEBUG", "");
   push(
     "api:",
     "  encryption:",
@@ -343,6 +344,8 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
         `    baud_rate: ${pins[uartBaudKey(id)]}`,
         "    parity: NONE",
         "    stop_bits: 1",
+        // Tampon assez grand pour ne rien perdre quand la boucle est occupée (requête HTTPS ~2 s).
+        ...(id === "hlk_ld2451" ? ["    rx_buffer_size: 1024"] : []),
       );
     }
     push("");
@@ -352,13 +355,22 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
     lines.splice(
       lines.indexOf("logger:"),
       0,
-      "# HLK-LD2451 : composant externe DevForge (décodage repris du firmware maison).",
+      "# HLK-LD2451 : composant externe DevForge (protocole HLK V1.03, profil et diagnostic UART).",
       "external_components:",
       `  - source: ${input.externalSource || DEVFORGE_COMPONENTS_SOURCE}`,
       "    components: [ld2451]",
       "",
     );
-    push("ld2451:", "  - id: radar_hlk_ld2451", "    uart_id: uart_hlk_ld2451", "");
+    push(
+      "ld2451:",
+      "  - id: radar_hlk_ld2451",
+      "    uart_id: uart_hlk_ld2451",
+      "    # Profil envoyé au radar au démarrage et à chaque reconnexion (réglage usine : souvent approche seule, 5 km/h min).",
+      "    max_distance: 100",
+      "    direction: both",
+      "    min_speed: 0",
+      "",
+    );
     binarySensors.push(
       "  - platform: ld2451",
       "    ld2451_id: radar_hlk_ld2451",
@@ -379,6 +391,21 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
       `        name: ${q("Cible 1 vitesse")}`,
       "      angle:",
       `        name: ${q("Cible 1 angle")}`,
+      "    # Diagnostic UART (publié toutes les 10 s) : 0 octet = câblage, alimentation ou débit.",
+      "    bytes_received:",
+      `      name: ${q("LD2451 octets reçus")}`,
+      "    frames_valid:",
+      `      name: ${q("LD2451 trames valides")}`,
+      "    frames_invalid:",
+      `      name: ${q("LD2451 trames invalides")}`,
+    );
+    textSensors.push(
+      "  - platform: ld2451",
+      "    ld2451_id: radar_hlk_ld2451",
+      "    last_bytes:",
+      `      name: ${q("LD2451 derniers octets")}`,
+      "    radar_config:",
+      `      name: ${q("LD2451 réglage radar")}`,
     );
   }
   const radars = uarts.filter((id) => id === "hlk_ld2450");
@@ -539,12 +566,14 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
   if (input.heartbeat?.url) {
     push(
       "# Présence dans DevForge : heartbeat HTTPS authentifié par le jeton de l'appareil.",
+      // http_request est bloquant (poignée de main TLS ≈ 2 s sur ESP32 → « interval took a long time ») :
+      // délai court et envoi toutes les 30 s, sous le seuil de présence du serveur (ONLINE_MS = 45 s).
       "http_request:",
-      "  timeout: 10s",
+      "  timeout: 5s",
       ...(board === "ESP8266" ? ["  verify_ssl: false"] : []),
       "",
       "interval:",
-      "  - interval: 20s",
+      "  - interval: 30s",
       "    then:",
       "      - if:",
       "          condition:",

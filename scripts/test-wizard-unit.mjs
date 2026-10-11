@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { loadWebLib } from "./test-lib/load-web-lib.mjs";
 import { legacyRedirectTarget } from "./legacy-redirects.mjs";
 
@@ -48,6 +49,18 @@ await test("LD2451 : UART RX GPIO16 / TX GPIO17 à 115200 bauds par défaut, com
   assert.doesNotMatch(text, /github/);
   assert.match(text, /components: \[ld2451\]/);
   assert.match(text, /uart_id: uart_hlk_ld2451/);
+  assert.deepEqual(yaml.validateEsphomeYaml(text), []);
+});
+
+await test("LD2451 : profil personnes, diagnostic UART, logger DEBUG, tampon UART", () => {
+  const text = yaml.generateEsphomeYaml({ name: "Radar51", deviceKey: "dfesp-radar51", board: "ESP32", componentIds: LD2451 });
+  assert.match(text, /^logger:\n  level: DEBUG$/m);
+  assert.match(text, /- id: uart_hlk_ld2451\n    rx_pin: GPIO16\n    tx_pin: GPIO17\n    baud_rate: 115200\n    parity: NONE\n    stop_bits: 1\n    rx_buffer_size: 1024/);
+  assert.match(text, /max_distance: 100\n    direction: both\n    min_speed: 0/);
+  for (const key of ["bytes_received", "frames_valid", "frames_invalid", "last_bytes", "radar_config"]) assert.match(text, new RegExp(`^    ${key}:$`, "m"), key);
+  assert.match(text, /^text_sensor:\n  - platform: ld2451\n    ld2451_id: radar_hlk_ld2451/m);
+  // external_components reste avant logger (inséré à sa place).
+  assert.ok(text.indexOf("external_components:") < text.indexOf("logger:"));
   assert.deepEqual(yaml.validateEsphomeYaml(text), []);
 });
 
@@ -111,6 +124,9 @@ await test("Heartbeat : URL de l'appareil et jeton en !secret", () => {
   });
   assert.match(text, /url: "https:\/\/devforge-esp\.jeser\.app\/api\/devices\/abc\/heartbeat"/);
   assert.match(text, /X-Device-Token: !secret dfesp_device_token/);
+  // Requête HTTPS bloquante : délai court, envoi espacé mais sous ONLINE_MS (45 s).
+  assert.match(text, /^  timeout: 5s$/m);
+  assert.match(text, /^  - interval: 30s$/m);
   assert.deepEqual(yaml.validateEsphomeYaml(text), []);
 });
 
@@ -290,7 +306,9 @@ if (esphomeBin) {
     ];
     for (const [i, c] of cases.entries()) {
       const file = join(dir, `c${i}.yaml`);
-      writeFileSync(file, yaml.generateEsphomeYaml({ name: `Cas ${i}`, deviceKey: `dfesp-cas-${i}`, heartbeat: { url: "https://example.test/api/devices/x/heartbeat" }, ...c }));
+      const gen = yaml.generateEsphomeYaml({ name: `Cas ${i}`, deviceKey: `dfesp-cas-${i}`, heartbeat: { url: "https://example.test/api/devices/x/heartbeat" }, ...c });
+      // Composants maison : référence neutre → dossier components/ du dépôt (comme le serveur à la compilation).
+      writeFileSync(file, yaml.resolveDevforgeComponents(gen, fileURLToPath(new URL("../components", import.meta.url))));
       execFileSync(esphomeBin, ["config", file], { stdio: "pipe" });
     }
   });

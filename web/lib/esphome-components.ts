@@ -53,14 +53,20 @@ export const DEVFORGE_EXTERNAL: RefComponent[] = [
   {
     name: "ld2451",
     kind: "component",
-    domains: ["sensor", "binary_sensor"],
+    domains: ["sensor", "binary_sensor", "text_sensor"],
     platforms: {
-      sensor: { bus: ["uart"], pinKeys: [], params: [], doc: null, subEntities: ["target_count", "target_1"], hub: "ld2451" },
+      sensor: { bus: ["uart"], pinKeys: [], params: [], doc: null, subEntities: ["target_count", "target_1", "bytes_received", "frames_valid", "frames_invalid"], hub: "ld2451" },
       binary_sensor: { bus: ["uart"], pinKeys: [], params: [], doc: null, subEntities: ["has_target", "has_approaching_target"], hub: "ld2451" },
+      text_sensor: { bus: ["uart"], pinKeys: [], params: [], doc: null, subEntities: ["last_bytes", "radar_config"], hub: "ld2451" },
     },
     bus: ["uart"],
     pinKeys: [],
-    params: [{ key: "presence_profile", required: false, default: true }],
+    params: [
+      { key: "presence_profile", required: false, default: true },
+      { key: "max_distance", required: false, default: 100 },
+      { key: "direction", required: false, default: "both" },
+      { key: "min_speed", required: false, default: 0 },
+    ],
     multiConf: true,
     doc: "https://github.com/bobdivx/devforge-esp/tree/main/components/ld2451",
     external: { source: "devforge://components" },
@@ -212,6 +218,33 @@ export function appendListItem(text: string, domain: string, item: string[]): st
   return [...ls.slice(0, sec.end), ...block, ...ls.slice(sec.end)].join("\n");
 }
 
+/** `logger:` au niveau DEBUG (ajoute la section ou la clé `level`, sans écraser un niveau choisi). */
+export function ensureLoggerDebug(text: string): string {
+  const sec = rootSection(text, "logger");
+  if (!sec) return ensureRoot(text, "logger", ["  level: DEBUG"]);
+  const ls = lines(text);
+  if (!/^logger:\s*(#.*)?$/.test(ls[sec.start])) return text;
+  if (ls.slice(sec.start + 1, sec.end).some((l) => /^\s+level:/.test(l))) return text;
+  return [...ls.slice(0, sec.start + 1), "  level: DEBUG", ...ls.slice(sec.start + 1)].join("\n");
+}
+
+/** Entités du composant externe LD2451 (cible 1 détaillée + diagnostic UART). */
+function ld2451Entities(domain: string, name: string): string[] {
+  const n = (label: string) => JSON.stringify(`${name} ${label}`);
+  if (domain === "sensor") {
+    return [
+      "    target_count:", `      name: ${n("cibles")}`,
+      "    target_1:", "      distance:", `        name: ${n("cible 1 distance")}`, "      speed:", `        name: ${n("cible 1 vitesse")}`, "      angle:", `        name: ${n("cible 1 angle")}`,
+      "    bytes_received:", `      name: ${n("octets reçus")}`,
+      "    frames_valid:", `      name: ${n("trames valides")}`,
+      "    frames_invalid:", `      name: ${n("trames invalides")}`,
+    ];
+  }
+  if (domain === "binary_sensor") return ["    has_target:", `      name: ${n("présence")}`, "    has_approaching_target:", `      name: ${n("cible qui approche")}`];
+  if (domain === "text_sensor") return ["    last_bytes:", `      name: ${n("derniers octets")}`, "    radar_config:", `      name: ${n("réglage radar")}`];
+  return [];
+}
+
 /** Ajoute une section racine si elle n'existe pas encore. */
 export function ensureRoot(text: string, key: string, body: string[]): string {
   if (rootSection(text, key)) return text;
@@ -308,7 +341,10 @@ export function insertComponent(text: string, choice: RefChoice, label?: string)
     const rx = take("uart_rx", "rx_pin");
     const tx = take("uart_tx", "tx_pin");
     const baud = c.name === "ld2451" ? 115200 : c.name === "ld2450" ? 256000 : 9600;
-    yaml = appendListItem(yaml, "uart", [`  - id: ${uartId}`, `    rx_pin: ${gpioText(model, rx ?? 16)}`, `    tx_pin: ${gpioText(model, tx ?? 17)}`, `    baud_rate: ${baud}`]);
+    const uartLines = [`  - id: ${uartId}`, `    rx_pin: ${gpioText(model, rx ?? 16)}`, `    tx_pin: ${gpioText(model, tx ?? 17)}`, `    baud_rate: ${baud}`];
+    // LD2451 : tampon large (la boucle peut être occupée ~2 s par une requête HTTPS).
+    if (c.name === "ld2451") uartLines.push("    rx_buffer_size: 1024");
+    yaml = appendListItem(yaml, "uart", uartLines);
     notes.push(`UART ${uartId} : vérifiez le débit (${baud} bauds) et croisez TX→RX au câblage.`);
   }
   if (bus.includes("one_wire") && !model.buses.some((b) => b.kind === "one_wire")) {
@@ -334,6 +370,8 @@ export function insertComponent(text: string, choice: RefChoice, label?: string)
       hubId = uniqueId(model, slug(hubName));
       const hubLines = [`  - id: ${hubId}`];
       if (uartId) hubLines.push(`    uart_id: ${uartId}`);
+      // Profil « personnes » envoyé au radar (démarrage + reconnexion).
+      if (hubName === "ld2451") hubLines.push("    max_distance: 100", "    direction: both", "    min_speed: 0");
       for (const pk of c.pinKeys.filter((p) => p.required)) {
         const g = take(roleOfPinKey(pk.key), pk.key);
         if (g != null) hubLines.push(`    ${pk.key}: ${gpioText(model, g)}`);
@@ -381,7 +419,10 @@ export function insertComponent(text: string, choice: RefChoice, label?: string)
   for (const p of (platform?.params || []).filter((x) => x.required && x.default === undefined)) item.push(`    # ${p.key}: à compléter (voir la doc)`);
   const address = platform?.params.find((p) => p.key === "address" && p.default !== undefined);
   if (address && bus.includes("i2c")) item.push(`    address: ${address.default}`);
-  if (hasSubs) {
+  if (c.name === "ld2451") {
+    item.push(...ld2451Entities(domain, name));
+    yaml = ensureLoggerDebug(yaml);
+  } else if (hasSubs) {
     for (const sub of (platform?.subEntities || []).slice(0, 3)) {
       item.push(`    ${sub}:`, `      name: ${JSON.stringify(`${name} ${sub.replace(/_/g, " ")}`)}`);
     }
