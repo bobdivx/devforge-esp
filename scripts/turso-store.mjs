@@ -1421,3 +1421,12 @@ export async function listEsphomeCatalog(options = {}) {
   const devices = await listEsphomeDevices({ search: options.search || undefined, chip: options.chip || undefined, type: options.type || undefined, limit: 500 });
   return { devices: devices.map((d) => ({ ...d, manufacturer: d.brand, image_url: d.image_url || "", source_url: d.source_url || "" })) };
 }
+
+export async function getEsphomeJob(jobId) {
+  const connection = db();
+  const result = await connection.execute({
+    sql: "SELECT * FROM esphome_compile_jobs WHERE id = ?",
+    args: [jobId],
+  });
+  return result.rows[0] || null;
+}
