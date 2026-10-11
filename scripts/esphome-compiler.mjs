@@ -16,8 +16,38 @@ import { ensureTurso, db } from "./turso-store.mjs";
 
 const WORK_DIR = "/tmp/esphome-builds";
 const ESPHOME_BIN = "/opt/esphome-venv/bin/esphome";
-const COMPILE_TIMEOUT = 300000; // 5 minutes max
+const COMPILE_TIMEOUT = Number(process.env.ESPHOME_COMPILE_TIMEOUT_MS) || 1200000; // 20 minutes par défaut
 let currentCompilation = null;
+
+// Remettre en pending les jobs bloqués en "compiling" au démarrage
+async function resetStuckJobs() {
+  try {
+    await ensureTurso();
+    const result = await db().execute({
+      sql: "SELECT id, started_at FROM esphome_compile_jobs WHERE status = 'compiling'",
+      args: [],
+    });
+    
+    for (const row of result.rows) {
+      const startedAt = new Date(String(row.started_at));
+      const elapsed = Date.now() - startedAt.getTime();
+      
+      // Si démarré il y a plus de 30 min, considérer comme bloqué
+      if (elapsed > 1800000) {
+        console.log(`♻️  Job ${row.id} bloqué depuis ${Math.round(elapsed / 60000)} min → remise en pending`);
+        await db().execute({
+          sql: "UPDATE esphome_compile_jobs SET status = 'pending', progress = 0 WHERE id = ?",
+          args: [String(row.id)],
+        });
+      }
+    }
+  } catch (error) {
+    console.error("⚠️  Erreur reset stuck jobs:", error.message);
+  }
+}
+
+// Exécuter au démarrage du module
+resetStuckJobs();
 
 export async function createCompileJob(options) {
   await ensureTurso();
@@ -137,9 +167,15 @@ async function compile(jobId, yamlContent, chip) {
       },
     });
     
-    // Timeout
+    // Timeout avec annulation propre
     const timeout = setTimeout(() => {
-      esphome.kill();
+      console.log(`⏱️  Timeout compilation ${jobId} après ${COMPILE_TIMEOUT / 1000}s`);
+      esphome.kill("SIGTERM");
+      setTimeout(() => {
+        if (!esphome.killed) {
+          esphome.kill("SIGKILL");
+        }
+      }, 5000);
     }, COMPILE_TIMEOUT);
     
     // Capturer logs

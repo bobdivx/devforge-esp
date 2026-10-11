@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 import { execSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { createWriteStream } from "node:fs";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { pipeline } from "node:stream/promises";
 import { ensureTurso, db } from "./turso-store.mjs";
 
-const REPO_URL = "https://github.com/esphome/devices.esphome.io.git";
-const REPO_DIR = "./.esphome-devices-repo";
+const TARBALL_URL = "https://codeload.github.com/esphome/devices.esphome.io/tar.gz/refs/heads/main";
+const WORK_DIR = "/tmp/esphome-catalog-sync";
 
 function slugify(text) {
   return String(text || "")
@@ -44,14 +47,33 @@ function extractYaml(content) {
   return blocks.join("\n\n");
 }
 
-function cloneOrPull() {
-  if (existsSync(REPO_DIR)) {
-    console.log("📥 Pulling esphome-devices updates...");
-    execSync("git pull", { cwd: REPO_DIR, stdio: "inherit" });
-  } else {
-    console.log("📥 Cloning esphome-devices repository...");
-    execSync(`git clone --depth 1 ${REPO_URL} ${REPO_DIR}`, { stdio: "inherit" });
+async function downloadAndExtract() {
+  console.log("📥 Téléchargement tarball ESPHome devices...");
+  
+  await rm(WORK_DIR, { recursive: true, force: true });
+  await mkdir(WORK_DIR, { recursive: true });
+  
+  const response = await fetch(TARBALL_URL);
+  
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}: ${TARBALL_URL}`);
   }
+  
+  const tarballPath = join(WORK_DIR, "repo.tar.gz");
+  const fileStream = createWriteStream(tarballPath);
+  await pipeline(response.body, fileStream);
+  
+  console.log("📦 Extraction (src/docs/devices uniquement)...");
+  
+  // Extraire seulement src/docs/devices pour économiser temps + espace
+  execSync(
+    `tar -xzf repo.tar.gz --wildcards --strip-components=1 "*/src/docs/devices"`,
+    { cwd: WORK_DIR, stdio: "inherit" }
+  );
+  
+  console.log("✅ Extraction terminée");
+  
+  return join(WORK_DIR, "src/docs/devices");
 }
 
 function walkDevices(dir, devices = []) {
@@ -70,9 +92,8 @@ function walkDevices(dir, devices = []) {
 
 async function syncCatalog() {
   await ensureTurso();
-  cloneOrPull();
-
-  const devicesDir = join(REPO_DIR, "src/docs/devices");
+  
+  const devicesDir = await downloadAndExtract();
   const deviceFiles = walkDevices(devicesDir);
   console.log(`📦 Found ${deviceFiles.length} device files`);
 
