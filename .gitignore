@@ -13,3 +13,4 @@ backend/data/
 .tools/
 .firmware-build/
 firmware/dfesp-native/.pio
+.esphome-devices-build
