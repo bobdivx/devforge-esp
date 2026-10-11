@@ -485,20 +485,6 @@ async function routeTurso(req, res, next) {
     }
     
     // Force disable demo admin (sécurité)
-    if (path === "/api/admin/force-disable-demo" && method === "POST") {
-      await requireAdmin(req);
-      await db().execute({
-        sql: "UPDATE users SET disabled = 1 WHERE email = 'admin@devforge.local'",
-        args: [],
-      });
-      await db().execute({
-        sql: "DELETE FROM sessions WHERE user_id = 'usr-admin'",
-        args: [],
-      });
-      json(res, 200, { ok: true, message: "Compte démo désactivé et sessions invalidées" });
-      return;
-    }
-
     if (path === "/api/admin/users" && method === "POST") {
       await requireAdmin(req);
       const body = await readJson(req);

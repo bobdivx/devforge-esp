@@ -209,6 +209,7 @@ async function migrate() {
     args: [DEVICE_DEFAULTS.mqttHost, DEVICE_DEFAULTS.mqttPort, DEVICE_DEFAULTS.gpio, DEVICE_DEFAULTS.periodSec],
   });
   await ensureIdentity(connection);
+  await disableDemoAdmin(connection);
   await migrateLegacyKeys(connection);
   await seedFirmwares(connection);
   await seedSpaces(connection);
@@ -217,6 +218,20 @@ async function migrate() {
   startLive();
 }
 
+
+async function disableDemoAdmin(connection) {
+  if (process.env.NODE_ENV === "production") {
+    const randomPasswordHash = randomBytes(32).toString("hex");
+    await connection.execute({
+      sql: "UPDATE users SET disabled = 1, password_hash = ? WHERE email = 'admin@devforge.local'",
+      args: [randomPasswordHash],
+    });
+    await connection.execute({
+      sql: "DELETE FROM sessions WHERE user_id = 'usr-admin'",
+      args: [],
+    });
+  }
+}
 
 async function ensureIntegrations(connection) {
   for (const column of ["ha_url TEXT", "ha_token TEXT"]) {
@@ -324,6 +339,14 @@ async function ensureEsphomeCatalog(connection) {
     CREATE INDEX IF NOT EXISTS esphome_compile_jobs_status ON esphome_compile_jobs (status);
     CREATE INDEX IF NOT EXISTS esphome_compile_jobs_device ON esphome_compile_jobs (device_id);
     CREATE INDEX IF NOT EXISTS esphome_compile_jobs_user ON esphome_compile_jobs (user_id);
+    
+    CREATE TABLE IF NOT EXISTS esphome_device_secrets (
+      device_id TEXT PRIMARY KEY,
+      ota_password_encrypted TEXT NOT NULL,
+      api_key_encrypted TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
 }
 

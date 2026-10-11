@@ -268,6 +268,9 @@ export async function login(email, password) {
   const connection = await database();
   const clean = cleanEmail(email);
   const secret = cleanPassword(password);
+  if (process.env.NODE_ENV === "production" && clean === "admin@devforge.local") {
+    throw fail(403, "Accès refusé.");
+  }
   const rows = await connection.execute({
     sql: "SELECT id, password_hash, disabled FROM users WHERE email = ?",
     args: [clean],
@@ -385,11 +388,18 @@ export async function updateUser(id, patch, actorId = "") {
   }
 
   if (patch?.disabled != null) {
-    if (PLATFORM_ADMINS.has(email) && patch.disabled) {
-      throw fail(400, "Le compte plateforme ne peut pas être désactivé.");
-    }
     if (actorId && actorId === userId && patch.disabled) {
       throw fail(400, "Vous ne pouvez pas désactiver votre propre compte.");
+    }
+    if (patch.disabled && role === "admin") {
+      const { rows } = await connection.execute({
+        sql: "SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin' AND disabled = 0",
+        args: [],
+      });
+      const activeAdmins = rows[0]?.cnt ?? 0;
+      if (activeAdmins <= 1) {
+        throw fail(400, "Impossible de désactiver le dernier admin actif.");
+      }
     }
     await connection.execute({
       sql: "UPDATE users SET disabled = ? WHERE id = ?",
