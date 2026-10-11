@@ -3,12 +3,13 @@
  * Onglets Live, Données, Logs et Réglages générés depuis les entités de l'API native ESPHome
  * (flux SSE /api/devices/:id/esphome/stream). Aucun code propre à un périphérique : une tuile
  * par entité, un graphe par capteur numérique, des commandes pour switch/light/number/select/
- * button. Seule « vue riche » optionnelle : le plan radar, si des entités distance + angle existent.
+ * button. Seule « vue riche » optionnelle : le plan radar animé (RadarScope), si des entités
+ * distance + angle de cible existent.
  */
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Activity, Power, RefreshCw, ToggleLeft } from "lucide-preact";
 import { apiJson } from "../lib/spaces";
-import { RadarMap, type RadarPoint } from "./RadarMap";
+import { RadarScope } from "./RadarScope";
 
 export interface NativeEntity {
   key: number;
@@ -250,51 +251,17 @@ function EntityTile({ e, state, command }: { e: NativeEntity; state: NativeState
   );
 }
 
-/** Vue riche optionnelle : plan radar si la carte expose une distance et un angle de cible. */
-export function radarPoints(state: NativeState): RadarPoint[] {
-  const find = (re: RegExp) => state.entities.find((e) => e.domain === "sensor" && re.test(`${e.objectId} ${e.name}`));
-  const dist = find(/distance/i);
-  const angle = find(/angle/i);
-  if (!dist || !angle) return [];
-  const speed = find(/speed|vitesse/i);
-  const d = state.values[dist.key]?.value;
-  const a = state.values[angle.key]?.value;
-  if (typeof d !== "number" || typeof a !== "number" || d <= 0) return [];
-  const s = speed ? state.values[speed.key]?.value : 0;
-  const rad = (a * Math.PI) / 180;
-  return [
-    {
-      id: "target_1",
-      x: d * Math.sin(rad),
-      y: d * Math.cos(rad),
-      distance: d,
-      angle: a,
-      speed: typeof s === "number" ? s : 0,
-      unit: speed?.unit || "km/h",
-      toward: false,
-      model: "ld2451",
-      at: new Date(state.values[dist.key]?.at || Date.now()).toISOString(),
-    },
-  ];
-}
-
 export function EsphomeLive({ state, command }: { state: NativeState; command: (key: number, value?: unknown, brightness?: number) => Promise<void> }) {
   const main = state.entities.filter((e) => e.category !== "config" && !e.disabled);
-  const radar = radarPoints(state);
   return (
     <div class="flex flex-col gap-3">
+      <RadarScope state={state} />
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="native-tiles">
         {main.map((e) => (
           <EntityTile key={e.key} e={e} state={state} command={command} />
         ))}
       </div>
       {!main.length && state.status === "prêt" ? <p class="text-sm text-base-content/60">La carte n’expose aucune entité.</p> : null}
-      {radar.length ? (
-        <details class="surface p-4" open>
-          <summary class="cursor-pointer font-semibold">Vue riche · plan radar</summary>
-          <RadarMap points={radar} />
-        </details>
-      ) : null}
     </div>
   );
 }

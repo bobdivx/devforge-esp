@@ -35,6 +35,7 @@ function listMessage(e) {
   m.setKey(e.key);
   m.setName(e.name);
   if (e.category && m.setEntityCategory) m.setEntityCategory(e.category);
+  if (e.disabled && m.setDisabledByDefault) m.setDisabledByDefault(true);
   if (e.unit && m.setUnitOfMeasurement) m.setUnitOfMeasurement(e.unit);
   if (e.decimals != null && m.setAccuracyDecimals) m.setAccuracyDecimals(e.decimals);
   if (e.deviceClass && m.setDeviceClass) m.setDeviceClass(e.deviceClass);

@@ -220,4 +220,6 @@ console.log(`\n${passed} test(s) réussi(s)${failed ? `, ${failed} en échec` : 
 // Dépannage (YAML de diagnostic, règles de la checklist) : même suite, sans toucher à package.json.
 console.log("\n— Dépannage —");
 await import("./test-troubleshoot.mjs");
+console.log("\n— Vue radar —");
+await import("./test-radar-live.mjs");
 process.exit(failed || process.exitCode ? 1 : 0);

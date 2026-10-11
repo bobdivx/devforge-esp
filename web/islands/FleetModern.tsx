@@ -2,6 +2,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { Plus, Wifi, Activity, AlertTriangle, Search } from "lucide-preact";
 import { LiveTile } from "../components/LiveTile";
+import { RadarLiveTile } from "./RadarLiveTile";
 import { EmptyState } from "../components/EmptyState";
 import { apiJson } from "../lib/spaces";
 import { DEVICE_PROFILES } from "../lib/esp-wiring";
@@ -164,7 +165,7 @@ export function FleetModern() {
           {filtered.map((device) => {
             const presence = presenceOf(device);
             const seen = device.lastSeenAt || device.heartbeatAt || device.ipSeenAt || null;
-            return (
+            return [
               <LiveTile
                 key={device.id}
                 title={device.name}
@@ -186,8 +187,10 @@ export function FleetModern() {
                     {presence ? presenceLabel(presence) : "Hors ligne"} · {relativeSeen(seen)}
                   </div>
                 </div>
-              </LiveTile>
-            );
+              </LiveTile>,
+              // Radar en ligne sous ESPHome : tuile réduite du plan radar en direct (rien sinon).
+              device.profile === "radar" && presence ? <RadarLiveTile key={`${device.id}-radar`} deviceId={device.id} /> : null,
+            ];
           })}
         </div>
       )}
