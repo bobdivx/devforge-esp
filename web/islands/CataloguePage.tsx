@@ -97,8 +97,20 @@ export default function CataloguePage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const deviceSlug = params.get("d");
+    const templateSlug = params.get("template");
+    
     if (deviceSlug) {
       loadDeviceDetail(deviceSlug);
+    }
+    
+    if (templateSlug) {
+      loadDeviceDetail(templateSlug);
+      setShowWizard(true);
+      // Nettoyer l'URL
+      params.delete("template");
+      const url = new URL(window.location.href);
+      url.search = params.toString();
+      window.history.replaceState({}, "", url);
     }
   }, []);
 
@@ -359,6 +371,10 @@ export default function CataloguePage() {
                 class="btn btn-primary gap-2"
                 onClick={() => {
                   setShowWizard(true);
+                  // Le wizard récupérera le device via query param
+                  const url = new URL(window.location.href);
+                  url.searchParams.set("template", selectedDevice.slug);
+                  window.history.pushState({}, "", url);
                   handleCloseDetail();
                 }}
               >

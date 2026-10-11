@@ -40,11 +40,18 @@ export default function EsphomeWizard({ device, onClose }: Props) {
   useEffect(() => {
     if (device) {
       setDeviceName(device.name.toLowerCase().replace(/[^a-z0-9]+/g, "_"));
-      if (device.yaml_content) {
-        setYamlContent(device.yaml_content);
-      } else {
-        setYamlContent(generateBaseYaml(device));
-      }
+      
+      // Charger settings admin pour injecter Wi-Fi
+      fetch("/api/admin/settings")
+        .then(res => res.ok ? res.json() : {})
+        .then(settings => {
+          const yaml = device.yaml_content || generateBaseYaml(device);
+          const wifiInjected = injectWifiSecrets(yaml, settings.ssid || "", settings.password || "");
+          setYamlContent(wifiInjected);
+        })
+        .catch(() => {
+          setYamlContent(device.yaml_content || generateBaseYaml(device));
+        });
     }
   }, [device]);
 
@@ -54,6 +61,22 @@ export default function EsphomeWizard({ device, onClose }: Props) {
       logsEndRef.current.scrollIntoView({ behavior: "smooth" });
     }
   }, [compileLogs]);
+
+  function injectWifiSecrets(yaml: string, ssid: string, password: string): string {
+    if (!ssid) return yaml;
+    
+    // Injecter ssid/password dans section wifi existante
+    const wifiRegex = /wifi:\s*\n(\s+)(.+)/;
+    const match = yaml.match(wifiRegex);
+    
+    if (match) {
+      const indent = match[1];
+      const wifiConfig = `wifi:\n${indent}ssid: "${ssid}"\n${indent}password: "${password}"\n${indent}ap:\n${indent}  ssid: "DevForge Fallback"\n${indent}  password: "devforge123"`;
+      return yaml.replace(wifiRegex, wifiConfig);
+    }
+    
+    return yaml;
+  }
 
   function generateBaseYaml(dev: Device): string {
     return `esphome:
