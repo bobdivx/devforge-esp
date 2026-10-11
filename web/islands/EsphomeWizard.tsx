@@ -46,18 +46,7 @@ export default function EsphomeWizard({ device, onClose }: Props) {
   useEffect(() => {
     if (device) {
       setDeviceName(device.name.toLowerCase().replace(/[^a-z0-9]+/g, "_"));
-      
-      // Charger settings admin pour injecter Wi-Fi
-      fetch("/api/admin/settings")
-        .then(res => res.ok ? res.json() : {})
-        .then(settings => {
-          const yaml = device.yaml_content || generateBaseYaml(device);
-          const wifiInjected = injectWifiSecrets(yaml, settings.ssid || "", settings.password || "");
-          setYamlContent(wifiInjected);
-        })
-        .catch(() => {
-          setYamlContent(device.yaml_content || generateBaseYaml(device));
-        });
+      setYamlContent(device.yaml_content || generateBaseYaml(device));
     }
   }, [device]);
 
@@ -68,31 +57,16 @@ export default function EsphomeWizard({ device, onClose }: Props) {
     }
   }, [compileLogs]);
 
-  function injectWifiSecrets(yaml: string, ssid: string, password: string): string {
-    if (!ssid) return yaml;
-    
-    // Injecter ssid/password dans section wifi existante
-    const wifiRegex = /wifi:\s*\n(\s+)(.+)/;
-    const match = yaml.match(wifiRegex);
-    
-    if (match) {
-      const indent = match[1];
-      const wifiConfig = `wifi:\n${indent}ssid: "${ssid}"\n${indent}password: "${password}"\n${indent}ap:\n${indent}  ssid: "DevForge Fallback"\n${indent}  password: "devforge123"`;
-      return yaml.replace(wifiRegex, wifiConfig);
-    }
-    
-    return yaml;
-  }
-
   function generateBaseYaml(dev: Device): string {
     return `esphome:
   name: ${dev.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}
   platform: ${dev.chip}
   board: ${dev.chip === "esp8266" ? "nodemcuv2" : "esp32dev"}
 
-# Wi-Fi configuré automatiquement depuis Admin
+# Wi-Fi : secrets injectés automatiquement lors de la compilation
 wifi:
-  networks: []
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
   ap:
     ssid: "DevForge Fallback"
     password: "devforge123"
@@ -100,13 +74,15 @@ wifi:
 # Activer les logs
 logger:
 
-# Activer l'API Home Assistant (optionnel)
+# Activer l'API Home Assistant
 api:
-  password: "devforge"
+  encryption:
+    key: !secret api_encryption_key
 
 # Activer OTA pour mise à jour sans fil
 ota:
-  password: "devforge"
+  platform: esphome
+  password: !secret ota_password
 
 # Serveur web pour accès direct
 web_server:

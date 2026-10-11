@@ -12,8 +12,9 @@ import { spawn } from "node:child_process";
 import { mkdir, writeFile, rm, readdir, stat } from "node:fs/promises";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomUUID, randomBytes } from "node:crypto";
 import { ensureTurso, db } from "./turso-store.mjs";
+import { getAllWifiSecretsDecrypted } from "./turso-store.mjs";
 
 const WORK_DIR = "/tmp/esphome-builds";
 const ARTIFACTS_DIR = "/app/esphome-artifacts";
@@ -139,6 +140,36 @@ async function releasePlatformIOLock() {
 resetStuckJobs();
 cleanupOldBuilds();
 
+// Purger mots de passe des logs de compilation
+function sanitizeLogs(logs) {
+  return logs
+    .replace(/wifi_password:\s*"[^"]*"/g, 'wifi_password: "****"')
+    .replace(/password:\s*"[^"]*"/g, 'password: "****"')
+    .replace(/api_encryption_key:\s*"[^"]*"/g, 'api_encryption_key: "****"')
+    .replace(/ota_password:\s*"[^"]*"/g, 'ota_password: "****"');
+}
+
+// Générer secrets.yaml avec Wi-Fi, API et OTA
+async function generateSecretsYaml() {
+  const wifiSecrets = await getAllWifiSecretsDecrypted();
+  
+  // Utiliser le premier réseau Wi-Fi (priorité la plus haute)
+  const wifi = wifiSecrets[0] || { ssid: "DevForge", password: "devforge123" };
+  
+  // Générer clés API et OTA aléatoires (32 bytes base64)
+  const apiKey = randomBytes(32).toString("base64");
+  const otaPassword = randomBytes(16).toString("hex").substring(0, 16);
+  
+  return `# Secrets générés automatiquement par DevForge
+# Ne jamais committer ce fichier
+
+wifi_ssid: "${wifi.ssid}"
+wifi_password: "${wifi.password}"
+api_encryption_key: "${apiKey}"
+ota_password: "${otaPassword}"
+`;
+}
+
 // Libérer verrou à l'arrêt
 process.on("SIGTERM", async () => {
   await releasePlatformIOLock();
@@ -232,24 +263,14 @@ async function compile(jobId, yamlContent, chip) {
   const buildDir = join(WORK_DIR, jobId);
   await mkdir(buildDir, { recursive: true });
   
-  // Créer le fichier de config avec secrets
+  // Créer le fichier de config
   const configPath = join(buildDir, "config.yaml");
+  await writeFile(configPath, yamlContent);
   
-  // Injecter des secrets par défaut si non présents
-  let finalYaml = yamlContent;
-  if (!finalYaml.includes("!secret")) {
-    // Pas de secrets utilisés, injecter SSID/password par défaut
-    finalYaml = finalYaml.replace(
-      /wifi:\s*\n\s*ssid:\s*(.+)\n\s*password:\s*(.+)/,
-      "wifi:\n  ssid: !secret wifi_ssid\n  password: !secret wifi_password"
-    );
-  }
-  
-  // Créer secrets.yaml
+  // Générer secrets.yaml côté serveur avec Wi-Fi + API + OTA
   const secretsPath = join(buildDir, "secrets.yaml");
-  await writeFile(secretsPath, "wifi_ssid: \"DevForge\"\nwifi_password: \"devforge123\"\n");
-  
-  await writeFile(configPath, finalYaml);
+  const secretsContent = await generateSecretsYaml();
+  await writeFile(secretsPath, secretsContent);
   
   // Marquer comme démarré
   await connection.execute({
@@ -343,11 +364,18 @@ async function compile(jobId, yamlContent, chip) {
       // Nettoyer le build dir (garder seulement artefacts)
       console.log(`🗑️  Nettoyage build dir ${buildDir}...`);
       await rm(join(buildDir, ".esphome"), { recursive: true, force: true });
-      await rm(join(buildDir, ".pio*"), { recursive: true, force: true });
+      await rm(join(buildDir, ".pioenvs"), { recursive: true, force: true });
+      await rm(join(buildDir, ".pio"), { recursive: true, force: true });
+      
+      // Supprimer secrets.yaml (sécurité)
+      await rm(join(buildDir, "secrets.yaml"), { force: true });
       
     } catch (error) {
       throw new Error(`Firmware binary not found: ${error.message}`);
     }
+    
+    // Purger mots de passe des logs avant sauvegarde
+    const sanitizedLogs = sanitizeLogs(logs);
     
     // Marquer comme réussi
     const completedAt = new Date().toISOString();
@@ -357,12 +385,13 @@ async function compile(jobId, yamlContent, chip) {
         SET status = 'success', progress = 100, logs = ?, bin_path = ?, bin_size = ?, completed_at = ?
         WHERE id = ?
       `,
-      args: [logs.slice(-10000), binPath, binSize, completedAt, jobId],
+      args: [sanitizedLogs.slice(-10000), binPath, binSize, completedAt, jobId],
     });
     
     console.log(`✅ Compilation ${jobId} terminée (${binSize} octets)`);
     
   } catch (error) {
+    const sanitizedLogs = sanitizeLogs(logs);
     const completedAt = new Date().toISOString();
     await connection.execute({
       sql: `
@@ -370,7 +399,7 @@ async function compile(jobId, yamlContent, chip) {
         SET status = 'failed', progress = 0, logs = ?, error = ?, completed_at = ?
         WHERE id = ?
       `,
-      args: [logs.slice(-10000), error.message, completedAt, jobId],
+      args: [sanitizedLogs.slice(-10000), error.message, completedAt, jobId],
     });
     
     console.error(`❌ Compilation ${jobId} échouée:`, error.message);
