@@ -48,6 +48,9 @@ import { useEsphomeBuild } from "../lib/use-esphome-build";
 import { ComponentPicker, WiringGuide } from "./ComponentGuide";
 import { EsphomeBuildPanel } from "./EsphomeBuildPanel";
 import { YamlEditor } from "./YamlEditor";
+import { YamlComponentsPanel } from "./YamlComponentsPanel";
+import { EsphomeComponentPicker } from "./EsphomeComponentPicker";
+import { choices, insertComponent, loadReference, type Reference } from "../lib/esphome-components";
 import { Banner, Field, Loading, Locked, useGuard } from "./Spaces";
 
 type StepId = "name" | "board" | "purpose" | "hardware" | "wiring" | "network" | "yaml" | "flash" | "done";
@@ -157,6 +160,9 @@ export function EspCreateWizard() {
   const [yamlDirty, setYamlDirty] = useState(false);
   const [yamlErrors, setYamlErrors] = useState<string[]>([]);
   const [heartbeat, setHeartbeat] = useState(true);
+  /** Composants choisis dans le référentiel ESPHome (clés « nom/domaine »), ajoutés au YAML généré. */
+  const [extras, setExtras] = useState<string[]>([]);
+  const [reference, setReference] = useState<Reference | null>(null);
   const [showQuickFlash, setShowQuickFlash] = useState(false);
   const build = useEsphomeBuild();
 
@@ -261,6 +267,7 @@ export function EspCreateWizard() {
           if (g != null) setGpio(g);
         }
         setPins(restored.pins);
+        if (Array.isArray(meta.esphomeExtras)) setExtras(meta.esphomeExtras.filter((x: unknown) => typeof x === "string"));
         if (typeof meta.esphomeYaml === "string" && meta.esphomeYaml.trim()) {
           setYaml(meta.esphomeYaml);
           setYamlDirty(true);
@@ -313,6 +320,7 @@ export function EspCreateWizard() {
       board,
       wifiId: currentWifiId(),
       esphomeYaml: yamlText,
+      esphomeExtras: extras,
     });
   }
 
@@ -354,8 +362,13 @@ export function EspCreateWizard() {
     }
   }
 
+  // Référentiel ESPHome : chargé dès qu'on choisit le matériel.
+  useEffect(() => {
+    if ((step === "hardware" || step === "yaml" || extras.length) && !reference) void loadReference().then(setReference).catch(() => {});
+  }, [step, extras.length, reference]);
+
   function buildYaml(target: Device | null = device): string {
-    return generateEsphomeYaml({
+    let text = generateEsphomeYaml({
       name: deviceName.trim() || target?.name || "Mon ESP",
       deviceKey: target?.deviceKey || deviceName || "devforge-esp",
       board,
@@ -364,6 +377,14 @@ export function EspCreateWizard() {
       wifiMode: wifiChoice === "portal" ? "portal" : "secret",
       heartbeat: heartbeat && target ? { url: `${location.origin}/api/devices/${encodeURIComponent(target.id)}/heartbeat` } : null,
     });
+    if (reference && extras.length) {
+      const all = choices(reference);
+      for (const key of extras) {
+        const choice = all.find((c) => c.key === key);
+        if (choice) text = insertComponent(text, choice).yaml;
+      }
+    }
+    return text;
   }
 
   // Régénère tant que l'utilisateur n'a pas modifié le YAML à la main.
@@ -372,7 +393,7 @@ export function EspCreateWizard() {
     const next = buildYaml();
     setYaml(next);
     setYamlErrors(validateEsphomeYaml(next));
-  }, [step, yamlDirty, board, componentIds, resolvedPins, wifiChoice, heartbeat, device?.id, deviceName]);
+  }, [step, yamlDirty, board, componentIds, resolvedPins, wifiChoice, heartbeat, device?.id, deviceName, extras, reference]);
 
   async function openYamlStep() {
     setBusy(true);
@@ -745,7 +766,24 @@ export function EspCreateWizard() {
           <p class="page-kicker">Étape {stepNumber("hardware")} · {TOTAL_STEPS}</p>
           <h2 class="font-display text-2xl font-bold sm:text-3xl">Matériel à prévoir</h2>
           <p class="mt-2 mb-4 text-sm text-base-content/65">Ajoutez ou retirez des composants.</p>
+          <p class="mb-2 text-sm font-semibold">Conseillés (fiches DevForge)</p>
           <ComponentPicker board={board} selected={componentIds} onChange={applyComponents} compact />
+          <details class="mt-5 rounded-2xl border border-base-300 p-4" open={extras.length > 0}>
+            <summary class="cursor-pointer text-sm font-semibold">
+              Tous les composants ESPHome{extras.length ? ` · ${extras.length} choisi${extras.length > 1 ? "s" : ""}` : ""}
+            </summary>
+            <p class="mt-2 mb-3 text-xs text-base-content/60">
+              Chaque composant choisi ajoute son bloc au YAML, avec des broches libres suggérées (contraintes ESP32 / ESP8266).
+            </p>
+            <EsphomeComponentPicker
+              selected={extras}
+              title="Référentiel ESPHome officiel"
+              onPick={(c) => {
+                setExtras((list) => (list.includes(c.key) ? list.filter((k) => k !== c.key) : [...list, c.key]));
+                setYamlDirty(false);
+              }}
+            />
+          </details>
           <div class="mt-5 flex flex-wrap gap-2">
             <button class="btn btn-ghost min-h-12 rounded-2xl" type="button" onClick={() => go("purpose")}>
               <ChevronLeft size={18} aria-hidden="true" />
@@ -1046,6 +1084,17 @@ export function EspCreateWizard() {
             <input type="checkbox" class="checkbox checkbox-sm" checked={heartbeat} onChange={(e) => setHeartbeat((e.currentTarget as HTMLInputElement).checked)} />
             Signaler la présence à DevForge (heartbeat HTTPS toutes les 20 s, jeton de l’appareil en !secret)
           </label>
+
+          <div class="mt-4">
+            <YamlComponentsPanel
+              yaml={yaml}
+              onChange={(next) => {
+                setYaml(next);
+                setYamlErrors(validateEsphomeYaml(next));
+                setYamlDirty(true);
+              }}
+            />
+          </div>
 
           <div class="mt-4">
             <YamlEditor

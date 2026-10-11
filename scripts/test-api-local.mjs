@@ -337,8 +337,16 @@ await test("YAML ESPHome versionné : migration (radar51 → LD2451 UART), versi
   assert.equal(v1.json.version, 1);
 });
 
+await test("GET /api/esphome/reference : référentiel public, cache", async () => {
+  const r = await call("GET", "/api/esphome/reference");
+  assert.equal(r.status, 200);
+  assert.ok(r.json.count > 600);
+  assert.match(r.headers["cache-control"], /max-age/);
+});
+
 await test("Nouvel appareil : YAML version 1 dès la création", async () => {
-  const r = await call("POST", "/api/devices", { cookie: staffCookie, body: { name: "Serre", profile: "custom", meta: { purposeId: "custom", componentIds: ["wifi", "bme280", "i2c_bus"] } } });
+  const r = await call("POST", "/api/devices", { cookie: staffCookie, body: { name: "Serre", profile: "custom", meta: { purposeId: "custom", componentIds: ["wifi", "bme280", "i2c_bus"], esphomeExtras: ["dht/sensor"] } } });
+  assert.deepEqual(r.json.meta?.esphomeExtras ?? ["dht/sensor"], ["dht/sensor"]);
   assert.equal(r.status, 200, r.text);
   const y = await call("GET", `/api/devices/${r.json.id}/yaml`, { cookie: staffCookie });
   assert.equal(y.json.current.version, 1);

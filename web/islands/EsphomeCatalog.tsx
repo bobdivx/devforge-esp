@@ -1,6 +1,7 @@
 /** @jsxImportSource preact */
 import { useEffect, useState } from "preact/hooks";
 import { Search, Filter, ExternalLink, Zap, ArrowLeft, Copy, CheckCircle } from "lucide-preact";
+import { CatalogueTabs } from "./ComponentsCatalog";
 import { apiJson } from "../lib/spaces";
 
 interface CatalogDevice {
@@ -249,6 +250,7 @@ export function EsphomeCatalog() {
 
   return (
     <div>
+      <CatalogueTabs active="appareils" />
       {/* Header */}
       <div class="mb-6">
         <h1 class="font-display text-3xl font-bold">Catalogue ESPHome</h1>

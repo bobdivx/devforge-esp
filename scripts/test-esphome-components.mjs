@@ -1,0 +1,126 @@
+#!/usr/bin/env node
+/** Référentiel ESPHome, moteur de broches et insertion / retrait de blocs YAML. */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { loadWebLib } from "./test-lib/load-web-lib.mjs";
+
+const refLib = await loadWebLib("esphome-components");
+const model = await loadWebLib("esphome-model");
+const engine = await loadWebLib("pin-engine");
+const yamlLib = await loadWebLib("esphome-yaml");
+const raw = JSON.parse(readFileSync(new URL("../data/esphome-components.json", import.meta.url), "utf8"));
+const ref = refLib.withExternal(raw);
+const list = refLib.choices(ref);
+let passed = 0;
+let failed = 0;
+async function test(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`✅ ${name}`);
+  } catch (err) {
+    failed++;
+    console.error(`❌ ${name}\n   ${err?.stack || err}`);
+  }
+}
+const pick = (key) => {
+  const c = list.find((x) => x.key === key);
+  assert.ok(c, `choix ${key} absent`);
+  return c;
+};
+const base = yamlLib.generateEsphomeYaml({ name: "Test", deviceKey: "dfesp-test", board: "ESP32", componentIds: ["wifi"] });
+
+await test("Référentiel : source officielle, licence, > 600 composants, bus et broches", () => {
+  assert.match(raw.source, /github\.com\/esphome\/esphome/);
+  assert.match(raw.license, /MIT/);
+  assert.ok(raw.count > 600, `${raw.count}`);
+  const by = Object.fromEntries(raw.components.map((c) => [c.name, c]));
+  assert.deepEqual(by.dht.platforms.sensor.pinKeys.map((p) => p.key), ["pin"]);
+  assert.ok(by.bme280_i2c.platforms.sensor.bus.includes("i2c"));
+  assert.ok(by.ld2450.bus.includes("uart"));
+  assert.ok(by.dallas_temp.platforms.sensor.bus.includes("one_wire"));
+  assert.match(by.dht.platforms.sensor.doc, /^https:\/\/esphome\.io\/components\/sensor\/dht\/$/);
+  assert.ok(list.length > 300, `${list.length} choix`);
+});
+
+await test("Recherche et filtres par bus / domaine ; surcouche maison en tête", () => {
+  const i2c = refLib.searchChoices(list, "", { bus: "i2c", domain: "sensor" });
+  assert.ok(i2c.length > 50 && i2c.every((c) => c.bus.includes("i2c") && c.domain === "sensor"));
+  assert.ok(refLib.searchChoices(list, "bme280").some((c) => c.name === "bme280_i2c"));
+  assert.ok(list[0].overlay, "les entrées avec fiche maison d'abord");
+  assert.equal(pick("dallas_temp/sensor").overlay.id, "ds18b20");
+  assert.ok(refLib.searchChoices(list, "ld2451").length >= 1, "composant externe DevForge");
+});
+
+await test("Moteur de broches : contraintes ESP32 / ESP8266", () => {
+  const esp32 = engine.CHIPS.ESP32;
+  assert.ok(engine.pinWarnings(esp32, 34, "output").some((w) => /entrée seule/.test(w)));
+  assert.ok(engine.pinWarnings(esp32, 6).some((w) => /flash/.test(w)));
+  assert.ok(engine.pinWarnings(esp32, 12).some((w) => /strapping/.test(w)));
+  assert.ok(engine.pinWarnings(esp32, 25, "analog").some((w) => /ADC2/.test(w)));
+  assert.deepEqual(engine.pinWarnings(esp32, 33, "analog"), []);
+  const out = engine.suggestPins(esp32, "output", [4, 13], 3);
+  assert.ok(!out.includes(4) && !out.includes(13) && out.every((g) => engine.pinWarnings(esp32, g, "output").length === 0));
+  assert.deepEqual(engine.suggestPins(esp32, "analog", [], 2).every((g) => g >= 32), true);
+  const e8266 = engine.CHIPS.ESP8266;
+  assert.deepEqual(engine.suggestPins(e8266, "sda"), [4]);
+  assert.ok(!engine.suggestPins(e8266, "output", [], 10).some((g) => [1, 3, 6, 7, 8, 9, 10, 11].includes(g)));
+});
+
+await test("Insertion : DHT (broche libre), BME280 + bus I²C partagé, retrait inverse", () => {
+  let r = refLib.insertComponent(base, pick("dht/sensor"));
+  let m = model.parseEsphomeYaml(r.yaml);
+  assert.deepEqual(m.errors, []);
+  const dht = m.components.find((c) => c.platform === "dht");
+  assert.ok(dht && dht.pins[0].gpio != null);
+  r = refLib.insertComponent(r.yaml, pick("bme280_i2c/sensor"));
+  r = refLib.insertComponent(r.yaml, pick("bh1750/sensor"));
+  m = model.parseEsphomeYaml(r.yaml);
+  assert.equal(m.buses.filter((b) => b.kind === "i2c").length, 1, "un seul bus I²C");
+  assert.deepEqual([m.buses[0].sda.gpio, m.buses[0].scl.gpio], [21, 22]);
+  assert.ok(m.components.filter((c) => c.bus?.kind === "i2c").length >= 2);
+  const pins = [...model.usedGpios(m).entries()].filter(([, who]) => who.length > 1);
+  assert.deepEqual(pins, [], "aucune broche en double");
+  // Retrait : le DHT disparaît, le reste est intact (commentaires et !secret compris).
+  const target = m.components.find((c) => c.platform === "dht");
+  const after = refLib.removeComponent(r.yaml, target);
+  const m2 = model.parseEsphomeYaml(after);
+  assert.deepEqual(m2.errors, []);
+  assert.ok(!m2.components.some((c) => c.platform === "dht"));
+  assert.ok(m2.components.some((c) => c.platform === "bme280_i2c"));
+  assert.match(after, /ssid: !secret wifi_ssid/);
+  assert.match(after, /^# Généré par DevForgeESP/m);
+});
+
+await test("Insertion : LD2450 (UART + hub), LD2451 externe, DS18B20 (bus 1-Wire)", () => {
+  let r = refLib.insertComponent(base, pick("ld2450/sensor"));
+  let m = model.parseEsphomeYaml(r.yaml);
+  assert.deepEqual(m.errors, []);
+  const uart = m.buses.find((b) => b.kind === "uart");
+  assert.equal(uart.baud, 256000);
+  const hub = m.components.find((c) => c.domain === "component" && c.platform === "ld2450");
+  assert.equal(hub.bus.kind, "uart");
+  assert.ok(m.components.some((c) => c.domain === "sensor" && c.platform === "ld2450" && c.parent === hub.id));
+  r = refLib.insertComponent(base, pick("ld2451/sensor"));
+  m = model.parseEsphomeYaml(r.yaml);
+  assert.ok(m.externalComponents.some((s) => s.includes("bobdivx/devforge-esp")));
+  assert.equal(m.buses.find((b) => b.kind === "uart").baud, 115200);
+  r = refLib.insertComponent(base, pick("dallas_temp/sensor"));
+  m = model.parseEsphomeYaml(r.yaml);
+  assert.ok(m.buses.some((b) => b.kind === "one_wire" && b.pin?.gpio === 4));
+  assert.ok(r.notes.some((n) => /4,7 kΩ/.test(n)));
+});
+
+await test("Insertion dans un YAML ESP8266 : broches Dxx valides, pas de broche flash", () => {
+  const y = yamlLib.generateEsphomeYaml({ name: "T", deviceKey: "dfesp-t", board: "ESP8266", componentIds: ["wifi"] });
+  let r = refLib.insertComponent(y, pick("gpio/switch"), "Relais");
+  r = refLib.insertComponent(r.yaml, pick("gpio/binary_sensor"), "Bouton");
+  const m = model.parseEsphomeYaml(r.yaml);
+  assert.equal(m.platform, "esp8266");
+  const gpios = m.components.flatMap((c) => c.pins.map((p) => p.gpio));
+  assert.equal(gpios.length, 2);
+  assert.ok(gpios.every((g) => g != null && engine.pinWarnings(engine.CHIPS.ESP8266, g).length === 0), JSON.stringify(gpios));
+});
+
+console.log(`\n${passed} test(s) réussi(s)${failed ? `, ${failed} en échec` : ""}.`);
+process.exit(failed ? 1 : 0);

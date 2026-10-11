@@ -1,5 +1,6 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { handleLegacyRedirect } from "./legacy-redirects.mjs";
 import { forgetMqttStatus } from "./mqtt-probe.mjs";
 import { readDeviceDesk } from "./device-detail.mjs";
@@ -243,6 +244,7 @@ function parseMeta(value) {
 function isApiPath(path) {
   return (
     path === "/api/health" ||
+    path === "/api/esphome/reference" ||
     path === "/api/setup" ||
     path === "/api/setup/admin" ||
     path === "/api/session" ||
@@ -332,7 +334,7 @@ async function routeTurso(req, res, next) {
         mqttState: status.state,
         transport: status.transport,
         // Repère de déploiement (vérifiable sans session).
-        features: ["appareils", "wifi-networks", "provisioning", "esphome-yaml-wizard", "heartbeat", "native-relay", "detect", "firmware-2.3", "device-yaml"],
+        features: ["appareils", "wifi-networks", "provisioning", "esphome-yaml-wizard", "heartbeat", "native-relay", "detect", "firmware-2.3", "device-yaml", "esphome-reference"],
       });
       return;
     }
@@ -536,6 +538,18 @@ async function routeTurso(req, res, next) {
       const payload = await provisioningPayload(row, body.wifiId);
       // Jamais journalisé : ce corps contient le mot de passe Wi-Fi.
       json(res, 200, payload, { "cache-control": "no-store", pragma: "no-cache" });
+      return;
+    }
+
+    // Référentiel des composants ESPHome (données publiques, extraites du code MIT d'ESPHome)
+    if (path === "/api/esphome/reference" && method === "GET") {
+      const file = fileURLToPath(new URL("../data/esphome-components.json", import.meta.url));
+      if (!existsSync(file)) {
+        json(res, 404, { error: "Référentiel ESPHome absent." });
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=3600" });
+      res.end(readFileSync(file));
       return;
     }
 

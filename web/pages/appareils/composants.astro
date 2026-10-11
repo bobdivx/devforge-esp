@@ -1,6 +1,7 @@
 ---
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { ComponentsCatalog } from "../../islands/ComponentGuide";
+import { EsphomeComponentPicker } from "../../islands/EsphomeComponentPicker";
 ---
 
 <BaseLayout
@@ -9,4 +10,9 @@ import { ComponentsCatalog } from "../../islands/ComponentGuide";
   lede="Parcourez les modules guidés (familles ESPHome), visualisez le câblage, puis flashez."
 >
   <ComponentsCatalog client:load />
+  <section class="surface mt-6 p-5 sm:p-6">
+    <h2 class="font-display text-2xl font-bold">Tous les composants ESPHome</h2>
+    <p class="mt-1 mb-4 text-sm text-base-content/65">Référentiel officiel (bus, broches, documentation). Les modules ★ ont une fiche guidée ci-dessus.</p>
+    <EsphomeComponentPicker client:visible browse title="Référentiel ESPHome" />
+  </section>
 </BaseLayout>

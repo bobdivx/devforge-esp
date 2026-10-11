@@ -224,12 +224,6 @@ export function LiveTile({
           </div>
         )}
 
-        {/* État vide tuile "+" */}
-        {isAddTile && (
-          <div class="text-center text-base-content/40 py-4">
-            <div class="text-sm font-medium">Ajouter un appareil</div>
-          </div>
-        )}
 
         {/* Loading overlay */}
         {loading && (

@@ -82,5 +82,7 @@ export function setupMeta(input) {
         meta.wifiId = input.wifiId;
     if (typeof input.esphomeYaml === "string")
         meta.esphomeYaml = input.esphomeYaml;
+    if (input.esphomeExtras?.length)
+        meta.esphomeExtras = [...input.esphomeExtras];
     return meta;
 }

@@ -16,6 +16,7 @@ export interface DeviceSetupMeta {
   board?: string;
   wifiId?: string;
   esphomeYaml?: string;
+  esphomeExtras?: string[];
   setupVersion?: number;
 }
 
@@ -105,6 +106,7 @@ export function setupMeta(input: {
   board?: string;
   wifiId?: string | null;
   esphomeYaml?: string;
+  esphomeExtras?: string[];
 }): DeviceSetupMeta {
   const meta: DeviceSetupMeta = {
     purposeId: input.purposeId,
@@ -116,5 +118,6 @@ export function setupMeta(input: {
   if (input.board) meta.board = input.board;
   if (input.wifiId) meta.wifiId = input.wifiId;
   if (typeof input.esphomeYaml === "string") meta.esphomeYaml = input.esphomeYaml;
+  if (input.esphomeExtras?.length) meta.esphomeExtras = [...input.esphomeExtras];
   return meta;
 }

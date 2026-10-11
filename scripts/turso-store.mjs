@@ -625,7 +625,7 @@ function ipOf(value) {
   return "";
 }
 
-const SETUP_META_KEYS = ["purposeId", "componentIds", "gpio", "pins", "uart", "yaml", "esphomeYaml", "board", "wifiId", "setupVersion"];
+const SETUP_META_KEYS = ["purposeId", "componentIds", "gpio", "pins", "uart", "yaml", "esphomeYaml", "board", "wifiId", "setupVersion", "esphomeExtras"];
 
 /** Ne garde que les métadonnées de configuration connues (wizard), avec des tailles bornées. */
 export function sanitizeSetupMeta(input) {
@@ -634,8 +634,8 @@ export function sanitizeSetupMeta(input) {
   for (const key of SETUP_META_KEYS) {
     if (!hasField(input, key)) continue;
     const value = input[key];
-    if (key === "componentIds") {
-      if (Array.isArray(value)) out.componentIds = value.map((id) => clip(id, 40)).filter(Boolean).slice(0, 40);
+    if (key === "componentIds" || key === "esphomeExtras") {
+      if (Array.isArray(value)) out[key] = value.map((id) => clip(id, 80)).filter(Boolean).slice(0, 40);
     } else if (key === "gpio" || key === "setupVersion") {
       const n = Number(value);
       if (Number.isFinite(n)) out[key] = Math.round(n);

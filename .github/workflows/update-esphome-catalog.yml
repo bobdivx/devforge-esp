@@ -26,11 +26,26 @@ jobs:
       
       - name: Generate catalog
         run: node scripts/build-esphome-catalog.mjs
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate ESPHome components reference
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pip install --quiet esphome
+          python scripts/build-esphome-components.py data/esphome-components.json
+
+      - name: Parser coverage report
+        run: node scripts/test-esphome-model.mjs --report docs/RAPPORT-PARSEUR-ESPHOME.md
       
       - name: Check for changes
         id: changes
         run: |
-          if git diff --quiet data/esphome-catalog.json; then
+          if git diff --quiet data/esphome-catalog.json data/esphome-components.json; then
             echo "changed=false" >> $GITHUB_OUTPUT
           else
             echo "changed=true" >> $GITHUB_OUTPUT
@@ -45,6 +60,7 @@ jobs:
           title: "Mise à jour catalogue ESPHome"
           body: |
             Mise à jour automatique du catalogue ESPHome depuis https://github.com/esphome/devices.esphome.io
+            et du référentiel de composants (data/esphome-components.json) depuis https://github.com/esphome/esphome (MIT).
             
             - Généré le $(date -u +"%Y-%m-%d %H:%M UTC")
             - Appareils/composants : voir diff

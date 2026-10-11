@@ -9,7 +9,7 @@
     "preview": "node scripts/with-env.mjs node scripts/stack.mjs preview",
     "typecheck": "tsc --noEmit -p web/tsconfig.json",
     "firmware:build": "node scripts/build-firmware.mjs",
-    "test": "node scripts/build-shared.mjs --check && node scripts/test-esphome-model.mjs && node scripts/test-wizard-unit.mjs && node scripts/test-api-local.mjs"
+    "test": "node scripts/build-shared.mjs --check && node scripts/test-esphome-model.mjs && node scripts/test-esphome-components.mjs && node scripts/test-wizard-unit.mjs && node scripts/test-api-local.mjs"
   },
   "dependencies": {
     "@astrojs/node": "^11.1.7",

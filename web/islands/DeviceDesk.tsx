@@ -10,6 +10,7 @@ import { Banner, Loading, Locked, useGuard } from "./Spaces";
 import { LiveDesk } from "./LiveDesk";
 import { YamlEditor } from "./YamlEditor";
 import { YamlHistory } from "./YamlHistory";
+import { YamlComponentsPanel } from "./YamlComponentsPanel";
 import { ComponentWiringSchema } from "./ComponentGuide";
 import { LiveTile } from "../components/LiveTile";
 import { deviceWiring, wiredComponents, WIRING_SOURCE_LABEL } from "../lib/device-wiring";
@@ -195,12 +196,16 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
   const [name, setName] = useState("");
   const [localUrl, setLocalUrl] = useState("");
 
+  /** Brouillon du YAML ESPHome (panneau composants + éditeur), enregistré comme nouvelle version. */
+  const [draftYaml, setDraftYaml] = useState<string | null>(null);
+
   async function load() {
     const next = await apiJson<Desk>(`/api/devices/${encodeURIComponent(id)}/desk`);
     setDesk(next);
     setName(next.name);
     setLocalUrl(next.localUrl || "");
     setYaml(next.yaml || stubYaml(next));
+    setDraftYaml(null);
   }
 
   useEffect(() => {
@@ -645,8 +650,16 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       {desk && tab === "yaml" ? (
         <div class="flex flex-col gap-4">
           {desk.esphomeYaml ? (
+            <YamlComponentsPanel
+              yaml={draftYaml ?? desk.esphomeYaml}
+              onChange={(next) => setDraftYaml(next)}
+            />
+          ) : null}
+          {desk.esphomeYaml ? (
             <YamlEditor
               key={`esphome-${desk.yamlVersion ?? 0}`}
+              value={draftYaml ?? desk.esphomeYaml}
+              onChange={(next) => setDraftYaml(next)}
               mode="esphome"
               initialYaml={desk.esphomeYaml}
               title={`YAML ESPHome de l’appareil${desk.yamlVersion ? ` · v${desk.yamlVersion}` : ""}`}
@@ -654,7 +667,8 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
               fileName={`${desk.deviceKey}.yaml`}
               applyLabel="Enregistrer le YAML"
               onApply={async (newYaml) => {
-                await saveSettings({ meta: { esphomeYaml: newYaml } }, "YAML ESPHome enregistré.");
+                await saveSettings({ meta: { esphomeYaml: newYaml } }, "YAML ESPHome enregistré (nouvelle version).");
+                setDraftYaml(null);
               }}
             />
           ) : null}
