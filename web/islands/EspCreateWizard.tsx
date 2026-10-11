@@ -804,7 +804,7 @@ export function EspCreateWizard() {
           <p class="mt-2 mb-4 text-sm text-base-content/65">
             Suivez le schéma ({board}). Les broches restent modifiables à l’étape YAML.
           </p>
-          <WiringGuide board={board} componentIds={componentIds} />
+          <WiringGuide board={board} componentIds={componentIds} pins={resolvedPins} />
           {needsDallas ? (
             <Field label="Broche DATA">
               <select

@@ -1,536 +1,407 @@
 /** @jsxImportSource preact */
-import { useEffect, useRef, useState } from "preact/hooks";
-import type { EspComponent, WireRole } from "../lib/esp-components";
+/**
+ * Schéma de câblage générique, alimenté UNIQUEMENT par le modèle dérivé du YAML ESPHome.
+ * Dessin par protocole (I²C en bus partagé, UART croisé, 1-Wire + pull-up 4,7 kΩ, SPI, GPIO,
+ * analogique, PWM, relais). Silhouette détaillée seulement si component-shapes en a une.
+ * Bureau : carte au centre, modules de part et d'autre (côté choisi selon les broches),
+ * routage orthogonal par couloirs. Mobile : vue carte + une fiche de câblage par module.
+ */
+import { useEffect, useMemo, useState } from "preact/hooks";
+import type { EspComponent } from "../lib/esp-components";
 import { resolveVariant, type BoardPad } from "../lib/esp-boards";
-import { WIRE_COLORS, type BoardRef } from "../lib/esp-pinout";
-import type { BoardKind } from "../lib/esp-wiring";
-import { getComponentShape, genericComponentShape, type ComponentPin, type ComponentShape } from "../lib/component-shapes";
+import { WIRE_COLORS } from "../lib/esp-pinout";
+import { getComponentShape } from "../lib/component-shapes";
+import type { EsphomeModel } from "../lib/esphome-model";
+import { genericPads, schemaFromModel, type SchemaGraph, type SchemaModule, type SchemaPin } from "../lib/schema-model";
+import { pinWarnings, chipOf } from "../lib/pin-engine";
 
-export interface LiveWire {
+const FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const KIND_LABEL: Record<SchemaModule["kind"], string> = {
+  i2c: "I²C",
+  uart: "UART",
+  spi: "SPI",
+  one_wire: "1-Wire",
+  gpio_in: "Entrée GPIO",
+  relay: "Relais",
+  analog: "Analogique",
+  pwm: "PWM",
+  led_strip: "LED adressables",
+  i2s: "I²S",
+  generic: "GPIO",
+};
+const DOMAIN_FR: Record<string, string> = {
+  sensor: "capteur",
+  binary_sensor: "capteur binaire",
+  switch: "interrupteur",
+  light: "lumière",
+  output: "sortie",
+  fan: "ventilateur",
+  cover: "volet",
+  display: "écran",
+  button: "bouton",
+  number: "nombre",
+  select: "choix",
+  text_sensor: "texte",
+  climate: "climat",
+  lock: "serrure",
+};
+
+function color(pin: SchemaPin) {
+  if (pin.rail === "GND") return WIRE_COLORS.gnd;
+  if (pin.rail) return WIRE_COLORS.vcc;
+  return WIRE_COLORS[pin.role] || WIRE_COLORS.signal;
+}
+
+function subtitle(m: SchemaModule) {
+  const domains = m.domains.map((d) => DOMAIN_FR[d] || d).join(", ");
+  const addr = m.address && /^(0x[0-9a-f]+|\d+)$/i.test(m.address) ? m.address : "";
+  return [KIND_LABEL[m.kind], domains, addr].filter(Boolean).join(" · ");
+}
+
+interface Layout {
+  pads: BoardPad[];
+  boardTitle: string;
+  boardX: number;
+  boardY: number;
+  boardW: number;
+  boardH: number;
+  padY: (pad: BoardPad) => number;
+  padX: (pad: BoardPad) => number;
+  modules: (SchemaModule & { side: "left" | "right"; x: number; y: number; w: number; h: number; shapeH: number })[];
+  viewW: number;
+  viewH: number;
+}
+
+const PITCH = 26;
+const PIN_ROW = 26;
+const MOD_W = 210;
+
+function padFor(pads: BoardPad[], gpio: number | null) {
+  return gpio == null ? undefined : pads.find((p) => p.gpio === gpio);
+}
+
+function layoutDesktop(g: SchemaGraph): Layout {
+  const variant = g.variant ? resolveVariant(g.variant) : null;
+  const pads = variant ? variant.pads : genericPads(g.gpios, g.family, g.modules);
+  const maxRow = Math.max(...pads.map((p) => p.row), 1);
+  const boardW = 210;
+  // Côté de chaque module d'abord, puis largeur juste nécessaire (couloirs de fils compris).
+  const sideOf = (m: SchemaModule, counts: { left: number; right: number }) => {
+    let l = 0;
+    let r = 0;
+    for (const p of m.pins) {
+      const pad = padFor(pads, p.gpio);
+      if (pad?.side === "left") l++;
+      else if (pad) r++;
+    }
+    const side: "left" | "right" = l > r ? "left" : r > l ? "right" : counts.left <= counts.right ? "left" : "right";
+    counts[side]++;
+    return side;
+  };
+  const tmp = { left: 0, right: 0 };
+  const sides = g.modules.map((m) => sideOf(m, tmp));
+  const lanesOn = (side: "left" | "right") => g.modules.filter((_, i) => sides[i] === side).reduce((n, m) => n + m.pins.filter((p) => p.gpio != null).length, 0);
+  const channel = (side: "left" | "right") => Math.max(110, 60 + lanesOn(side) * 16);
+  const leftW = tmp.left ? 20 + MOD_W + channel("left") : 90;
+  const rightW = tmp.right ? 20 + MOD_W + channel("right") : 90;
+  const viewW = leftW + boardW + rightW;
+  const boardX = leftW;
+  const boardY = 40;
+  const firstY = boardY + 70;
+  const boardH = 70 + maxRow * PITCH + 50;
+  const padY = (p: BoardPad) => firstY + p.row * PITCH;
+  const padX = (p: BoardPad) => (p.side === "left" ? boardX : boardX + boardW);
+  const placed = g.modules.map((m, idx) => {
+    let ys = 0;
+    let n = 0;
+    for (const p of m.pins) {
+      const pad = padFor(pads, p.gpio);
+      if (!pad) continue;
+      ys += padY(pad);
+      n++;
+    }
+    const side = sides[idx];
+    const shape = m.overlayId ? getComponentShape({ id: m.overlayId } as EspComponent) : null;
+    const shapeH = shape ? 78 : 0;
+    const h = 58 + shapeH + m.pins.length * PIN_ROW + 8 + (m.pullup ? 24 : 0);
+    return { ...m, side, x: side === "left" ? 20 : viewW - 20 - MOD_W, y: n ? ys / n - h / 2 : boardY, w: MOD_W, h, shapeH };
+  });
+  for (const side of ["left", "right"] as const) {
+    let cursor = 20;
+    for (const m of placed.filter((p) => p.side === side).sort((a, b) => a.y - b.y)) {
+      m.y = Math.max(cursor, m.y);
+      cursor = m.y + m.h + 26;
+    }
+  }
+  const viewH = Math.max(boardY + boardH + 40, ...placed.map((m) => m.y + m.h + 30));
+  return { pads, boardTitle: variant?.title || `${g.chipLabel} · broches utilisées`, boardX, boardY, boardW, boardH, padY, padX, modules: placed, viewW, viewH };
+}
+
+function pinPoint(m: Layout["modules"][number], i: number) {
+  const y = m.y + 58 + m.shapeH + i * PIN_ROW + PIN_ROW / 2;
+  return { x: m.side === "left" ? m.x + m.w : m.x, y };
+}
+
+interface Net {
   key: string;
-  role: WireRole;
+  pad: BoardPad;
   color: string;
   label: string;
-  componentId: string;
-  componentName: string;
-  componentPinId: string;
-  padId: string;
-  path: string;
-  animated?: boolean;
+  ends: { x: number; y: number; side: "left" | "right"; gpio: number }[];
 }
 
-interface PlacedComponent {
-  component: EspComponent;
-  shape: ComponentShape;
-  x: number;
-  y: number;
-  side: "left" | "right";
-}
-
-interface HoverInfo {
-  type: "pad" | "pin";
-  pad?: BoardPad;
-  component?: EspComponent;
-  pin?: ComponentPin;
-  x: number;
-  y: number;
-}
-
-function familyOf(board: BoardRef): BoardKind {
-  return resolveVariant(board).family;
-}
-
-export function pinFacts(family: BoardKind, gpio: number | undefined, silk: string): string[] {
-  if (gpio == null) {
-    if (/en|rst/i.test(silk)) return ["Reset / chip enable", "Niveau bas = reset"];
-    if (/3v/i.test(silk)) return ["Sortie régulée 3,3 V", "Ne pas y injecter du 5 V"];
-    if (/vin|5v/i.test(silk)) return ["Entrée 5 V (USB ou alim)", "Pas une sortie GPIO"];
-    return ["Masse"];
-  }
-  if (family === "ESP8266") {
-    const map: Record<number, string[]> = {
-      16: ["D0 · GPIO16", "Réveil deep-sleep", "Pas d'interruption"],
-      5: ["D1 · GPIO5", "I²C SCL courant"],
-      4: ["D2 · GPIO4", "I²C SDA courant"],
-      0: ["D3 · GPIO0", "Strap flash : bas au boot = download"],
-      2: ["D4 · GPIO2", "Strap : doit être haut au boot", "LED intégrée souvent"],
-      14: ["D5 · GPIO14", "SPI SCK"],
-      12: ["D6 · GPIO12", "SPI MISO"],
-      13: ["D7 · GPIO13", "SPI MOSI"],
-      15: ["D8 · GPIO15", "Strap : doit être bas au boot"],
-      3: ["RX · GPIO3", "UART0 — éviter si logs USB"],
-      1: ["TX · GPIO1", "UART0 — éviter si logs USB"],
-      17: ["A0", "ADC 0–1 V seulement", "Pas un GPIO digital"],
-    };
-    return map[gpio] ?? [`GPIO ${gpio}`];
-  }
-  const lines = [`GPIO ${gpio}`];
-  if ([34, 35, 36, 39].includes(gpio)) lines.push("Entrée seule — pas de sortie, pas de pull interne");
-  if (gpio === 36) lines.push("VP · ADC1_CH0");
-  if (gpio === 39) lines.push("VN · ADC1_CH3");
-  if (gpio === 34) lines.push("ADC1_CH6");
-  if (gpio === 35) lines.push("ADC1_CH7");
-  if ([32, 33].includes(gpio)) lines.push("ADC1 · touch · sortie OK");
-  if ([25, 26].includes(gpio)) lines.push(gpio === 25 ? "DAC1 · ADC2" : "DAC2 · ADC2");
-  if ([0, 2, 5, 12, 15].includes(gpio)) lines.push("Broche de boot — éviter un niveau forcé au démarrage");
-  if (gpio === 1) lines.push("TX0 · UART de programmation");
-  if (gpio === 3) lines.push("RX0 · UART de programmation");
-  if (gpio === 16) lines.push("RX2 · UART2");
-  if (gpio === 17) lines.push("TX2 · UART2");
-  if (gpio === 21) lines.push("I²C SDA par défaut");
-  if (gpio === 22) lines.push("I²C SCL par défaut");
-  if (gpio === 23) lines.push("VSPI MOSI");
-  if (gpio === 19) lines.push("VSPI MISO");
-  if (gpio === 18) lines.push("VSPI SCK");
-  if (gpio === 5) lines.push("VSPI CS");
-  if ([6, 7, 8, 9, 10, 11].includes(gpio)) lines.push("Relié à la flash — ne pas utiliser");
-  return lines;
-}
-
-function scene(board: BoardRef) {
-  const variant = resolveVariant(board);
-  const pads = variant.pads;
-  const maxRow = Math.max(...pads.map((p) => p.row), 1);
-  const pitch = 22;
-  const boardX = 78;
-  const boardY = 36;
-  const boardW = variant.family === "ESP8266" && variant.id === "esp8266-d1-mini" ? 168 : 210;
-  const boardH = 54 + maxRow * pitch + 46;
-  const leftX = boardX - 14;
-  const rightX = boardX + boardW - 2;
-  const firstY = boardY + 46;
-  return { variant, pads, pitch, boardX, boardY, boardW, boardH, leftX, rightX, firstY };
-}
-
-function padPoint(board: BoardRef, pad: BoardPad) {
-  const s = scene(board);
-  const y = s.firstY + pad.row * s.pitch;
-  const x = pad.side === "left" ? s.leftX + 8 : s.rightX + 8;
-  return { x, y };
-}
-
-/** Routage Manhattan avec rayons orthogonaux */
-function manhattanPath(
-  from: { x: number; y: number },
-  to: { x: number; y: number },
-  side: "left" | "right",
-  radius = 8
-): string {
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  
-  // Sortie horizontale de 20px depuis l'ESP
-  const exitOffset = side === "left" ? -20 : 20;
-  const mid1X = from.x + exitOffset;
-  
-  // Entrée horizontale de 20px vers le périphérique
-  const entryOffset = -20;
-  const mid2X = to.x + entryOffset;
-  
-  if (Math.abs(dy) < 4) {
-    // Ligne presque horizontale directe
-    return `M ${from.x} ${from.y} L ${to.x} ${to.y}`;
-  }
-  
-  // Manhattan : sortie H → virage → V → virage → entrée H
-  const path: string[] = [];
-  path.push(`M ${from.x} ${from.y}`);
-  
-  // Sortie horizontale
-  if (Math.abs(exitOffset) > radius) {
-    path.push(`L ${mid1X - Math.sign(exitOffset) * radius} ${from.y}`);
-  }
-  
-  // Premier virage
-  const corner1Y = from.y + Math.sign(dy) * radius;
-  if (Math.abs(dy) > radius) {
-    path.push(`Q ${mid1X} ${from.y} ${mid1X} ${corner1Y}`);
-  }
-  
-  // Segment vertical
-  const corner2Y = to.y - Math.sign(dy) * radius;
-  if (Math.abs(corner2Y - corner1Y) > 1) {
-    path.push(`L ${mid1X} ${corner2Y}`);
-  }
-  
-  // Deuxième virage vers l'entrée
-  if (Math.abs(mid2X - mid1X) > radius) {
-    path.push(`Q ${mid1X} ${to.y} ${mid1X + Math.sign(mid2X - mid1X) * radius} ${to.y}`);
-    path.push(`L ${mid2X} ${to.y}`);
-  } else {
-    path.push(`L ${mid1X} ${to.y}`);
-  }
-  
-  // Entrée horizontale finale
-  path.push(`L ${to.x} ${to.y}`);
-  
-  return path.join(" ");
-}
-
-/** Place les composants intelligemment selon les broches utilisées */
-function placeComponents(
-  board: BoardRef,
-  components: EspComponent[],
-  pads: BoardPad[]
-): PlacedComponent[] {
-  const s = scene(board);
-  const placed: PlacedComponent[] = [];
-  
-  // Échelle : chaque composant fait au moins 50% de la hauteur de la carte
-  const minComponentHeight = s.boardH * 0.5;
-  const componentScale = 4.0; // Agrandir x4 pour lisibilité
-  
-  for (const component of components.filter(c => c.wires.length > 0)) {
-    const shape = getComponentShape(component) || genericComponentShape(component);
-    
-    // Déterminer le côté selon les broches ESP utilisées
-    let leftCount = 0;
-    let rightCount = 0;
-    let avgY = 0;
-    
-    for (const wire of component.wires) {
-      // Trouver le pad correspondant (simplifié pour cette première passe)
-      const matchingPad = pads.find(p => {
-        if (wire.role === "vcc") return p.rail === "3v3" || p.rail === "5v";
-        if (wire.role === "gnd") return p.rail === "gnd";
-        const gpio = familyOf(board) === "ESP8266" ? wire.gpioEsp8266 : wire.gpioEsp32;
-        return p.gpio === gpio;
-      });
-      
-      if (matchingPad) {
-        const pt = padPoint(board, matchingPad);
-        avgY += pt.y;
-        if (matchingPad.side === "left") leftCount++;
-        else rightCount++;
-      }
-    }
-    
-    avgY /= component.wires.length;
-    const side = leftCount > rightCount ? "left" : "right";
-    
-    // Position X selon le côté
-    const baseX = side === "left" 
-      ? s.boardX - 180
-      : s.boardX + s.boardW + 40;
-    
-    placed.push({
-      component,
-      shape,
-      x: baseX,
-      y: avgY - (shape.height * componentScale) / 2,
-      side,
+/** Regroupe les fils : un bus partagé (SDA, SCL, DATA 1-Wire, SCK…) = un seul réseau. */
+function nets(L: Layout): Net[] {
+  const map = new Map<string, Net>();
+  for (const m of L.modules) {
+    m.pins.forEach((p, i) => {
+      const pad = padFor(L.pads, p.gpio);
+      if (!pad || p.gpio == null) return;
+      const key = p.bus ? `${p.bus}:${p.label}:${m.side}` : `${m.id}:${i}`;
+      const net = map.get(key) || { key, pad, color: color(p), label: `GPIO${p.gpio}`, ends: [] };
+      net.ends.push({ ...pinPoint(m, i), side: m.side, gpio: p.gpio });
+      map.set(key, net);
     });
   }
-  
-  // Trier par Y pour éviter chevauchements
-  placed.sort((a, b) => a.y - b.y);
-  
-  // Répartir verticalement avec espacement
-  let currentY = s.boardY + 40;
-  for (const pc of placed) {
-    pc.y = currentY;
-    currentY += pc.shape.height * componentScale + 30;
-  }
-  
-  return placed;
+  return [...map.values()];
 }
 
-export function InteractiveBoardV3({
-  board,
-  components,
-  wires,
-  onWires,
-  mobileView = false,
-}: {
-  board: BoardRef;
-  components: EspComponent[];
-  wires: LiveWire[];
-  onWires: (next: LiveWire[]) => void;
-  mobileView?: boolean;
-}) {
-  const svgRef = useRef<SVGSVGElement>(null);
-  const [hover, setHover] = useState<HoverInfo | null>(null);
-  const [animOffset, setAnimOffset] = useState(0);
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  
-  const s = scene(board);
-  const componentScale = 4.0;
-  
-  const placedComponents = placeComponents(board, components, s.pads);
-  
-  const viewH = Math.max(
-    s.boardY + s.boardH + 60,
-    placedComponents.length > 0
-      ? placedComponents[placedComponents.length - 1].y + 120
-      : 400
-  );
-  
-  const viewW = mobileView ? 760 : 1200;
-
-  useEffect(() => {
-    // Animation des fils : on annule bien la DERNIÈRE frame demandée au démontage.
-    let frame = 0;
-    let last = 0;
-    const tick = (now: number) => {
-      if (now - last > 50) {
-        last = now;
-        setAnimOffset((prev) => (prev + 1) % 20);
-      }
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
-  const hoveredWire = hover && wires.find(w => 
-    (hover.type === "pad" && w.padId === hover.pad?.id) ||
-    (hover.type === "pin" && w.componentId === hover.component?.id && w.componentPinId === hover.pin?.id)
-  );
-
-  const facts = hover?.type === "pad" && hover.pad
-    ? pinFacts(familyOf(board), hover.pad.gpio, hover.pad.silk)
-    : hover?.type === "pin" && hover.component && hover.pin
-    ? [`${hover.component.name}`, `${hover.pin.label}`, `Rôle: ${hover.pin.role}`]
-    : [];
-
+function DesktopSchema({ g, hover, setHover }: { g: SchemaGraph; hover: string | null; setHover: (k: string | null) => void }) {
+  const L = useMemo(() => layoutDesktop(g), [g]);
+  const chip = chipOf({ platform: g.family === "ESP8266" ? "esp8266" : "esp32", variant: g.chipLabel } as EsphomeModel);
+  const all = nets(L);
+  // Couloirs : entre la carte et les modules, un par réseau et par côté.
+  const lanes = new Map<string, number>();
+  const byGap: Record<"left" | "right", Net[]> = { left: [], right: [] };
+  for (const n of all) byGap[n.ends[0].side].push(n);
+  for (const side of ["left", "right"] as const) {
+    const list = byGap[side].sort((a, b) => L.padY(a.pad) - L.padY(b.pad));
+    const inner = side === "left" ? L.boardX - 28 : L.boardX + L.boardW + 28;
+    const outer = side === "left" ? 20 + MOD_W + 22 : L.viewW - 20 - MOD_W - 22;
+    const span = Math.abs(inner - outer);
+    const step = Math.min(16, span / Math.max(list.length, 1));
+    list.forEach((n, i) => lanes.set(n.key, side === "left" ? outer + i * step : outer - i * step));
+  }
+  let under = 0;
   return (
-    <div class="board-stage">
-      <svg
-        ref={svgRef}
-        class="board-stage__svg"
-        viewBox={`0 0 ${viewW} ${viewH}`}
-        role="img"
-        aria-label={`Pinout ${s.variant.title}`}
-        style={mobileView ? { touchAction: "pan-x pan-y pinch-zoom" } : undefined}
-      >
-        {/* Carte ESP */}
-        <g id="esp-board">
-          <rect x={s.boardX} y={s.boardY} width={s.boardW} height={s.boardH} rx="8" fill="#14171c" stroke="#2c323c" stroke-width="2"/>
-          <rect x={s.boardX + 18} y={s.boardY + 18} width={s.boardW - 36} height="28" rx="2" fill="#c8ccd1" />
-          <text x={s.boardX + s.boardW / 2} y={s.boardY + 36} text-anchor="middle" fill="#1e293b" font-size="10" font-family="ui-monospace, monospace" font-weight="600">
-            {s.variant.modules[0]}
-          </text>
-          <rect x={s.boardX + 34} y={s.boardY + 58} width={s.boardW - 68} height={Math.min(78, s.boardH * 0.28)} rx="3" fill="#8b9098" />
-          <rect x={s.boardX + 40} y={s.boardY + 64} width={s.boardW - 80} height={Math.min(66, s.boardH * 0.24)} rx="2" fill="#6e747c" />
-          <text x={s.boardX + s.boardW / 2} y={s.boardY + 100} text-anchor="middle" fill="#e8eaed" font-size="12" font-family="ui-monospace, monospace" font-weight="600">
-            {s.variant.family}
-          </text>
-          <rect
-            x={s.boardX + s.boardW / 2 - 22}
-            y={s.boardY + s.boardH - 10}
-            width="44"
-            height="16"
-            rx="2"
-            fill="#d6d3d1"
-            stroke="#78716c"
-          />
-          <text x={s.boardX + s.boardW / 2} y={s.boardY + s.boardH + 2} text-anchor="middle" fill="#44403c" font-size="9" font-family="ui-monospace, monospace" font-weight="600">
-            USB
-          </text>
-          <text x={s.boardX + 10} y={s.boardY + 14} fill="#e7e5e4" font-size="10" font-family="ui-monospace, monospace">
-            {s.variant.title}
-          </text>
-        </g>
-
-        {/* Pads ESP */}
-        {s.pads.map((pad) => {
-          const p = padPoint(board, pad);
-          const hot = hoveredWire?.padId === pad.id || hover?.pad?.id === pad.id;
-          const fill = pad.rail === "gnd" ? "#1c1917" : pad.rail === "3v3" || pad.rail === "5v" ? "#c2410c" : "#e7c27a";
-          const labelX = pad.side === "left" ? p.x - 18 : p.x + 18;
-          return (
-            <g
-              key={pad.id}
-              class="board-pin"
-              onMouseEnter={() => setHover({ type: "pad", pad, x: p.x, y: p.y })}
-              onMouseLeave={() => setHover((cur) => (cur?.pad?.id === pad.id ? null : cur))}
+    <svg class="board-stage__svg schema-v3" viewBox={`0 0 ${L.viewW} ${L.viewH}`} style={{ width: `${L.viewW}px`, maxWidth: "none" }} role="img" aria-label={`Schéma de câblage ${L.boardTitle}`}>
+      {/* Carte */}
+      <rect x={L.boardX} y={L.boardY} width={L.boardW} height={L.boardH} rx="10" fill="#14171c" stroke="#2c323c" stroke-width="2" />
+      <rect x={L.boardX + 40} y={L.boardY + 14} width={L.boardW - 80} height="36" rx="3" fill="#8b9098" />
+      <text x={L.boardX + L.boardW / 2} y={L.boardY + 37} text-anchor="middle" fill="#f8fafc" font-size="13" font-family={FONT} font-weight="700">
+        {g.chipLabel}
+      </text>
+      <text x={L.boardX + L.boardW / 2} y={L.boardY - 12} text-anchor="middle" fill="#334155" font-size="13" font-family={FONT} font-weight="600">
+        {L.boardTitle}
+      </text>
+      <text x={L.boardX + L.boardW / 2} y={L.boardY + L.boardH - 12} text-anchor="middle" fill="#a8a29e" font-size="12" font-family={FONT}>
+        USB
+      </text>
+      {L.pads.map((pad) => {
+        const used = g.gpios.includes(pad.gpio as number);
+        const x = L.padX(pad);
+        const y = L.padY(pad);
+        const fill = pad.rail === "gnd" ? "#0f172a" : pad.rail === "3v3" || pad.rail === "5v" ? "#c2410c" : used ? "#f59e0b" : "#a8a29e";
+        const warn = pad.gpio != null && used ? pinWarnings(chip, pad.gpio) : [];
+        return (
+          <g key={pad.id} onMouseEnter={() => pad.gpio != null && setHover(`GPIO${pad.gpio}`)} onMouseLeave={() => setHover(null)}>
+            <title>{[pad.silk, pad.gpio != null ? `GPIO${pad.gpio}` : "", ...warn].filter(Boolean).join(" · ")}</title>
+            <circle cx={x} cy={y} r={used ? 6.5 : 5} fill={fill} stroke="#57534e" stroke-width="1.5" />
+            <text
+              x={pad.side === "left" ? x + 12 : x - 12}
+              y={y + 4.5}
+              text-anchor={pad.side === "left" ? "start" : "end"}
+              fill={used ? "#fde68a" : "#d6d3d1"}
+              font-size="12"
+              font-family={FONT}
+              font-weight={used ? "700" : "500"}
             >
-              <circle cx={p.x} cy={p.y} r="12" fill="transparent" />
-              <circle cx={p.x} cy={p.y} r={hot ? 7 : 5.5} fill={fill} stroke={hot ? "#5eead4" : "#78716c"} stroke-width={hot ? 2.5 : 1.5} />
-              <text
-                x={labelX}
-                y={p.y + 4}
-                text-anchor={pad.side === "left" ? "end" : "start"}
-                fill={hot ? "#0f766e" : "#475569"}
-                font-size="11"
-                font-family="ui-monospace, monospace"
-                font-weight="600"
-              >
-                {pad.silk}
-                {pad.gpio != null ? `  ${pad.gpio}` : ""}
-              </text>
-            </g>
-          );
-        })}
-
-        {/* Câbles */}
-        {wires.map((wire) => {
-          const pad = s.pads.find((item) => item.id === wire.padId);
-          const pc = placedComponents.find(c => c.component.id === wire.componentId);
-          const pin = pc?.shape.pins.find(p => p.id === wire.componentPinId);
-          
-          if (!pad || !pc || !pin) return null;
-          
-          const from = padPoint(board, pad);
-          const to = { 
-            x: pc.x + pin.x * componentScale, 
-            y: pc.y + pin.y * componentScale 
-          };
-          
-          const isDataWire = wire.animated || ["data", "sda", "scl", "tx", "rx"].includes(wire.role);
-          const isHighlighted = hoveredWire?.key === wire.key;
-          
-          return (
-            <g key={wire.key}>
-              <path 
-                d={wire.path} 
-                fill="none" 
-                stroke={wire.color} 
-                stroke-width={isHighlighted ? "10" : "6"} 
-                stroke-opacity="0.15" 
-              />
-              <path 
-                d={wire.path} 
-                fill="none" 
-                stroke={wire.color} 
-                stroke-width={isHighlighted ? "3.5" : "2.5"} 
-                stroke-linecap="round"
-                stroke-dasharray={isDataWire ? "8 4" : undefined}
-                stroke-dashoffset={isDataWire ? -animOffset : undefined}
-              />
-              <circle cx={from.x} cy={from.y} r="4" fill={wire.color} opacity="0.6" />
-              <circle cx={to.x} cy={to.y} r="4" fill={wire.color} opacity="0.6" />
-            </g>
-          );
-        })}
-
-        {/* Périphériques */}
-        {placedComponents.map((pc) => {
-          const scaledPins = pc.shape.pins.map(pin => ({
-            ...pin,
-            x: pin.x * componentScale,
-            y: pin.y * componentScale,
-          }));
-          
-          return (
-            <g key={pc.component.id} transform={`translate(${pc.x}, ${pc.y}) scale(${componentScale})`}>
-              <g dangerouslySetInnerHTML={{ __html: pc.shape.render(0, 0, 1) }} />
-              
-              {/* Labels pins agrandis */}
-              {pc.shape.pins.map(pin => {
-                const connectedWire = wires.find(w => 
-                  w.componentId === pc.component.id && w.componentPinId === pin.id
-                );
-                const hot = connectedWire != null || (hover?.pin?.id === pin.id && hover?.component?.id === pc.component.id);
-                
-                return (
-                  <g
-                    key={pin.id}
-                    onMouseEnter={() => setHover({ 
-                      type: "pin", 
-                      component: pc.component, 
-                      pin, 
-                      x: pc.x + pin.x * componentScale, 
-                      y: pc.y + pin.y * componentScale 
-                    })}
-                    onMouseLeave={() => setHover((cur) => {
-                      if (cur?.type === "pin" && cur.pin?.id === pin.id) return null;
-                      return cur;
-                    })}
-                  >
-                    <circle cx={pin.x} cy={pin.y} r="5" fill="transparent" />
-                    {hot && (
-                      <circle cx={pin.x} cy={pin.y} r="3" fill={WIRE_COLORS[pin.role]} opacity="0.6" />
-                    )}
-                    <text
-                      x={pin.x}
-                      y={pin.y + 8}
-                      text-anchor="middle"
-                      fill={hot ? "#0f766e" : "#64748b"}
-                      font-size="6"
-                      font-family="ui-monospace, monospace"
-                      font-weight={hot ? "700" : "600"}
-                    >
-                      {pin.label}
-                    </text>
-                  </g>
-                );
-              })}
-            </g>
-          );
-        })}
-
-        {/* Tooltip hover */}
-        {hover && facts.length > 0 ? (
-          <g pointer-events="none">
-            <rect x={hover.x + 14} y={hover.y - 32} width="180" height={20 + facts.length * 16} rx="8" fill="#0f172a" opacity="0.96" />
-            {facts.map((line, index) => (
-              <text key={line} x={hover.x + 24} y={hover.y - 12 + index * 16} fill="#f8fafc" font-size="11" font-family="ui-monospace, monospace">
-                {line}
-              </text>
-            ))}
+              {pad.silk}
+              {pad.gpio != null && pad.silk !== `GPIO${pad.gpio}` ? ` ${pad.gpio}` : ""}
+            </text>
           </g>
-        ) : null}
-      </svg>
-      
+        );
+      })}
+
+      {/* Fils */}
+      {all.map((n) => {
+        const p = { x: L.padX(n.pad), y: L.padY(n.pad) };
+        const side = n.ends[0].side;
+        const lane = lanes.get(n.key) as number;
+        const hot = hover === n.label;
+        const sameSide = n.pad.side === side;
+        let d: string;
+        if (sameSide) {
+          d = `M ${p.x} ${p.y} H ${lane}`;
+        } else {
+          // Broche de l'autre côté : sortie courte puis passage sous la carte.
+          const out = n.pad.side === "left" ? p.x - 18 - under * 6 : p.x + 18 + under * 6;
+          const yUnder = L.boardY + L.boardH + 16 + under * 10;
+          under++;
+          d = `M ${p.x} ${p.y} H ${out} V ${yUnder} H ${lane}`;
+        }
+        const ys = n.ends.map((e) => e.y);
+        const top = Math.min(...ys, sameSide ? p.y : Infinity);
+        const bottom = Math.max(...ys, sameSide ? p.y : -Infinity);
+        const startY = sameSide ? p.y : L.boardY + L.boardH + 16 + (under - 1) * 10;
+        const vTop = Math.min(top, startY);
+        const vBottom = Math.max(bottom, startY);
+        return (
+          <g key={n.key} onMouseEnter={() => setHover(n.label)} onMouseLeave={() => setHover(null)} opacity={hover && !hot ? 0.35 : 1}>
+            <path d={d} fill="none" stroke={n.color} stroke-width={hot ? 4 : 2.6} stroke-linecap="round" />
+            <path d={`M ${lane} ${vTop} V ${vBottom}`} fill="none" stroke={n.color} stroke-width={hot ? 4 : 2.6} stroke-linecap="round" />
+            {n.ends.map((e, i) => (
+              <g key={i}>
+                <path d={`M ${lane} ${e.y} H ${e.x}`} fill="none" stroke={n.color} stroke-width={hot ? 4 : 2.6} stroke-linecap="round" />
+                {n.ends.length > 1 ? <circle cx={lane} cy={e.y} r="4" fill={n.color} /> : null}
+              </g>
+            ))}
+            {n.ends.length > 1 ? <circle cx={lane} cy={sameSide ? p.y : startY} r="4" fill={n.color} /> : null}
+          </g>
+        );
+      })}
+
+      {/* Modules */}
+      {L.modules.map((m) => {
+        const shape = m.overlayId ? getComponentShape({ id: m.overlayId } as EspComponent) : null;
+        const scale = shape ? Math.min((m.w - 40) / shape.width, 66 / shape.height) : 1;
+        return (
+          <g key={m.id}>
+            <rect x={m.x} y={m.y} width={m.w} height={m.h} rx="12" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5" />
+            <text x={m.x + 14} y={m.y + 24} fill="#0f172a" font-size="15" font-weight="700" font-family="DM Sans, sans-serif">
+              {m.title.length > 24 ? `${m.title.slice(0, 23)}…` : m.title}
+            </text>
+            <text x={m.x + 14} y={m.y + 44} fill="#475569" font-size="12" font-family="DM Sans, sans-serif">
+              {subtitle(m).slice(0, 34)}
+            </text>
+            {shape ? (
+              <g transform={`translate(${m.x + (m.w - shape.width * scale) / 2}, ${m.y + 54}) scale(${scale})`} dangerouslySetInnerHTML={{ __html: shape.render(0, 0, 1) }} />
+            ) : null}
+            {m.pins.map((p, i) => {
+              const pt = pinPoint(m, i);
+              const inside = m.side === "left" ? pt.x - 12 : pt.x + 12;
+              const outside = m.side === "left" ? pt.x + 10 : pt.x - 10;
+              return (
+                <g key={i}>
+                  <circle cx={pt.x} cy={pt.y} r="5" fill={color(p)} stroke="#fff" stroke-width="1.5" />
+                  <text x={inside} y={pt.y + 4.5} text-anchor={m.side === "left" ? "end" : "start"} fill="#1e293b" font-size="12" font-family={FONT} font-weight="700">
+                    {m.side === "left" ? (
+                      <>
+                        <tspan fill={color(p)}>{p.rail ? (p.rail === "GND" ? "⏚" : p.rail) : p.gpio != null ? `GPIO${p.gpio}` : ""}</tspan>
+                        {"  "}
+                        {p.label}
+                        {p.inverted ? " ⊘" : ""}
+                      </>
+                    ) : (
+                      <>
+                        {p.label}
+                        {p.inverted ? " ⊘" : ""}
+                        {"  "}
+                        <tspan fill={color(p)}>{p.rail ? (p.rail === "GND" ? "⏚" : p.rail) : p.gpio != null ? `GPIO${p.gpio}` : ""}</tspan>
+                      </>
+                    )}
+                  </text>
+                  {p.rail ? null : p.net || (p.gpio != null && !padFor(L.pads, p.gpio)) ? (
+                    <text x={outside} y={pt.y + 4.5} text-anchor={m.side === "left" ? "start" : "end"} fill="#7c3aed" font-size="12" font-family={FONT} font-weight="600">
+                      → {p.net || `GPIO${p.gpio}`}
+                    </text>
+                  ) : null}
+                </g>
+              );
+            })}
+            {m.pullup ? (
+              <g>
+                <rect x={m.x + 14} y={m.y + m.h - 26} width="150" height="18" rx="4" fill="#fef3c7" stroke="#b45309" />
+                <text x={m.x + 89} y={m.y + m.h - 14} text-anchor="middle" fill="#92400e" font-size="12" font-family={FONT} font-weight="700">
+                  pull-up 4,7 kΩ DATA↔VCC
+                </text>
+              </g>
+            ) : null}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** Mobile : une fiche par module, fils droits ESP → module, labels 13 px. */
+function MobileSchema({ g }: { g: SchemaGraph }) {
+  const variant = g.variant ? resolveVariant(g.variant) : null;
+  const pads = variant ? variant.pads : genericPads(g.gpios, g.family);
+  return (
+    <div class="flex flex-col gap-3">
+      <p class="text-sm font-semibold">
+        {variant?.title || g.chipLabel} · {g.gpios.length} broche{g.gpios.length > 1 ? "s" : ""} utilisée{g.gpios.length > 1 ? "s" : ""}
+      </p>
+      {g.modules.map((m) => {
+        const h = 64 + m.pins.length * 30;
+        return (
+          <svg key={m.id} class="board-stage__svg" viewBox={`0 0 360 ${h}`} role="img" aria-label={`Câblage ${m.title}`}>
+            <rect x="0.5" y="0.5" width="359" height={h - 1} rx="12" fill="#fff" stroke="#cbd5e1" />
+            <text x="14" y="24" fill="#0f172a" font-size="16" font-weight="700" font-family="DM Sans, sans-serif">
+              {m.title.slice(0, 26)}
+            </text>
+            <text x="14" y="44" fill="#475569" font-size="13" font-family="DM Sans, sans-serif">
+              {subtitle(m).slice(0, 40)}
+            </text>
+            <text x="14" y="60" fill="#64748b" font-size="12" font-family={FONT}>
+              ESP
+            </text>
+            <text x="346" y="60" text-anchor="end" fill="#64748b" font-size="12" font-family={FONT}>
+              {m.title.slice(0, 12)}
+            </text>
+            {m.pins.map((p, i) => {
+              const y = 82 + i * 30;
+              const pad = padFor(pads, p.gpio);
+              const left = p.rail ? (p.rail === "GND" ? "GND" : p.rail) : p.gpio != null ? `${pad?.silk && pad.silk !== `GPIO${p.gpio}` ? `${pad.silk} · ` : ""}GPIO${p.gpio}` : p.net || "?";
+              return (
+                <g key={i}>
+                  <text x="14" y={y + 5} fill="#0f172a" font-size="13" font-family={FONT} font-weight="700">
+                    {left}
+                  </text>
+                  <line x1="150" y1={y} x2="262" y2={y} stroke={color(p)} stroke-width="3" stroke-linecap="round" stroke-dasharray={p.rail ? "6 4" : undefined} />
+                  <circle cx="262" cy={y} r="5" fill={color(p)} />
+                  <text x="346" y={y + 5} text-anchor="end" fill="#0f172a" font-size="13" font-family={FONT} font-weight="700">
+                    {p.label}
+                  </text>
+                </g>
+              );
+            })}
+            {m.pullup ? (
+              <text x="206" y={h - 8} text-anchor="middle" fill="#92400e" font-size="12" font-family={FONT} font-weight="700">
+                pull-up 4,7 kΩ DATA ↔ VCC
+              </text>
+            ) : null}
+          </svg>
+        );
+      })}
+    </div>
+  );
+}
+
+export function InteractiveBoardV3({ model, mobileView }: { model: EsphomeModel; mobileView?: boolean }) {
+  const g = useMemo(() => schemaFromModel(model), [model]);
+  const [hover, setHover] = useState<string | null>(null);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const check = () => setNarrow(window.innerWidth < 720);
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, []);
+  const mobile = mobileView ?? narrow;
+  if (!g.modules.length) {
+    return <p class="rounded-2xl bg-base-200 p-4 text-sm">Aucun périphérique câblé dans le YAML (seulement la carte {g.chipLabel}).</p>;
+  }
+  return (
+    <div class="board-stage" data-testid="schema-v3">
+      {mobile ? <MobileSchema g={g} /> : <DesktopSchema g={g} hover={hover} setHover={setHover} />}
       <p class="board-stage__hint">
-        Survoler une broche pour infos. Routage Manhattan avec rayons.
+        {g.modules.length} module{g.modules.length > 1 ? "s" : ""} · {g.buses.map((b) => b.label).join(" · ") || "GPIO directs"} — schéma dérivé du YAML ESPHome
+        {mobile ? "" : " (survolez un fil ou une broche)"}.
       </p>
     </div>
   );
 }
 
-export function wiresFromComponentsV3(
-  board: BoardRef,
-  components: EspComponent[],
-  resolvePad: (wire: EspComponent["wires"][number]) => BoardPad | undefined,
-): LiveWire[] {
-  const wires: LiveWire[] = [];
-  const s = scene(board);
-  const componentScale = 4.0;
-  
-  const placedComponents = placeComponents(board, components, s.pads);
-  
-  for (const pc of placedComponents) {
-    pc.component.wires.forEach((wire, index) => {
-      const pad = resolvePad(wire);
-      if (!pad) return;
-      
-      const pin = pc.shape.pins[index];
-      if (!pin) return;
-      
-      const from = padPoint(board, pad);
-      const to = { 
-        x: pc.x + pin.x * componentScale, 
-        y: pc.y + pin.y * componentScale 
-      };
-      
-      const path = manhattanPath(from, to, pc.side);
-      
-      wires.push({
-        key: `${pc.component.id}-${wire.role}-${index}`,
-        role: wire.role,
-        color: WIRE_COLORS[wire.role],
-        label: `${pc.component.name} · ${wire.label}`,
-        componentId: pc.component.id,
-        componentName: pc.component.name,
-        componentPinId: pin.id,
-        padId: pad.id,
-        path,
-        animated: ["data", "sda", "scl", "tx", "rx"].includes(wire.role),
-      });
-    });
-  }
-  
-  return wires;
-}
-
-export function useLiveWiresV3(initial: LiveWire[]) {
-  const [wires, setWires] = useState(initial);
-  const signature = initial.map((wire) => wire.key + wire.padId + wire.componentPinId).join("|");
-  useEffect(() => {
-    setWires(initial);
-  }, [signature]);
-  return [wires, setWires] as const;
-}
+export { schemaFromModel };

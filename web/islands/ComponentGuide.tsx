@@ -27,7 +27,10 @@ import {
 import { pinLabel, type BoardKind } from "../lib/esp-wiring";
 import { resolveVariant, variantsFor, type BoardVariantId } from "../lib/esp-boards";
 import type { BoardRef } from "../lib/esp-pinout";
-import { InteractiveBoardV3, wiresFromComponentsV3, useLiveWiresV3 } from "./InteractiveBoardV3";
+import { InteractiveBoardV3 } from "./InteractiveBoardV3";
+import { generateEsphomeYaml } from "../lib/esphome-yaml";
+import { parseEsphomeYaml } from "../lib/esphome-model";
+import { schemaFromModel } from "../lib/schema-model";
 
 const ROLE_COLOR = WIRE_COLORS;
 
@@ -194,63 +197,63 @@ function BoardSvg({ board, highlightIds }: { board: BoardRef; highlightIds: Set<
   );
 }
 
+/**
+ * Schéma de câblage : TOUJOURS dérivé du YAML ESPHome (fourni, ou généré depuis les composants
+ * choisis et leurs GPIO). InteractiveBoardV3 ne reçoit que le modèle.
+ */
 export function ComponentWiringSchema({
   board,
   componentIds,
-  components: given,
+  pins,
+  yaml,
 }: {
   board: BoardRef;
   componentIds: string[];
-  /** Composants déjà préparés (ex. GPIO enregistrés sur l'appareil) ; sinon lus depuis componentIds. */
-  components?: EspComponent[];
+  pins?: Record<string, number>;
+  /** YAML ESPHome de l'appareil (source unique) ; sinon généré. */
+  yaml?: string;
 }) {
-  const variant = resolveVariant(board);
-  const components = given ?? (componentIds.map(componentById).filter(Boolean) as EspComponent[]);
-  const wires = wiresFromComponentsV3(board, components, (wire) => resolveWirePad(board, wire));
-  const [live, setLive] = useLiveWiresV3(wires);
-
+  const family = familyOf(board);
+  const text = useMemo(
+    () => yaml || generateEsphomeYaml({ name: "Schéma", deviceKey: "schema", board: family, componentIds, pins }),
+    [yaml, family, componentIds.join(","), JSON.stringify(pins || {})],
+  );
+  const model = useMemo(() => parseEsphomeYaml(text), [text]);
+  const graph = useMemo(() => schemaFromModel(model), [model]);
   return (
     <div class="flash-wizard__schema">
-      <InteractiveBoardV3 board={board} components={components} wires={live} onWires={setLive} />
-      <p class="mt-2 px-1 text-xs text-base-content/55">
-        Silkscreen {variant.title} — {variant.source}. Les numéros à côté du nom de broche sont les GPIO du code.
-      </p>
-      
-      {/* Tableau des connexions */}
-      <div class="mt-4 overflow-x-auto">
-        <table class="table table-sm">
-          <thead>
-            <tr>
-              <th>Périphérique</th>
-              <th>Broche périph.</th>
-              <th>Rôle</th>
-              <th>Broche ESP</th>
-              <th>GPIO</th>
-            </tr>
-          </thead>
-          <tbody>
-            {components.flatMap(comp => 
-              comp.wires.map(wire => {
-                const pad = resolveWirePad(board, wire);
-                const gpio = familyOf(board) === "ESP8266" ? wire.gpioEsp8266 : wire.gpioEsp32;
-                return (
-                  <tr key={`${comp.id}-${wire.role}`}>
-                    <td class="font-semibold">{comp.name}</td>
-                    <td>{wire.label.split('→')[0].trim()}</td>
+      <InteractiveBoardV3 model={model} />
+      {graph.modules.length ? (
+        <details class="mt-4 overflow-x-auto">
+          <summary class="cursor-pointer text-sm font-semibold">Tableau des connexions ({graph.modules.reduce((n, m) => n + m.pins.length, 0)} fils)</summary>
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Module</th>
+                <th>Broche module</th>
+                <th>Rôle</th>
+                <th>Côté ESP</th>
+              </tr>
+            </thead>
+            <tbody>
+              {graph.modules.flatMap((m) =>
+                m.pins.map((p, i) => (
+                  <tr key={`${m.id}-${i}`}>
+                    <td class="font-semibold">{m.title}</td>
+                    <td class="font-mono">{p.label}</td>
                     <td>
-                      <span class="badge badge-sm" style={{ backgroundColor: WIRE_COLORS[wire.role], color: "#fff" }}>
-                        {wire.role.toUpperCase()}
+                      <span class="badge badge-sm" style={{ backgroundColor: p.rail === "GND" ? WIRE_COLORS.gnd : p.rail ? WIRE_COLORS.vcc : WIRE_COLORS[p.role], color: "#fff" }}>
+                        {(p.rail ? (p.rail === "GND" ? "gnd" : "vcc") : p.role).toUpperCase()}
                       </span>
                     </td>
-                    <td>{pad?.silk || "—"}</td>
-                    <td class="font-mono">{gpio != null ? `GPIO ${gpio}` : "—"}</td>
+                    <td class="font-mono">{p.rail || (p.gpio != null ? `GPIO ${p.gpio}` : p.net || "—")}</td>
                   </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+                )),
+              )}
+            </tbody>
+          </table>
+        </details>
+      ) : null}
     </div>
   );
 }
@@ -376,10 +379,14 @@ export function WiringGuide({
   board,
   boardId,
   componentIds,
+  pins,
+  yaml,
 }: {
   board: BoardKind;
   boardId?: BoardVariantId;
   componentIds: string[];
+  pins?: Record<string, number>;
+  yaml?: string;
 }) {
   const ref: BoardRef = boardId ?? board;
   const tips = wiringTips(componentIds);
@@ -387,7 +394,7 @@ export function WiringGuide({
 
   return (
     <div class="flex flex-col gap-4">
-      <ComponentWiringSchema board={ref} componentIds={componentIds} />
+      <ComponentWiringSchema board={ref} componentIds={componentIds} pins={pins} yaml={yaml} />
 
       {components.length ? (
         <div class="flex flex-col gap-3">

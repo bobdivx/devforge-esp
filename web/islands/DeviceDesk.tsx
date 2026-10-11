@@ -11,6 +11,8 @@ import { LiveDesk } from "./LiveDesk";
 import { YamlEditor } from "./YamlEditor";
 import { YamlHistory } from "./YamlHistory";
 import { YamlComponentsPanel } from "./YamlComponentsPanel";
+import { parseEsphomeYaml } from "../lib/esphome-model";
+import { schemaFromModel } from "../lib/schema-model";
 import { ComponentWiringSchema } from "./ComponentGuide";
 import { LiveTile } from "../components/LiveTile";
 import { deviceWiring, wiredComponents, WIRING_SOURCE_LABEL } from "../lib/device-wiring";
@@ -198,6 +200,9 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
 
   /** Brouillon du YAML ESPHome (panneau composants + éditeur), enregistré comme nouvelle version. */
   const [draftYaml, setDraftYaml] = useState<string | null>(null);
+
+  /** Nombre de modules câblés selon le YAML (le schéma n'a pas d'autre source). */
+  const schemaModules = useMemo(() => (desk?.esphomeYaml ? schemaFromModel(parseEsphomeYaml(desk.esphomeYaml)).modules.length : 0), [desk?.esphomeYaml]);
 
   async function load() {
     const next = await apiJson<Desk>(`/api/devices/${encodeURIComponent(id)}/desk`);
@@ -602,22 +607,24 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
                 Modifier dans l’assistant
               </a>
             </div>
-            {schemaComponents.length ? (
+            {schemaModules > 0 ? (
               <>
-                <p class="mb-3 text-sm text-base-content/65">{wiring?.source ? WIRING_SOURCE_LABEL[wiring.source] : profileBlurb(desk.profile as never)}</p>
-                <ComponentWiringSchema board={board} componentIds={wiring?.componentIds || []} components={schemaComponents} />
+                <p class="mb-3 text-sm text-base-content/65">
+                  Dérivé du YAML ESPHome de l’appareil{desk.yamlVersion ? ` (version ${desk.yamlVersion})` : ""}. Modifiez le YAML pour changer le schéma.
+                </p>
+                <ComponentWiringSchema board={board} componentIds={[]} yaml={desk.esphomeYaml} />
               </>
             ) : (
               <div class="flex flex-col items-start gap-3">
                 <p class="text-sm text-base-content/65">
-                  Aucun composant connu pour cet appareil : ni câblage enregistré, ni firmware ou YAML qui permette de le déduire.
+                  Aucun périphérique dans le YAML de cet appareil : ajoutez-en un depuis l’onglet YAML ou l’assistant.
                 </p>
                 <div class="w-full max-w-xs">
                   <LiveTile
                     title="Ajouter un composant"
                     icon={<Plus size={32} />}
                     variant="add"
-                    href={`/appareils/flash?device=${encodeURIComponent(desk.id)}`}
+                    href={`/appareils/fiche/?id=${encodeURIComponent(desk.id)}&onglet=yaml`}
                   />
                 </div>
               </div>
