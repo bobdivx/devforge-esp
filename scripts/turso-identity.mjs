@@ -123,9 +123,14 @@ export async function ensureIdentity(connection) {
 
 /** Le compte plateforme reste admin, même s'il a été créé en owner via l'inscription. */
 async function seedIdentity(connection) {
+  // Seed démo désactivé en production pour sécurité
+  if (process.env.NODE_ENV === 'production' && process.env.DEMO_SEED !== '1') {
+    return;
+  }
+  
   for (const email of PLATFORM_ADMINS) {
     await connection.execute({
-      sql: "UPDATE users SET role = 'admin', disabled = 0 WHERE email = ? AND role != 'admin'",
+      sql: "UPDATE users SET role = 'admin' WHERE email = ? AND role != 'admin'",
       args: [email],
     });
   }

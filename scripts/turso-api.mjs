@@ -483,6 +483,21 @@ async function routeTurso(req, res, next) {
       json(res, 200, await listUsers());
       return;
     }
+    
+    // Force disable demo admin (sécurité)
+    if (path === "/api/admin/force-disable-demo" && method === "POST") {
+      await requireAdmin(req);
+      await db().execute({
+        sql: "UPDATE users SET disabled = 1 WHERE email = 'admin@devforge.local'",
+        args: [],
+      });
+      await db().execute({
+        sql: "DELETE FROM sessions WHERE user_id = 'usr-admin'",
+        args: [],
+      });
+      json(res, 200, { ok: true, message: "Compte démo désactivé et sessions invalidées" });
+      return;
+    }
 
     if (path === "/api/admin/users" && method === "POST") {
       await requireAdmin(req);
@@ -878,17 +893,21 @@ async function routeTurso(req, res, next) {
         return;
       }
       
-      // Lire le mot de passe OTA depuis secrets.yaml du job (s'il existe encore)
-      const { readFile } = await import("node:fs/promises");
+      // Récupérer le mot de passe OTA depuis la DB job (chiffré)
+      const { decrypt } = await import("./crypto.mjs");
       let otaPassword = "";
-      try {
-        const secretsPath = `/tmp/esphome-builds/${jobId}/secrets.yaml`;
-        const secretsContent = await readFile(secretsPath, "utf-8");
-        const match = secretsContent.match(/ota_password:\s*"([^"]*)"/);
-        if (match) otaPassword = match[1];
-      } catch {
-        // secrets.yaml supprimé, essayer sans mot de passe
-        console.warn(`[OTA] secrets.yaml introuvable pour job ${jobId}`);
+      
+      const jobResult = await db().execute({
+        sql: "SELECT ota_password_encrypted FROM esphome_compile_jobs WHERE id = ?",
+        args: [jobId],
+      });
+      
+      if (jobResult.rows.length > 0 && jobResult.rows[0].ota_password_encrypted) {
+        try {
+          otaPassword = decrypt(String(jobResult.rows[0].ota_password_encrypted));
+        } catch {
+          console.warn(`[OTA] Impossible de déchiffrer mot de passe OTA pour job ${jobId}`);
+        }
       }
       
       // Lancer OTA en arrière-plan avec SSE pour progression
