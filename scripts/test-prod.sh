@@ -61,7 +61,7 @@ check_redirect "/projets/nouveau?stage=lab" "/appareils/flash?stage=lab"
 echo ""
 echo "🔍 /prod et /lab listent les appareils (grille StageDevices, plus la liste de projets) :"
 for page in /prod /lab; do
-  if curl -s "$BASE_URL$page" | grep -q "StageDevices"; then
+  if curl -sL "$BASE_URL$page" | grep -q "StageDevices"; then
     echo "✅ $page → grille d'appareils"
   else
     echo "❌ $page → grille d'appareils absente"
