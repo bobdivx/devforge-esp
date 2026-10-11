@@ -7,6 +7,9 @@ import { componentById } from "./esp-components";
 import type { BoardKind } from "./esp-wiring";
 
 /** Secrets fournis par le serveur dans secrets.yaml. */
+/** Dépôt qui publie les composants externes (components/ld2451). */
+export const DEVFORGE_COMPONENTS_SOURCE = "github://bobdivx/devforge-esp@main";
+
 export const SERVER_SECRETS = ["wifi_ssid", "wifi_password", "api_encryption_key", "ota_password", "dfesp_device_token"];
 
 export interface PinSlot {
@@ -30,6 +33,8 @@ export interface EsphomeYamlInput {
   wifiMode?: "secret" | "portal";
   /** Heartbeat HTTPS vers DevForge (présence dans Appareils). */
   heartbeat?: { url: string } | null;
+  /** Source des composants externes DevForge (components/ld2451…). */
+  externalSource?: string;
 }
 
 /** UART : composants qui ouvrent un port série, avec leur débit par défaut. */
@@ -314,7 +319,41 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
     }
     push("");
   }
-  const radars = uarts.filter((id) => id === "hlk_ld2450" || id === "hlk_ld2451");
+  // LD2451 : pas de composant natif ESPHome → composant externe DevForge (components/ld2451).
+  if (uarts.includes("hlk_ld2451")) {
+    lines.splice(
+      lines.indexOf("logger:"),
+      0,
+      "# HLK-LD2451 : composant externe DevForge (décodage repris du firmware maison).",
+      "external_components:",
+      `  - source: ${input.externalSource || DEVFORGE_COMPONENTS_SOURCE}`,
+      "    components: [ld2451]",
+      "",
+    );
+    push("ld2451:", "  - id: radar_hlk_ld2451", "    uart_id: uart_hlk_ld2451", "");
+    binarySensors.push(
+      "  - platform: ld2451",
+      "    ld2451_id: radar_hlk_ld2451",
+      "    has_target:",
+      `      name: ${q("Présence LD2451")}`,
+      "    has_approaching_target:",
+      `      name: ${q("Cible qui approche LD2451")}`,
+    );
+    sensors.push(
+      "  - platform: ld2451",
+      "    ld2451_id: radar_hlk_ld2451",
+      "    target_count:",
+      `      name: ${q("Cibles LD2451")}`,
+      "    target_1:",
+      "      distance:",
+      `        name: ${q("Cible 1 distance")}`,
+      "      speed:",
+      `        name: ${q("Cible 1 vitesse")}`,
+      "      angle:",
+      `        name: ${q("Cible 1 angle")}`,
+    );
+  }
+  const radars = uarts.filter((id) => id === "hlk_ld2450");
   if (radars.length) {
     push("ld2450:");
     for (const id of radars) {

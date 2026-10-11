@@ -37,12 +37,15 @@ async function test(name, fn) {
 
 const LD2451 = ["wifi", "mqtt", "hlk_ld2451", "uart_bus"];
 
-await test("LD2451 : UART RX GPIO16 / TX GPIO17 à 115200 bauds par défaut, composant ld2450", () => {
+await test("LD2451 : UART RX GPIO16 / TX GPIO17 à 115200 bauds par défaut, composant externe ld2451", () => {
   const text = yaml.generateEsphomeYaml({ name: "Radar garage", deviceKey: "dfesp-radar-garage", board: "ESP32", componentIds: LD2451 });
   assert.match(text, /rx_pin: GPIO16/);
   assert.match(text, /tx_pin: GPIO17/);
   assert.match(text, /baud_rate: 115200/);
-  assert.match(text, /^ld2450:/m);
+  assert.match(text, /^ld2451:/m);
+  assert.doesNotMatch(text, /^ld2450:/m);
+  assert.match(text, /source: github:\/\/bobdivx\/devforge-esp@main/);
+  assert.match(text, /components: \[ld2451\]/);
   assert.match(text, /uart_id: uart_hlk_ld2451/);
   assert.deepEqual(yaml.validateEsphomeYaml(text), []);
 });

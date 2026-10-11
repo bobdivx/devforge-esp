@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import ts from "typescript";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const out = join(tmpdir(), `dfesp-web-lib-${process.pid}`);
+// Dans le dépôt (node_modules/.cache) pour que les imports nus (yaml…) se résolvent.
+const out = join(root, "node_modules/.cache", `dfesp-web-lib-${process.pid}`);
 
 function transpile(name, seen) {
   if (seen.has(name)) return;

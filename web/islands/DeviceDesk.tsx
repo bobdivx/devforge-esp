@@ -9,6 +9,7 @@ import { RadarMap, pointsFromTelemetry } from "./RadarMap";
 import { Banner, Loading, Locked, useGuard } from "./Spaces";
 import { LiveDesk } from "./LiveDesk";
 import { YamlEditor } from "./YamlEditor";
+import { YamlHistory } from "./YamlHistory";
 import { ComponentWiringSchema } from "./ComponentGuide";
 import { LiveTile } from "../components/LiveTile";
 import { deviceWiring, wiredComponents, WIRING_SOURCE_LABEL } from "../lib/device-wiring";
@@ -67,6 +68,8 @@ interface Desk {
   pins?: Record<string, number> | null;
   board?: string | null;
   esphomeYaml?: string;
+  yamlVersion?: number | null;
+  yamlSource?: string | null;
 }
 
 type Tab = "live" | "donnees" | "plan" | "logs" | "reglages" | "schema" | "yaml" | "flash";
@@ -643,10 +646,11 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
         <div class="flex flex-col gap-4">
           {desk.esphomeYaml ? (
             <YamlEditor
+              key={`esphome-${desk.yamlVersion ?? 0}`}
               mode="esphome"
               initialYaml={desk.esphomeYaml}
-              title="YAML ESPHome de l’appareil"
-              description="Généré par l’assistant. Enregistrez vos modifications ici, puis compilez et flashez depuis l’onglet Flash."
+              title={`YAML ESPHome de l’appareil${desk.yamlVersion ? ` · v${desk.yamlVersion}` : ""}`}
+              description="Source unique de l’appareil : schéma, live et réglages en sont dérivés. Chaque enregistrement crée une version ; compilez et flashez depuis l’onglet Flash."
               fileName={`${desk.deviceKey}.yaml`}
               applyLabel="Enregistrer le YAML"
               onApply={async (newYaml) => {
@@ -654,6 +658,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
               }}
             />
           ) : null}
+          {desk.yamlVersion ? <YamlHistory deviceId={desk.id} current={desk.yamlVersion} onRestored={load} /> : null}
           <YamlEditor
             initialYaml={yaml}
             device={desk}

@@ -291,5 +291,59 @@ await test("Compilation : appareil inconnu refusé, OTA vers une IP publique ref
   assert.equal(ota.status, 400);
 });
 
+await test("YAML ESPHome versionné : migration (radar51 → LD2451 UART), versions, restauration", async () => {
+  // Ancien appareil dfesp sans métadonnées, comme radar51 (firmware 2.2.0-ld2451).
+  const now = new Date().toISOString();
+  await store.db().execute({
+    sql: "INSERT INTO devices (id, device_key, name, chip, profile, fw_version, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    args: ["legacy-radar51", "dfesp-radar51", "radar51", "esp32", "custom", "2.2.0-ld2451", "{}", now],
+  });
+  const noSession = await call("GET", "/api/devices/legacy-radar51/yaml");
+  assert.equal(noSession.status, 401);
+  const r = await call("GET", "/api/devices/legacy-radar51/yaml", { cookie: staffCookie });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.current.version, 1);
+  assert.equal(r.json.current.source, "migration");
+  assert.match(r.json.current.yaml, /^ld2451:/m);
+  assert.match(r.json.current.yaml, /baud_rate: 115200/);
+  const uart = r.json.model.buses.find((b) => b.kind === "uart");
+  assert.deepEqual(uart.pins.map((p) => p.gpio).sort(), [16, 17]);
+  assert.ok(r.json.model.components.some((c) => c.platform === "ld2451" && c.bus?.kind === "uart"));
+  // Tous les appareils existants ont une version 1.
+  const all = await store.db().execute("SELECT COUNT(*) AS n FROM devices d WHERE NOT EXISTS (SELECT 1 FROM device_yaml_versions v WHERE v.device_id = d.id)");
+  assert.equal(Number(all.rows[0].n), 0);
+  // Nouvelle version, YAML identique ignoré, YAML invalide refusé.
+  const edited = r.json.current.yaml.replace("rx_pin: GPIO16", "rx_pin: GPIO17").replace("tx_pin: GPIO17", "tx_pin: GPIO16");
+  const put = await call("PUT", "/api/devices/legacy-radar51/yaml", { cookie: staffCookie, body: { yaml: edited, note: "RX/TX inversés" } });
+  assert.equal(put.status, 200, put.text);
+  assert.equal(put.json.version, 2);
+  assert.equal(put.json.model.buses[0].pins.find((p) => p.key === "rx_pin").gpio, 17);
+  const same = await call("PUT", "/api/devices/legacy-radar51/yaml", { cookie: staffCookie, body: { yaml: edited } });
+  assert.equal(same.json.created, false);
+  const bad = await call("PUT", "/api/devices/legacy-radar51/yaml", { cookie: staffCookie, body: { yaml: "esphome: [x\n" } });
+  assert.equal(bad.status, 400);
+  // La fiche et meta.esphomeYaml suivent la version courante.
+  const desk = await call("GET", "/api/devices/legacy-radar51/desk", { cookie: staffCookie });
+  assert.equal(desk.json.yamlVersion, 2);
+  assert.match(desk.json.esphomeYaml, /rx_pin: GPIO17/);
+  // PATCH meta.esphomeYaml (éditeur de la fiche) → version 3 ; restauration de la 1 → version 4.
+  await call("PATCH", "/api/devices/legacy-radar51", { cookie: staffCookie, body: { meta: { esphomeYaml: edited + "\n# note\n" } } });
+  const list = await call("GET", "/api/devices/legacy-radar51/yaml", { cookie: staffCookie });
+  assert.deepEqual(list.json.versions.map((v) => v.version), [3, 2, 1]);
+  const restored = await call("POST", "/api/devices/legacy-radar51/yaml/1/restore", { cookie: staffCookie });
+  assert.equal(restored.json.version, 4);
+  assert.match(restored.json.current.yaml, /rx_pin: GPIO16/);
+  const v1 = await call("GET", "/api/devices/legacy-radar51/yaml/1", { cookie: staffCookie });
+  assert.equal(v1.json.version, 1);
+});
+
+await test("Nouvel appareil : YAML version 1 dès la création", async () => {
+  const r = await call("POST", "/api/devices", { cookie: staffCookie, body: { name: "Serre", profile: "custom", meta: { purposeId: "custom", componentIds: ["wifi", "bme280", "i2c_bus"] } } });
+  assert.equal(r.status, 200, r.text);
+  const y = await call("GET", `/api/devices/${r.json.id}/yaml`, { cookie: staffCookie });
+  assert.equal(y.json.current.version, 1);
+  assert.ok(y.json.model.buses.some((b) => b.kind === "i2c"));
+});
+
 console.log(`\n${passed} test(s) réussi(s)${process.exitCode ? " — des échecs" : ""}.`);
 process.exit(process.exitCode || 0);

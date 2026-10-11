@@ -1,3 +1,4 @@
+import { currentDeviceYaml } from "./device-yaml.mjs";
 import { db, ensureDeviceToken, ensureTurso, findDeviceRow, listBusNodes, listTelemetry } from "./turso-store.mjs";
 
 function parseJson(value, fallback) {
@@ -26,6 +27,7 @@ export async function readDeviceDesk(id) {
   const bus = await listBusNodes(fresh.id);
   const wifi = parseJson(fresh.wifi, null);
   if (wifi && typeof wifi === "object") delete wifi.password;
+  const yamlCurrent = await currentDeviceYaml(String(fresh.id)).catch(() => null);
   const lastSeen = fresh.last_seen_at ? String(fresh.last_seen_at) : null;
   return {
     id: String(fresh.id),
@@ -60,6 +62,9 @@ export async function readDeviceDesk(id) {
     componentIds: Array.isArray(meta.componentIds) ? meta.componentIds.map(String) : null,
     pins: meta.pins && typeof meta.pins === "object" ? meta.pins : null,
     board: typeof meta.board === "string" ? meta.board : null,
-    esphomeYaml: typeof meta.esphomeYaml === "string" ? meta.esphomeYaml : "",
+    esphomeYaml: yamlCurrent?.yaml || (typeof meta.esphomeYaml === "string" ? meta.esphomeYaml : ""),
+    yamlVersion: yamlCurrent?.version ?? null,
+    yamlSource: yamlCurrent?.source ?? null,
+    yamlUpdatedAt: yamlCurrent?.createdAt ?? null,
   };
 }

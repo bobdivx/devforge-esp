@@ -345,6 +345,7 @@ export function EspCreateWizard() {
           profile,
           chip: board === "ESP8266" ? "esp8266" : "esp32",
           meta: currentMeta(yamlText),
+          yamlSource: "wizard",
         }),
       });
       setDevice(saved);

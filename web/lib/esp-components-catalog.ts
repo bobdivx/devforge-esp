@@ -161,23 +161,36 @@ sensor:
     capabilities: ["presence", "distance", "tracking", "multi_target", "speed", "angle"],
     boards: ["esp32", "esp32-s2", "esp32-s3", "esp32-c3"],
     yamlTemplate: `
-# Débit vérifié : 115200 (certains modules : 256000). Protocole compatible composant ld2450.
+# Pas de composant natif ESPHome : composant externe DevForge (components/ld2451 du dépôt).
+# Débit vérifié : 115200 (certains modules : 256000).
+external_components:
+  - source: github://bobdivx/devforge-esp@main
+    components: [ld2451]
+
 uart:
+  id: uart_ld2451
   tx_pin: GPIO17
   rx_pin: GPIO16
   baud_rate: 115200
 
-ld2450:
+ld2451:
+  id: radar
+  uart_id: uart_ld2451
 
 binary_sensor:
-  - platform: ld2450
+  - platform: ld2451
     has_target:
       name: "Radar - Présence"
 
 sensor:
-  - platform: ld2450
+  - platform: ld2451
     target_count:
       name: "Radar - Cibles"
+    target_1:
+      distance:
+        name: "Radar - Distance"
+      speed:
+        name: "Radar - Vitesse"
 `,
     arduinoLibrary: "LD2451 (inclus dans firmware DevForge)",
     datasheet: "https://drive.google.com/file/d/1CYgZTaL4ab7rtGJjfAFKnTUZW3EpU28J",

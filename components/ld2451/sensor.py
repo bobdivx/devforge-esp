@@ -1,0 +1,58 @@
+import esphome.codegen as cg
+from esphome.components import sensor
+import esphome.config_validation as cv
+from esphome.const import (
+    CONF_DISTANCE,
+    CONF_SPEED,
+    CONF_ANGLE,
+    DEVICE_CLASS_DISTANCE,
+    DEVICE_CLASS_SPEED,
+    STATE_CLASS_MEASUREMENT,
+    UNIT_METER,
+    UNIT_DEGREES,
+)
+
+from . import CONF_LD2451_ID, LD2451Component
+
+DEPENDENCIES = ["ld2451"]
+CONF_TARGET_COUNT = "target_count"
+UNIT_METER_PER_SECOND = "m/s"
+MAX_TARGETS = 3
+
+TARGET_SCHEMA = cv.Schema(
+    {
+        cv.Optional(CONF_DISTANCE): sensor.sensor_schema(
+            unit_of_measurement=UNIT_METER, accuracy_decimals=2, device_class=DEVICE_CLASS_DISTANCE, state_class=STATE_CLASS_MEASUREMENT
+        ),
+        cv.Optional(CONF_SPEED): sensor.sensor_schema(
+            unit_of_measurement=UNIT_METER_PER_SECOND, accuracy_decimals=2, device_class=DEVICE_CLASS_SPEED, state_class=STATE_CLASS_MEASUREMENT
+        ),
+        cv.Optional(CONF_ANGLE): sensor.sensor_schema(
+            unit_of_measurement=UNIT_DEGREES, accuracy_decimals=0, state_class=STATE_CLASS_MEASUREMENT
+        ),
+    }
+)
+
+CONFIG_SCHEMA = cv.Schema(
+    {
+        cv.GenerateID(CONF_LD2451_ID): cv.use_id(LD2451Component),
+        cv.Optional(CONF_TARGET_COUNT): sensor.sensor_schema(accuracy_decimals=0, state_class=STATE_CLASS_MEASUREMENT, icon="mdi:account-group"),
+        **{cv.Optional(f"target_{i + 1}"): TARGET_SCHEMA for i in range(MAX_TARGETS)},
+    }
+)
+
+
+async def to_code(config):
+    hub = await cg.get_variable(config[CONF_LD2451_ID])
+    if CONF_TARGET_COUNT in config:
+        cg.add(hub.set_target_count_sensor(await sensor.new_sensor(config[CONF_TARGET_COUNT])))
+    for i in range(MAX_TARGETS):
+        target = config.get(f"target_{i + 1}")
+        if not target:
+            continue
+        if CONF_DISTANCE in target:
+            cg.add(hub.set_distance_sensor(i, await sensor.new_sensor(target[CONF_DISTANCE])))
+        if CONF_SPEED in target:
+            cg.add(hub.set_speed_sensor(i, await sensor.new_sensor(target[CONF_SPEED])))
+        if CONF_ANGLE in target:
+            cg.add(hub.set_angle_sensor(i, await sensor.new_sensor(target[CONF_ANGLE])))

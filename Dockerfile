@@ -12,7 +12,7 @@ RUN npm ci || npm install
 COPY . .
 # Force rebuild: firmware 2.3.0-ld2451 (1,174,672 bytes, SHA 5d14fe9)
 RUN echo "Firmware 2.3.0-ld2451 SHA 5d14fe9" > /tmp/firmware-version.txt
-RUN npx astro build
+RUN node scripts/build-shared.mjs && npx astro build
 # Statique : dist/. Serveur Astro : dist/client. Le lab sert une racine plate.
 RUN mkdir -p /site \
   && if [ -f dist/client/index.html ] || [ -d dist/client/accueil ]; then cp -a dist/client/. /site/; \

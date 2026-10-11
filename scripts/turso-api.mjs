@@ -3,6 +3,16 @@ import { join } from "node:path";
 import { handleLegacyRedirect } from "./legacy-redirects.mjs";
 import { forgetMqttStatus } from "./mqtt-probe.mjs";
 import { readDeviceDesk } from "./device-detail.mjs";
+import {
+  currentDeviceYaml,
+  ensureDeviceYaml,
+  ensureYamlMigrated,
+  getDeviceYamlVersion,
+  listDeviceYamlVersions,
+  modelSummary,
+  saveDeviceYaml,
+  yamlForLegacyDevice,
+} from "./device-yaml.mjs";
 import { callDevice, detectCandidates, hostOf, isAllowedNativePath, resolvePrivateHost } from "./device-native.mjs";
 import {
   createFirstAdmin,
@@ -138,6 +148,32 @@ function assertDeviceAccess(session, row) {
     const error = new Error("Accès refusé à cet appareil.");
     error.status = 403;
     throw error;
+  }
+}
+
+/** Un YAML ESPHome reçu dans meta (assistant, éditeur) devient une nouvelle version. */
+async function versionYamlFromMeta(deviceId, body, session) {
+  const yaml = body?.meta?.esphomeYaml;
+  if (!deviceId || typeof yaml !== "string" || !yaml.trim()) return;
+  try {
+    await saveDeviceYaml(String(deviceId), yaml, { source: body.yamlSource === "wizard" ? "wizard" : "editor", userId: session?.user?.id || null, validate: false });
+  } catch (err) {
+    console.error(`[device-yaml] version : ${err instanceof Error ? err.message : err}`);
+  }
+}
+
+/** Tout nouvel appareil naît avec un YAML ESPHome (fourni par l'assistant, sinon généré). */
+async function initialDeviceYaml(deviceId, body, session) {
+  if (!deviceId) return;
+  if (typeof body?.meta?.esphomeYaml === "string" && body.meta.esphomeYaml.trim()) {
+    await versionYamlFromMeta(deviceId, { ...body, yamlSource: "wizard" }, session);
+    return;
+  }
+  try {
+    const row = await findDeviceRow(String(deviceId));
+    if (row) await saveDeviceYaml(String(deviceId), yamlForLegacyDevice(row).yaml, { source: "wizard", note: "Création", userId: session?.user?.id || null, validate: false });
+  } catch (err) {
+    console.error(`[device-yaml] création : ${err instanceof Error ? err.message : err}`);
   }
 }
 
@@ -375,19 +411,17 @@ async function routeTurso(req, res, next) {
     }
 
     if (path === "/api/devices" && method === "POST") {
-      await requireFleetSession(req);
+      const session = await requireFleetSession(req);
       const body = await readJson(req);
-      json(
-        res,
-        200,
-        await addDevice({
-          name: body.name,
-          profile: body.profile,
-          chip: body.chip,
-          projectId: body.projectId,
-          meta: sanitizeSetupMeta(body.meta),
-        }),
-      );
+      const created = await addDevice({
+        name: body.name,
+        profile: body.profile,
+        chip: body.chip,
+        projectId: body.projectId,
+        meta: sanitizeSetupMeta(body.meta),
+      });
+      await initialDeviceYaml(created?.id, body, session);
+      json(res, 200, created);
       return;
     }
 
@@ -505,9 +539,61 @@ async function routeTurso(req, res, next) {
       return;
     }
 
+    // YAML ESPHome versionné (source unique de vérité de l'appareil)
+    const yamlRoute = path.match(/^\/api\/devices\/([^/]+)\/yaml(?:\/(\d+)(\/restore)?)?$/);
+    if (yamlRoute) {
+      const session = await requireFleetSession(req);
+      const row = await findDeviceRow(decodeURIComponent(yamlRoute[1]));
+      if (!row) {
+        json(res, 404, { error: "Appareil inconnu." });
+        return;
+      }
+      assertDeviceAccess(session, row);
+      await ensureYamlMigrated();
+      await ensureDeviceYaml(row);
+      const deviceId = String(row.id);
+      const userId = session?.user?.id || null;
+      if (!yamlRoute[2] && method === "GET") {
+        const current = await currentDeviceYaml(deviceId);
+        json(res, 200, { current, versions: await listDeviceYamlVersions(deviceId), model: current ? modelSummary(current.yaml) : null });
+        return;
+      }
+      if (!yamlRoute[2] && method === "PUT") {
+        const body = await readJson(req);
+        const saved = await saveDeviceYaml(deviceId, body.yaml, { source: String(body.source || "editor"), note: body.note, userId });
+        const current = await currentDeviceYaml(deviceId);
+        json(res, 200, { ...saved, current, model: modelSummary(current?.yaml || "") });
+        return;
+      }
+      if (yamlRoute[2] && !yamlRoute[3] && method === "GET") {
+        const version = await getDeviceYamlVersion(deviceId, yamlRoute[2]);
+        if (!version) {
+          json(res, 404, { error: "Version inconnue." });
+          return;
+        }
+        json(res, 200, version);
+        return;
+      }
+      if (yamlRoute[2] && yamlRoute[3] && method === "POST") {
+        const version = await getDeviceYamlVersion(deviceId, yamlRoute[2]);
+        if (!version) {
+          json(res, 404, { error: "Version inconnue." });
+          return;
+        }
+        const saved = await saveDeviceYaml(deviceId, version.yaml, { source: "editor", note: `Restauration de la version ${version.version}`, userId, validate: false });
+        json(res, 200, { ...saved, current: await currentDeviceYaml(deviceId) });
+        return;
+      }
+      json(res, 405, { error: "Méthode non autorisée." });
+      return;
+    }
+
     const desk = path.match(/^\/api\/devices\/([^/]+)\/desk$/);
     if (desk && method === "GET") {
       await requireFleetSession(req);
+      await ensureYamlMigrated().catch(() => {});
+      const deskRow = await findDeviceRow(decodeURIComponent(desk[1]));
+      if (deskRow) await ensureDeviceYaml(deskRow).catch(() => {});
       json(res, 200, await readDeviceDesk(decodeURIComponent(desk[1])));
       return;
     }
@@ -519,9 +605,11 @@ async function routeTurso(req, res, next) {
       return;
     }
     if (oneFleetDevice && method === "PATCH") {
-      await requireFleetSession(req);
+      const session = await requireFleetSession(req);
       const body = await readJson(req);
-      json(res, 200, await updateDevice(decodeURIComponent(oneFleetDevice[1]), body));
+      const updated = await updateDevice(decodeURIComponent(oneFleetDevice[1]), body);
+      await versionYamlFromMeta(updated?.id, body, session);
+      json(res, 200, updated);
       return;
     }
     const fleetTelemetry = path.match(/^\/api\/devices\/([^/]+)\/telemetry$/);
@@ -762,7 +850,9 @@ async function routeTurso(req, res, next) {
       if (oneDevice && method === "PATCH") {
         const body = await readJson(req);
         if (body.name != null) text(body.name, "Le nom", 80);
-        json(res, 200, await updateDevice(decodeURIComponent(oneDevice[1]), body));
+        const updated = await updateDevice(decodeURIComponent(oneDevice[1]), body);
+        await versionYamlFromMeta(updated?.id, body, null);
+        json(res, 200, updated);
         return;
       }
       if (oneDevice && method === "DELETE") {
