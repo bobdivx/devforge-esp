@@ -214,9 +214,9 @@ async function migrate() {
   await seedSpaces(connection);
   await ensureIntegrations(connection);
   await ensureEsphomeCatalog(connection);
-  await seedEsphomeCatalogIfEmpty(connection);
   startLive();
 }
+
 
 async function ensureIntegrations(connection) {
   for (const column of ["ha_url TEXT", "ha_token TEXT"]) {
@@ -237,9 +237,7 @@ async function seedEsphomeCatalogIfEmpty(connection) {
       console.log("📦 Catalogue ESPHome vide, import depuis data/esphome-catalog.json...");
       const { syncCatalog } = await import("./sync-esphome-catalog.mjs");
       const result = await syncCatalog();
-      console.log(`✅ ${result.devices} appareils, ${result.components} composants importés au démarrage`);
-    } else {
-      console.log(`📦 Catalogue ESPHome : ${devicesCount} appareils déjà présents`);
+      console.log(`✅ ${result.devices} appareils, ${result.components} composants importés`);
     }
   } catch (error) {
     console.error("⚠️  Import catalogue ESPHome échoué:", error.message);
@@ -247,40 +245,21 @@ async function seedEsphomeCatalogIfEmpty(connection) {
 }
 
 async function ensureEsphomeCatalog(connection) {
-  // Toujours recréer les tables pour garantir le bon schéma
-  console.log("📦 ESPHome: vérification/recréation schéma...");
-  await migrateEsphomeTables(connection);
-}
-
-async function checkEsphomeSchemaMigration(connection) {
+  // Migration : recréer les tables si elles ont une ancienne structure sans slug
   try {
-    // Essayer de sélectionner la colonne slug
-    await connection.execute("SELECT slug FROM esphome_components LIMIT 1");
-    // Si réussit, schéma OK
-    return false;
+    const result = await connection.execute("SELECT slug FROM esphome_components LIMIT 1");
   } catch (error) {
     if (error.message && error.message.includes("no column named slug")) {
-      console.log("⚠️  Ancienne structure esphome détectée (sans slug)");
-      return true;
+      console.log("📦 Migration ESPHome: recréation des tables (ancien schéma détecté)");
+      await connection.executeMultiple(`
+        DROP TABLE IF EXISTS esphome_device_components;
+        DROP TABLE IF EXISTS esphome_components;
+        DROP TABLE IF EXISTS esphome_compile_jobs;
+        DROP TABLE IF EXISTS esphome_devices;
+      `);
     }
-    // Table n'existe pas encore, pas de migration
-    return false;
   }
-}
-
-async function migrateEsphomeTables(connection) {
-  console.log("  🗑️  Suppression anciennes tables ESPHome...");
   
-  // Supprimer TOUTES les tables (ancien schéma incompatible)
-  await connection.executeMultiple(`
-    DROP TABLE IF EXISTS esphome_device_components;
-    DROP TABLE IF EXISTS esphome_compile_jobs;
-    DROP TABLE IF EXISTS esphome_components;
-    DROP TABLE IF EXISTS esphome_devices;
-  `);
-  console.log("  ✓ Anciennes tables supprimées");
-  
-  // Recréer avec nouveau schéma
   await connection.executeMultiple(`
     CREATE TABLE IF NOT EXISTS esphome_devices (
       id TEXT PRIMARY KEY,
@@ -346,7 +325,6 @@ async function migrateEsphomeTables(connection) {
     CREATE INDEX IF NOT EXISTS esphome_compile_jobs_device ON esphome_compile_jobs (device_id);
     CREATE INDEX IF NOT EXISTS esphome_compile_jobs_user ON esphome_compile_jobs (user_id);
   `);
-  console.log("  ✓ Tables recréées avec nouveau schéma");
 }
 
 async function seedSpaces(connection) {
