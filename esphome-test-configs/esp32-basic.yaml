@@ -1,7 +1,10 @@
 esphome:
   name: esp32-basic
-  platform: ESP32
+
+esp32:
   board: esp32dev
+  framework:
+    type: arduino
 
 wifi:
   ssid: !secret wifi_ssid
