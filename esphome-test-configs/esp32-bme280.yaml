@@ -1,0 +1,39 @@
+esphome:
+  name: test_esp32_bme280
+  platform: ESP32
+  board: esp32dev
+
+wifi:
+  ssid: "Test-Network"
+  password: "test1234"
+  ap:
+    ssid: "DevForge Fallback"
+    password: "devforge123"
+
+logger:
+
+api:
+  password: "devforge"
+
+ota:
+  password: "devforge"
+
+web_server:
+  port: 80
+
+# Capteur BME280 I2C
+i2c:
+  sda: 21
+  scl: 22
+  scan: true
+
+sensor:
+  - platform: bme280
+    temperature:
+      name: "Température"
+    pressure:
+      name: "Pression"
+    humidity:
+      name: "Humidité"
+    address: 0x76
+    update_interval: 60s

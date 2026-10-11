@@ -1,0 +1,30 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import CatalogSyncAdmin from "../../islands/CatalogSyncAdmin";
+---
+
+<BaseLayout title="Admin • Catalogue ESPHome">
+  <div class="container mx-auto px-4 py-8">
+    <div class="mb-8">
+      <h1 class="text-3xl font-bold mb-2">Catalogue ESPHome</h1>
+      <p class="opacity-70">Gestion du catalogue d'appareils et composants</p>
+    </div>
+
+    <CatalogSyncAdmin client:load />
+
+    <div class="mt-8">
+      <div class="card bg-base-100 shadow-lg">
+        <div class="card-body">
+          <h2 class="card-title">ℹ️ Information</h2>
+          <ul class="list-disc list-inside space-y-2 text-sm">
+            <li>Le catalogue est synchronisé depuis <a href="https://github.com/esphome/esphome-devices" target="_blank" class="link">esphome-devices</a> (GPL-3.0)</li>
+            <li>Environ 786 appareils disponibles</li>
+            <li>La synchronisation prend 5-10 minutes</li>
+            <li>Les données sont stockées dans Turso</li>
+            <li>Chaque fiche affiche l'attribution et le lien source</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</BaseLayout>
