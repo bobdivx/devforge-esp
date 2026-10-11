@@ -21,7 +21,9 @@ async function syncCatalogFromJSON() {
   }
   
   console.log("📥 Chargement du catalogue...");
-  const catalogData = JSON.parse(readFileSync(CATALOG_JSON, "utf-8"));
+  const raw = readFileSync(CATALOG_JSON, "utf-8");
+  console.log(`📄 Fichier : ${CATALOG_JSON} (${(raw.length / 1024 / 1024).toFixed(2)} MB)`);
+  const catalogData = JSON.parse(raw);
   const { devices, components, version } = catalogData;
   
   console.log(`📦 ${devices.length} appareils, ${components.length} composants (version ${version})`);
