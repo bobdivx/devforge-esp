@@ -7,25 +7,31 @@ from esphome.const import (
     CONF_ANGLE,
     DEVICE_CLASS_DISTANCE,
     DEVICE_CLASS_SPEED,
+    ENTITY_CATEGORY_DIAGNOSTIC,
     STATE_CLASS_MEASUREMENT,
+    STATE_CLASS_TOTAL_INCREASING,
     UNIT_METER,
     UNIT_DEGREES,
+    UNIT_KILOMETER_PER_HOUR,
 )
 
 from . import CONF_LD2451_ID, LD2451Component
 
 DEPENDENCIES = ["ld2451"]
 CONF_TARGET_COUNT = "target_count"
-UNIT_METER_PER_SECOND = "m/s"
+CONF_BYTES_RECEIVED = "bytes_received"
+CONF_FRAMES_VALID = "frames_valid"
+CONF_FRAMES_INVALID = "frames_invalid"
 MAX_TARGETS = 3
 
 TARGET_SCHEMA = cv.Schema(
     {
+        # Résolution du radar : 1 m, 1 km/h, 1°.
         cv.Optional(CONF_DISTANCE): sensor.sensor_schema(
-            unit_of_measurement=UNIT_METER, accuracy_decimals=2, device_class=DEVICE_CLASS_DISTANCE, state_class=STATE_CLASS_MEASUREMENT
+            unit_of_measurement=UNIT_METER, accuracy_decimals=0, device_class=DEVICE_CLASS_DISTANCE, state_class=STATE_CLASS_MEASUREMENT
         ),
         cv.Optional(CONF_SPEED): sensor.sensor_schema(
-            unit_of_measurement=UNIT_METER_PER_SECOND, accuracy_decimals=2, device_class=DEVICE_CLASS_SPEED, state_class=STATE_CLASS_MEASUREMENT
+            unit_of_measurement=UNIT_KILOMETER_PER_HOUR, accuracy_decimals=0, device_class=DEVICE_CLASS_SPEED, state_class=STATE_CLASS_MEASUREMENT
         ),
         cv.Optional(CONF_ANGLE): sensor.sensor_schema(
             unit_of_measurement=UNIT_DEGREES, accuracy_decimals=0, state_class=STATE_CLASS_MEASUREMENT
@@ -33,11 +39,22 @@ TARGET_SCHEMA = cv.Schema(
     }
 )
 
+
+def _counter(icon):
+    return sensor.sensor_schema(
+        accuracy_decimals=0, state_class=STATE_CLASS_TOTAL_INCREASING, entity_category=ENTITY_CATEGORY_DIAGNOSTIC, icon=icon
+    )
+
+
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(CONF_LD2451_ID): cv.use_id(LD2451Component),
         cv.Optional(CONF_TARGET_COUNT): sensor.sensor_schema(accuracy_decimals=0, state_class=STATE_CLASS_MEASUREMENT, icon="mdi:account-group"),
         **{cv.Optional(f"target_{i + 1}"): TARGET_SCHEMA for i in range(MAX_TARGETS)},
+        # Diagnostic UART, publié toutes les 10 s.
+        cv.Optional(CONF_BYTES_RECEIVED): _counter("mdi:swap-horizontal"),
+        cv.Optional(CONF_FRAMES_VALID): _counter("mdi:check-circle-outline"),
+        cv.Optional(CONF_FRAMES_INVALID): _counter("mdi:alert-circle-outline"),
     }
 )
 
@@ -56,3 +73,9 @@ async def to_code(config):
             cg.add(hub.set_speed_sensor(i, await sensor.new_sensor(target[CONF_SPEED])))
         if CONF_ANGLE in target:
             cg.add(hub.set_angle_sensor(i, await sensor.new_sensor(target[CONF_ANGLE])))
+    if CONF_BYTES_RECEIVED in config:
+        cg.add(hub.set_bytes_received_sensor(await sensor.new_sensor(config[CONF_BYTES_RECEIVED])))
+    if CONF_FRAMES_VALID in config:
+        cg.add(hub.set_frames_valid_sensor(await sensor.new_sensor(config[CONF_FRAMES_VALID])))
+    if CONF_FRAMES_INVALID in config:
+        cg.add(hub.set_frames_invalid_sensor(await sensor.new_sensor(config[CONF_FRAMES_INVALID])))

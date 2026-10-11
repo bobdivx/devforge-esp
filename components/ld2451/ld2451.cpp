@@ -1,138 +1,284 @@
 #include "ld2451.h"
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
-#include <cstring>
 #include <cmath>
+#include <cstdio>
 
 namespace esphome {
 namespace ld2451 {
 
 static const char *const TAG = "ld2451";
+static const uint32_t REPORT_INTERVAL_MS = 10000;
+static const uint32_t SILENCE_MS = 5000;
+static const uint32_t ACK_TIMEOUT_MS = 500;
+static const uint8_t CFG_ATTEMPTS = 3;
+static const uint32_t CFG_RETRY_MS = 60000;
+static const size_t MAX_BYTES_PER_LOOP = 512;
+
+static const char *direction_text(uint8_t d) {
+  switch (d) {
+    case 0: return "s'éloigne seulement";
+    case 1: return "approche seulement";
+    case 2: return "les deux sens";
+    default: return "?";
+  }
+}
 
 void LD2451Component::setup() {
-  if (this->presence_profile_) this->apply_presence_profile_();
+  uint32_t now = millis();
+  this->last_report_ = now;
+  this->last_byte_ms_ = now;
+  // Profil envoyé dès les premiers octets du radar ; sinon tenté quand même après 3 s
+  // (le radar peut recevoir sans que sa sortie TX arrive jusqu'à l'ESP).
+  if (this->presence_profile_) this->schedule_profile_(3000);
 }
 
 void LD2451Component::dump_config() {
-  ESP_LOGCONFIG(TAG, "HLK-LD2451 (DevForge) : profil présence %s", YESNO(this->presence_profile_));
-  this->check_uart_settings(115200);
-}
-
-void LD2451Component::send_(const uint8_t *data, size_t len) {
-  this->write_array(data, len);
-  this->flush();
-  delay(50);  // NOLINT
-}
-
-// Mêmes trames que radarSetPresenceProfile() du firmware maison.
-void LD2451Component::apply_presence_profile_() {
-  static const uint8_t ENTER[] = {0xFF, 0x00, 0x01, 0x00, 0x00, 0x01, 0x0F, 0x00, 0x11, 0xF0};
-  static const uint8_t MAX_DIST[] = {0xFF, 0x00, 0x07, 0x00, 0x02, 0x00, 0x64, 0x6D, 0x0F, 0xD9, 0xF0};
-  static const uint8_t DIRECTION[] = {0xFF, 0x00, 0x08, 0x00, 0x01, 0x02, 0x0F, 0x00, 0x0C, 0xF0};
-  static const uint8_t MIN_SPEED[] = {0xFF, 0x00, 0x09, 0x00, 0x02, 0x00, 0x00, 0x0B, 0x0F, 0x16, 0xF0};
-  static const uint8_t EXIT[] = {0xFF, 0x00, 0x02, 0x00, 0x00, 0x02, 0x0F, 0x00, 0x13, 0xF0};
-  this->send_(ENTER, sizeof(ENTER));
-  this->send_(MAX_DIST, sizeof(MAX_DIST));
-  this->send_(DIRECTION, sizeof(DIRECTION));
-  this->send_(MIN_SPEED, sizeof(MIN_SPEED));
-  this->send_(EXIT, sizeof(EXIT));
-  ESP_LOGI(TAG, "Profil présence appliqué (portée 10 m, deux sens, vitesse min 0)");
+  ESP_LOGCONFIG(TAG, "HLK-LD2451 (DevForge, protocole HLK V1.03)");
+  ESP_LOGCONFIG(TAG, "  Profil appliqué au démarrage : %s", YESNO(this->presence_profile_));
+  if (this->presence_profile_) {
+    ESP_LOGCONFIG(TAG, "  Portée max : %u m, sens : %s, vitesse min : %u km/h, maintien sans cible : %u s",
+                  this->max_distance_, direction_text(this->direction_), this->min_speed_, this->no_target_delay_);
+    if (this->set_sensitivity_)
+      ESP_LOGCONFIG(TAG, "  Déclenchements : %u, seuil SNR : %u", this->trigger_count_, this->snr_threshold_);
+  }
 }
 
 void LD2451Component::loop() {
-  while (this->available() && this->len_ < sizeof(this->buf_)) {
+  uint32_t now = millis();
+  size_t n = 0;
+  while (n < MAX_BYTES_PER_LOOP && this->available() > 0) {
     uint8_t b;
-    this->read_byte(&b);
-    this->buf_[this->len_++] = b;
-  }
-  this->parse_();
-  if (this->len_ >= sizeof(this->buf_)) this->len_ = 0;
-  // Plus de trame depuis 3 s : plus de cible.
-  if (this->last_count_ != 0 && this->last_frame_ != 0 && millis() - this->last_frame_ > 3000) {
-    this->handle_frame_(nullptr, 0);
-  }
-}
-
-void LD2451Component::parse_() {
-  for (;;) {
-    int start = -1;
-    for (int i = 0; i + 3 < this->len_; i++) {
-      if (this->buf_[i] == 0xF4 && this->buf_[i + 1] == 0xF3 && this->buf_[i + 2] == 0xF2 && this->buf_[i + 3] == 0xF1) {
-        start = i;
+    if (!this->read_byte(&b)) break;
+    n++;
+    this->last_bytes_[this->last_bytes_pos_] = b;
+    this->last_bytes_pos_ = (this->last_bytes_pos_ + 1) % LAST_BYTES;
+    switch (this->parser_.feed(b)) {
+      case Event::DATA:
+        this->frames_ok_++;
+        this->window_ok_++;
+        this->last_frame_ = now;
+        this->handle_frame_(&this->parser_.frame());
         break;
-      }
+      case Event::ACK:
+        this->frames_ok_++;
+        this->window_ok_++;
+        this->handle_ack_(this->parser_.ack());
+        break;
+      case Event::BAD:
+        this->frames_bad_++;
+        break;
+      case Event::NONE:
+        break;
     }
-    if (start < 0) {
-      if (this->len_ > 3) {
-        memmove(this->buf_, this->buf_ + this->len_ - 3, 3);
-        this->len_ = 3;
-      }
-      return;
+  }
+  if (n > 0) {
+    this->bytes_total_ += n;
+    this->window_bytes_ += n;
+    this->last_byte_ms_ = now;
+    if (this->silent_) {
+      this->silent_ = false;
+      ESP_LOGI(TAG, "Données UART reçues du radar");
+      // Premier contact ou reconnexion (radar rebranché / ré-alimenté) : on (ré)applique le profil.
+      if (this->presence_profile_ && this->cfg_state_ == CfgState::IDLE) this->schedule_profile_(500);
     }
-    if (start > 0) {
-      memmove(this->buf_, this->buf_ + start, this->len_ - start);
-      this->len_ -= start;
+  } else if (!this->silent_ && this->cfg_state_ == CfgState::IDLE && now - this->last_byte_ms_ > SILENCE_MS) {
+    this->silent_ = true;
+    ESP_LOGW(TAG, "Plus aucune donnée du radar depuis %u s (alimentation ou câblage ?)", (unsigned) (SILENCE_MS / 1000));
+  }
+
+  // Configuration non bloquante.
+  if (this->cfg_state_ == CfgState::WAIT_ACK && (int32_t) (now - this->cfg_deadline_) >= 0) {
+    if (++this->cfg_attempt_ < CFG_ATTEMPTS) {
+      ESP_LOGW(TAG, "Pas d'ACK du radar (commande 0x%04X), nouvel essai %u/%u", this->cfg_steps_[this->cfg_step_],
+               this->cfg_attempt_ + 1, CFG_ATTEMPTS);
+      this->cfg_step_ = 0;
+      this->cfg_read_count_ = 0;
+      this->send_step_();
+    } else {
+      this->fail_profile_("pas de réponse du radar (fil TX de l'ESP → RX du radar ?)");
     }
-    if (this->len_ < 10) return;
-    uint16_t len = this->buf_[4] | (this->buf_[5] << 8);
-    if (len > 200) {
-      this->frames_bad_++;
-      this->len_ = 0;
-      return;
-    }
-    uint16_t frame = 6 + len + 4;
-    if (this->len_ < frame) return;
-    const uint8_t *tail = this->buf_ + 6 + len;
-    if (tail[0] != 0xF8 || tail[1] != 0xF7 || tail[2] != 0xF6 || tail[3] != 0xF5) {
-      this->frames_bad_++;
-      memmove(this->buf_, this->buf_ + 4, this->len_ - 4);
-      this->len_ -= 4;
-      continue;
-    }
-    this->frames_ok_++;
-    this->last_frame_ = millis();
-    this->handle_frame_(this->buf_ + 6, len);
-    memmove(this->buf_, this->buf_ + frame, this->len_ - frame);
-    this->len_ -= frame;
+  }
+  if (this->cfg_pending_ && this->cfg_state_ == CfgState::IDLE && (int32_t) (now - this->cfg_due_) >= 0) {
+    this->cfg_pending_ = false;
+    this->start_profile_();
+  }
+
+  // Plus de trame depuis 3 s : plus de cible.
+  if (this->last_count_ > 0 && this->last_frame_ != 0 && now - this->last_frame_ > 3000) this->handle_frame_(nullptr);
+
+  if (now - this->last_report_ >= REPORT_INTERVAL_MS) {
+    this->last_report_ = now;
+    this->report_();
   }
 }
 
-void LD2451Component::handle_frame_(const uint8_t *payload, uint16_t len) {
-  // Publication limitée à 5 Hz, sauf changement du nombre de cibles.
-  int count = 0;
-  float dist[MAX_TARGETS] = {0}, speed[MAX_TARGETS] = {0}, angle[MAX_TARGETS] = {0};
-  bool approaching = false;
-  for (uint16_t offset = 0; payload != nullptr && offset + 13 <= len && count < 10; offset += 13) {
-    const uint8_t *t = payload + offset;
-    int16_t x = (int16_t) (t[0] | (t[1] << 8));
-    int16_t y = (int16_t) (t[2] | (t[3] << 8));
-    int16_t s = (int16_t) (t[4] | (t[5] << 8));
-    uint16_t d = t[6] | (t[7] << 8);
-    uint8_t dir = t[12];
-    if (count < MAX_TARGETS) {
-      dist[count] = d / 100.0f;
-      speed[count] = s / 100.0f;
-      angle[count] = atan2f((float) x, (float) y) * 57.29578f;
+void LD2451Component::report_() {
+  ESP_LOGI(TAG, "ld2451: %u octets (+%u en 10 s), ok=%u, bad=%u, cibles=%d", (unsigned) this->bytes_total_,
+           (unsigned) this->window_bytes_, (unsigned) this->frames_ok_, (unsigned) this->frames_bad_,
+           this->last_count_ < 0 ? 0 : this->last_count_);
+  if (this->window_bytes_ == 0) {
+    ESP_LOGW(TAG, "aucune donnée UART : vérifier le câblage TX→RX, le débit et l'alimentation 5 V");
+  } else if (this->window_ok_ == 0) {
+    ESP_LOGW(TAG, "octets reçus mais aucune trame LD2451 valide (derniers : %s) : débit incorrect (115200 attendu) ou bruit sur la ligne",
+             this->last_bytes_hex_().c_str());
+  }
+  this->window_bytes_ = 0;
+  this->window_ok_ = 0;
+#ifdef USE_SENSOR
+  if (this->bytes_sensor_ != nullptr) this->bytes_sensor_->publish_state(this->bytes_total_);
+  if (this->ok_sensor_ != nullptr) this->ok_sensor_->publish_state(this->frames_ok_);
+  if (this->bad_sensor_ != nullptr) this->bad_sensor_->publish_state(this->frames_bad_);
+#endif
+#ifdef USE_TEXT_SENSOR
+  if (this->last_bytes_text_ != nullptr) this->last_bytes_text_->publish_state(this->last_bytes_hex_());
+#endif
+}
+
+std::string LD2451Component::last_bytes_hex_() const {
+  if (this->bytes_total_ == 0) return "(aucun)";
+  uint8_t count = this->bytes_total_ < LAST_BYTES ? (uint8_t) this->bytes_total_ : LAST_BYTES;
+  std::string out;
+  out.reserve(count * 3);
+  char hex[4];
+  for (uint8_t i = 0; i < count; i++) {
+    uint8_t idx = (this->last_bytes_pos_ + LAST_BYTES - count + i) % LAST_BYTES;
+    snprintf(hex, sizeof(hex), i ? " %02X" : "%02X", this->last_bytes_[idx]);
+    out += hex;
+  }
+  return out;
+}
+
+// ─── Configuration (protocole HLK : FD FC FB FA | len | commande | valeur | 04 03 02 01) ──────────
+
+void LD2451Component::schedule_profile_(uint32_t delay_ms) {
+  this->cfg_pending_ = true;
+  this->cfg_due_ = millis() + delay_ms;
+}
+
+void LD2451Component::start_profile_() {
+  uint8_t n = 0;
+  this->cfg_steps_[n++] = CMD_ENABLE_CONFIG;
+  this->cfg_steps_[n++] = CMD_READ_DETECTION;  // réglage actuel (usine ou précédent), pour le journal
+  this->cfg_steps_[n++] = CMD_SET_DETECTION;
+  if (this->set_sensitivity_) this->cfg_steps_[n++] = CMD_SET_SENSITIVITY;
+  this->cfg_steps_[n++] = CMD_READ_DETECTION;  // relecture : preuve que le radar a pris le profil
+  this->cfg_steps_[n++] = CMD_END_CONFIG;
+  this->cfg_step_count_ = n;
+  this->cfg_step_ = 0;
+  this->cfg_attempt_ = 0;
+  this->cfg_read_count_ = 0;
+  ESP_LOGI(TAG, "Envoi du profil : portée %u m, %s, vitesse min %u km/h", this->max_distance_,
+           direction_text(this->direction_), this->min_speed_);
+  this->send_step_();
+}
+
+void LD2451Component::send_step_() {
+  uint16_t cmd = this->cfg_steps_[this->cfg_step_];
+  uint8_t value[4];
+  uint8_t len = 0;
+  if (cmd == CMD_ENABLE_CONFIG) {
+    value[len++] = 0x01;
+    value[len++] = 0x00;
+  } else if (cmd == CMD_SET_DETECTION) {
+    value[len++] = this->max_distance_;
+    value[len++] = this->direction_;
+    value[len++] = this->min_speed_;
+    value[len++] = this->no_target_delay_;
+  } else if (cmd == CMD_SET_SENSITIVITY) {
+    value[len++] = this->trigger_count_;
+    value[len++] = this->snr_threshold_;
+    value[len++] = 0x00;
+    value[len++] = 0x00;
+  }
+  uint8_t frame[16];
+  size_t size = build_command(frame, cmd, value, len);
+  this->write_array(frame, size);  // pas de flush ni de delay : la boucle n'est jamais bloquée
+  this->cfg_state_ = CfgState::WAIT_ACK;
+  this->cfg_deadline_ = millis() + ACK_TIMEOUT_MS;
+}
+
+void LD2451Component::next_step_() {
+  if (++this->cfg_step_ >= this->cfg_step_count_) {
+    this->cfg_state_ = CfgState::IDLE;
+    this->cfg_done_ = true;
+    ESP_LOGI(TAG, "Profil appliqué et confirmé par le radar");
+    return;
+  }
+  this->send_step_();
+}
+
+void LD2451Component::fail_profile_(const char *why) {
+  uint8_t frame[16];
+  size_t size = build_command(frame, CMD_END_CONFIG, nullptr, 0);
+  this->write_array(frame, size);  // au cas où le radar serait resté en mode configuration
+  this->cfg_state_ = CfgState::IDLE;
+  ESP_LOGW(TAG, "Profil non appliqué : %s. Nouvel essai dans %u s", why, (unsigned) (CFG_RETRY_MS / 1000));
+  this->set_config_status_(std::string("échec : ") + why);
+  this->schedule_profile_(CFG_RETRY_MS);
+}
+
+void LD2451Component::handle_ack_(const Ack &ack) {
+  if (this->cfg_state_ != CfgState::WAIT_ACK || ack.command != this->cfg_steps_[this->cfg_step_]) {
+    ESP_LOGD(TAG, "ACK inattendu : commande 0x%04X, statut %u", ack.command, ack.status);
+    return;
+  }
+  if (ack.status != 0) {
+    char why[48];
+    snprintf(why, sizeof(why), "commande 0x%04X refusée (statut %u)", ack.command, ack.status);
+    this->fail_profile_(why);
+    return;
+  }
+  if (ack.command == CMD_READ_DETECTION && ack.data_len >= 4) {
+    char text[96];
+    snprintf(text, sizeof(text), "portée %u m, %s, vitesse min %u km/h, maintien %u s", ack.data[0],
+             direction_text(ack.data[1]), ack.data[2], ack.data[3]);
+    bool after = this->cfg_read_count_++ > 0;
+    ESP_LOGI(TAG, "Réglage radar %s : %s", after ? "après" : "avant", text);
+    if (after) {
+      bool same = ack.data[0] == this->max_distance_ && ack.data[1] == this->direction_ && ack.data[2] == this->min_speed_;
+      if (!same) ESP_LOGW(TAG, "Le radar n'a pas gardé le profil demandé");
+      this->set_config_status_(std::string(same ? "OK : " : "différent : ") + text);
     }
-    if (dir == 1) approaching = true;
-    count++;
+  }
+  this->next_step_();
+}
+
+void LD2451Component::set_config_status_(const std::string &text) {
+#ifdef USE_TEXT_SENSOR
+  if (this->config_text_ != nullptr) this->config_text_->publish_state(text);
+#endif
+}
+
+// ─── Cibles ─────────────────────────────────────────────────────────────────────────────────
+
+void LD2451Component::handle_frame_(const Frame *frame) {
+  int count = frame == nullptr ? 0 : frame->count;
+  if (frame != nullptr && count > 0 && this->frames_logged_ < 5) {
+    this->frames_logged_++;
+    const Target &t = frame->targets[0];
+    ESP_LOGI(TAG, "Trame : %d cible(s), alarme=%s ; cible 1 : %d°, %u m, %u km/h, %s, SNR %u", count,
+             YESNO(frame->alarm), t.angle, t.distance, t.speed, t.approaching ? "approche" : "s'éloigne", t.snr);
   }
   uint32_t now = millis();
-  if (count == this->last_count_ && now - this->last_publish_ < 200) return;
+  // Publication limitée à 2 Hz, sauf changement du nombre de cibles.
+  if (count == this->last_count_ && now - this->last_publish_ < 500) return;
+  if (count != this->last_count_) ESP_LOGD(TAG, "Cibles : %d", count);
   this->last_publish_ = now;
   this->last_count_ = count;
 #ifdef USE_SENSOR
   if (this->target_count_ != nullptr) this->target_count_->publish_state(count);
   for (uint8_t i = 0; i < MAX_TARGETS; i++) {
     bool on = i < count;
-    if (this->distance_[i] != nullptr) this->distance_[i]->publish_state(on ? dist[i] : NAN);
-    if (this->speed_[i] != nullptr) this->speed_[i]->publish_state(on ? speed[i] : NAN);
-    if (this->angle_[i] != nullptr) this->angle_[i]->publish_state(on ? angle[i] : NAN);
+    const Target *t = on ? &frame->targets[i] : nullptr;
+    if (this->distance_[i] != nullptr) this->distance_[i]->publish_state(on ? (float) t->distance : NAN);
+    if (this->speed_[i] != nullptr) this->speed_[i]->publish_state(on ? (float) t->speed : NAN);
+    if (this->angle_[i] != nullptr) this->angle_[i]->publish_state(on ? (float) t->angle : NAN);
   }
 #endif
 #ifdef USE_BINARY_SENSOR
   if (this->has_target_ != nullptr) this->has_target_->publish_state(count > 0);
-  if (this->approaching_ != nullptr) this->approaching_->publish_state(approaching);
+  if (this->approaching_ != nullptr) this->approaching_->publish_state(frame != nullptr && frame->alarm);
 #endif
 }
 

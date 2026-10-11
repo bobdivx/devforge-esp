@@ -1,10 +1,10 @@
 # HLK-LD2451 Radar 24 GHz (véhicules : distance, vitesse, angle)
 #
 # ESPHome n'a pas de composant natif LD2451 (son protocole diffère du LD2450 :
-# trame F4 F3 F2 F1 … F8 F7 F6 F5, cibles de 13 octets). On utilise le composant externe
-# DevForge components/ld2451, qui reprend le décodage du firmware maison (dfesp.ino).
-# Débit : 115200 (vérifié sur le montage de Mathieu ; certains modules sont à 256000).
-# Si aucune trame n'arrive, échanger rx_pin et tx_pin (montage croisé).
+# trame F4 F3 F2 F1 | longueur | nb cibles | alarme | N × 5 octets | F8 F7 F6 F5, protocole HLK V1.03).
+# On utilise le composant externe DevForge components/ld2451.
+# Débit : 115200 (vérifié sur le montage de Mathieu).
+# Si « LD2451 octets reçus » reste à 0, vérifier le câblage croisé (TX radar → RX ESP) et le 5 V.
 
 esphome:
   name: esp32-ld2451
@@ -27,6 +27,7 @@ wifi:
     ssid: "ESP32-LD2451 Fallback"
 
 logger:
+  level: DEBUG
 
 api:
 
@@ -44,10 +45,14 @@ uart:
   baud_rate: 115200
   parity: NONE
   stop_bits: 1
+  rx_buffer_size: 1024
 
 ld2451:
   id: radar
   uart_id: uart_radar
+  max_distance: 100
+  direction: both
+  min_speed: 0
 
 binary_sensor:
   - platform: ld2451
@@ -67,6 +72,19 @@ sensor:
         name: Target 1 Speed
       angle:
         name: Target 1 Angle
+    bytes_received:
+      name: LD2451 Bytes Received
+    frames_valid:
+      name: LD2451 Frames Valid
+    frames_invalid:
+      name: LD2451 Frames Invalid
   - platform: wifi_signal
     name: "WiFi Signal"
     update_interval: 60s
+
+text_sensor:
+  - platform: ld2451
+    last_bytes:
+      name: LD2451 Last Bytes
+    radar_config:
+      name: LD2451 Radar Config
