@@ -652,7 +652,13 @@ async function routeTurso(req, res, next) {
     // ===== CATALOGUE ESPHOME =====
     
     if (path === "/api/esphome/catalog/stats" && method === "GET") {
-      json(res, 200, await getCatalogStats());
+      try {
+        const stats = await getCatalogStats();
+        json(res, 200, stats);
+      } catch (err) {
+        console.error("[ESPHome Stats Error]", err);
+        json(res, 500, { error: "Erreur lors de la récupération des statistiques", details: err.message });
+      }
       return;
     }
     
