@@ -194,6 +194,15 @@ async function migrate() {
       period_sec INTEGER NOT NULL,
       bench INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS wifi_secrets (
+      id TEXT PRIMARY KEY,
+      ssid TEXT NOT NULL,
+      password_encrypted TEXT NOT NULL,
+      priority INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS wifi_secrets_priority ON wifi_secrets (priority DESC);
   `);
   await connection.execute({
     sql: "INSERT OR IGNORE INTO device_settings (id, mqtt_host, mqtt_port, gpio, period_sec, bench) VALUES ('default', ?, ?, ?, ?, 0)",

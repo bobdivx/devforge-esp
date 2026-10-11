@@ -101,7 +101,7 @@ async function syncCatalog() {
       const sourceUrl = `https://github.com/esphome/esphome-devices/blob/main/${relativePath}`;
 
       const existing = await db().execute({
-        sql: "SELECT id FROM esphome_catalog WHERE slug = ?",
+        sql: "SELECT id FROM esphome_devices WHERE slug = ?",
         args: [slug],
       });
 
@@ -109,8 +109,8 @@ async function syncCatalog() {
 
       if (existing.rows.length > 0) {
         await db().execute({
-          sql: `UPDATE esphome_catalog 
-                SET name = ?, manufacturer = ?, device_type = ?, chip = ?, 
+          sql: `UPDATE esphome_devices 
+                SET name = ?, brand = ?, device_type = ?, chip = ?, 
                     image_url = ?, yaml_content = ?, source_url = ?, updated_at = ?
                 WHERE slug = ?`,
           args: [name, manufacturer, deviceType, chip, imageUrl, yamlContent, sourceUrl, now, slug],
@@ -119,8 +119,8 @@ async function syncCatalog() {
       } else {
         const id = `esphome-${randomUUID()}`;
         await db().execute({
-          sql: `INSERT INTO esphome_catalog 
-                (id, slug, name, manufacturer, device_type, chip, image_url, yaml_content, source_url, created_at, updated_at)
+          sql: `INSERT INTO esphome_devices 
+                (id, slug, name, brand, device_type, chip, image_url, yaml_content, source_url, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           args: [id, slug, name, manufacturer, deviceType, chip, imageUrl, yamlContent, sourceUrl, now, now],
         });
