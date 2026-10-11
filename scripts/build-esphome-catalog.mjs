@@ -131,13 +131,25 @@ async function main() {
       const content = readFileSync(filePath, "utf-8");
       const { meta, yamlContent, components } = parseFrontmatter(content);
       
-      const slug = filePath.split("/").pop().replace(".md", "");
+      // Extraire slug depuis le chemin: devices/sonoff-basic/index.md → sonoff-basic
+      const parts = filePath.split("/");
+      const devicesIndex = parts.indexOf("devices");
+      const slug = devicesIndex >= 0 && parts.length > devicesIndex + 1
+        ? parts[devicesIndex + 1]
+        : parts[parts.length - 1].replace(".md", "");
+      
       const name = meta.title || slug;
-      const brand = meta.brand || meta.manufacturer || "Unknown";
+      // Extraire marque depuis le nom (premier mot avant espace/tiret)
+      let brand = meta.brand || meta.manufacturer;
+      if (!brand && name) {
+        const firstWord = name.split(/[\s-]/)[0];
+        brand = firstWord.length > 2 ? firstWord : "Unknown";
+      }
+      brand = brand || "Unknown";
       const chip = (meta.board || "").toLowerCase().includes("esp8266") ? "esp8266" : "esp32";
       const deviceType = meta.type || "other";
       const imageUrl = meta.image || null;
-      const sourceUrl = `https://github.com/esphome/devices.esphome.io/blob/main/src/docs/devices/${slug}.md`;
+      const sourceUrl = `https://github.com/esphome/devices.esphome.io/blob/main/src/docs/devices/${slug}/index.md`;
       
       if (!name) continue;
       
