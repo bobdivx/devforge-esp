@@ -19,8 +19,10 @@ import {
   needsDallasFromComponents,
   profileFromComponents,
   suggestedGpio,
+  componentById,
 } from "../lib/esp-components";
 import { ESP_PURPOSES } from "../lib/esp-purposes";
+import { ConfigurationCards } from "./ConfigurationCards";
 import {
   detectHostOs,
   osLabel,
@@ -335,6 +337,11 @@ export function EspCreateWizard() {
   if (guard.loading) return <Loading label="Chargement…" />;
   if (guard.denied) return <Locked space="flotte" />;
 
+  const selectedComponents = componentIds
+    .filter(id => !['wifi', 'mqtt'].includes(id))
+    .map(componentById)
+    .filter(Boolean);
+
   return (
     <div class="esp-wizard">
       <nav class="flash-wizard__steps" aria-label="Étapes">
@@ -348,6 +355,19 @@ export function EspCreateWizard() {
           );
         })}
       </nav>
+
+      <ConfigurationCards
+        deviceName={deviceName || undefined}
+        boardId={board === "ESP32" ? "esp32-devkit-v1-30" : "esp8266-d1-mini"}
+        components={selectedComponents}
+        onBoardClick={() => setStep("board")}
+        onComponentClick={() => setStep("hardware")}
+        onComponentRemove={(component) => {
+          setComponentIds(prev => prev.filter(id => id !== component.id));
+        }}
+        onAddComponent={() => setStep("hardware")}
+        compact={false}
+      />
 
       <Banner message={error} />
 
