@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { randomBytes } from "node:crypto";
 import { handleLegacyRedirect } from "./legacy-redirects.mjs";
 import { forgetMqttStatus } from "./mqtt-probe.mjs";
 import { readDeviceDesk } from "./device-detail.mjs";
@@ -34,6 +35,7 @@ import {
 } from "./turso-identity.mjs";
 import {
   addDevice,
+  publicApiBase,
   addProject,
   checkedMqttTarget,
   deviceJournal,
@@ -256,6 +258,9 @@ function parseMeta(value) {
   }
 }
 
+/** Jetons de téléchargement OTA de migration (mémoire, courte durée). */
+const migrationGrants = new Map();
+
 function isApiPath(path) {
   return (
     path === "/api/health" ||
@@ -349,7 +354,7 @@ async function routeTurso(req, res, next) {
         mqttState: status.state,
         transport: status.transport,
         // Repère de déploiement (vérifiable sans session).
-        features: ["appareils", "wifi-networks", "provisioning", "esphome-yaml-wizard", "heartbeat", "native-relay", "detect", "firmware-2.3", "device-yaml", "esphome-reference", "esphome-native"],
+        features: ["appareils", "wifi-networks", "provisioning", "esphome-yaml-wizard", "heartbeat", "native-relay", "detect", "firmware-2.3", "device-yaml", "esphome-reference", "esphome-native", "migrate-esphome"],
       });
       return;
     }
@@ -490,6 +495,38 @@ async function routeTurso(req, res, next) {
       } catch (err) {
         json(res, 200, { ok: false, status: 0, ip, error: err instanceof Error && err.name === "TimeoutError" ? "La carte ne répond pas (délai dépassé)." : "Carte injoignable depuis le serveur." }, { "cache-control": "no-store" });
       }
+      return;
+    }
+
+    // « Migrer vers ESPHome » : ordre OTA MQTT au firmware maison, avec le binaire compilé du job.
+    const migrateOta = path.match(/^\/api\/devices\/([^/]+)\/migrate\/ota$/);
+    if (migrateOta && method === "POST") {
+      const session = await requireFleetSession(req);
+      const body = await readJson(req);
+      const row = await findDeviceRow(decodeURIComponent(migrateOta[1]));
+      if (!row) {
+        json(res, 404, { error: "Appareil inconnu." });
+        return;
+      }
+      assertDeviceAccess(session, row);
+      const { getCompileJob } = await import("./esphome-compiler.mjs");
+      const job = await getCompileJob(String(body.jobId || ""));
+      if (!job || !isJobDone(job.status) || job.device_id !== String(row.id)) {
+        json(res, 409, { error: "Compilez d’abord le YAML de cet appareil." });
+        return;
+      }
+      if (!existsSync(join(artifactsDir(), String(job.id), "firmware.bin"))) {
+        json(res, 409, { error: "Binaire de mise à jour absent." });
+        return;
+      }
+      const token = randomBytes(24).toString("base64url");
+      for (const [k, g] of migrationGrants) if (g.exp < Date.now()) migrationGrants.delete(k);
+      migrationGrants.set(token, { jobId: String(job.id), exp: Date.now() + 15 * 60 * 1000, uses: 0 });
+      const given = String(body.origin || "").replace(/\/+$/, "");
+      const origin = /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(given) ? given : publicApiBase();
+      const url = `${origin}/api/esphome/compile/${job.id}/ota/${token}.bin`;
+      const sent = await sendDeviceCmd(String(row.id), "ota", { url, chip: String(job.chip || row.chip || "esp32") });
+      json(res, 200, { ok: sent.ok, topic: sent.topic, url, expiresInMin: 15 }, { "cache-control": "no-store" });
       return;
     }
 
@@ -1105,6 +1142,29 @@ async function routeTurso(req, res, next) {
       return;
     }
     
+    // Migration OTA d'un appareil sous firmware maison : la carte télécharge elle-même le binaire
+    // ESPHome compilé, via une URL à jeton unique (15 min, 3 téléchargements max), sans session.
+    const otaDownload = path.match(/^\/api\/esphome\/compile\/([^/]+)\/ota\/([A-Za-z0-9_-]{20,64})\.bin$/);
+    if (otaDownload && method === "GET") {
+      const jobId = decodeURIComponent(otaDownload[1]);
+      const grant = migrationGrants.get(otaDownload[2]);
+      if (!grant || grant.jobId !== jobId || grant.exp < Date.now() || grant.uses >= 3) {
+        json(res, 404, { error: "Lien de mise à jour expiré." });
+        return;
+      }
+      grant.uses += 1;
+      const { readFileSync } = await import("node:fs");
+      const binPath = join(artifactsDir(), jobId, "firmware.bin");
+      if (!existsSync(binPath)) {
+        json(res, 404, { error: "Firmware introuvable." });
+        return;
+      }
+      const data = readFileSync(binPath);
+      res.writeHead(200, { "content-type": "application/octet-stream", "content-length": data.length, "cache-control": "no-store" });
+      res.end(data);
+      return;
+    }
+
     const firmwareBin = path.match(/^\/api\/esphome\/compile\/([^/]+)\/firmware\.bin$/);
     if (firmwareBin && method === "GET") {
       await requireAuthSession(req);

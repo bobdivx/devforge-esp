@@ -87,6 +87,8 @@ check_status "GET /api/devices/x/yaml sans session" 401 "$BASE_URL/api/devices/i
 check_status "PUT /api/devices/x/yaml sans session" 401 -X PUT -H "content-type: application/json" -d '{}' "$BASE_URL/api/devices/inconnu-test/yaml"
 check_status "GET /api/devices/x/esphome/stream sans session" 401 "$BASE_URL/api/devices/inconnu-test/esphome/stream"
 check_status "POST /api/devices/x/esphome/command sans session" 401 -X POST -H "content-type: application/json" -d '{}' "$BASE_URL/api/devices/inconnu-test/esphome/command"
+check_status "POST /api/devices/x/migrate/ota sans session" 401 -X POST -H "content-type: application/json" -d '{}' "$BASE_URL/api/devices/inconnu-test/migrate/ota"
+check_status "GET OTA de migration, jeton inconnu" 404 "$BASE_URL/api/esphome/compile/inconnu/ota/aaaaaaaaaaaaaaaaaaaaaaaa.bin"
 check_status "POST /api/esp-relay (relais ouvert supprimé)" 405 -X POST -H "content-type: application/json" -d '{"espUrl":"http://10.0.0.1","path":"/"}' "$BASE_URL/api/esp-relay"
 
 echo ""

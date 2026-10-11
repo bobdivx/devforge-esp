@@ -407,5 +407,42 @@ await test("API native ESPHome : flux SSE protégé, session Noise, entités, é
   srv.close();
 });
 
+await test("Migrer vers ESPHome : radar51 reste en MQTT, OTA à jeton unique, confirmation puis retour possible", async () => {
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const artifacts = join(dir, "artifacts");
+  process.env.DFESP_ESPHOME_ARTIFACTS_DIR = artifacts;
+  const before = await call("GET", "/api/devices/legacy-radar51/desk", { cookie: staffCookie });
+  assert.equal(before.json.transport, "dfesp");
+  assert.equal((await call("POST", "/api/devices/legacy-radar51/migrate/ota", { body: { jobId: "x" } })).status, 401);
+  assert.equal((await call("POST", "/api/devices/legacy-radar51/migrate/ota", { cookie: staffCookie, body: { jobId: "job-test" } })).status, 409, "job d'un autre appareil refusé");
+  const now = new Date().toISOString();
+  await store.db().execute({
+    sql: "INSERT INTO esphome_compile_jobs (id, device_id, user_id, yaml_content, chip, status, progress, logs, created_at, completed_at, bin_size, bin_path) VALUES (?, ?, ?, ?, 'esp32', 'success', 100, '', ?, ?, 4, ?)",
+    args: ["job-migr", "legacy-radar51", "usr-admin", "esphome:\n", now, now, join(artifacts, "job-migr", "firmware.bin")],
+  });
+  mkdirSync(join(artifacts, "job-migr"), { recursive: true });
+  writeFileSync(join(artifacts, "job-migr", "firmware.bin"), Buffer.from([0xe9, 1, 2, 3]));
+  const r = await call("POST", "/api/devices/legacy-radar51/migrate/ota", { cookie: staffCookie, body: { jobId: "job-migr", origin: "https://devforge.test" } });
+  assert.equal(r.status, 200, r.text);
+  assert.match(r.json.url, /^https:\/\/devforge\.test\/api\/esphome\/compile\/job-migr\/ota\/[A-Za-z0-9_-]{20,}\.bin$/);
+  const path = new URL(r.json.url).pathname;
+  assert.equal((await call("GET", path.replace(/ota\/[^/]+\.bin$/, "ota/aaaaaaaaaaaaaaaaaaaaaaaa.bin"))).status, 404, "jeton inconnu");
+  assert.equal((await call("GET", path.replace("job-migr", "job-test"))).status, 404, "jeton lié au job");
+  const dl = await call("GET", path);
+  assert.equal(dl.status, 200);
+  assert.equal(dl.headers["content-type"], "application/octet-stream");
+  await call("GET", path);
+  await call("GET", path);
+  assert.equal((await call("GET", path)).status, 404, "3 téléchargements au plus");
+  // Toujours MQTT tant que la migration n'est pas confirmée.
+  assert.equal((await call("GET", "/api/devices/legacy-radar51/desk", { cookie: staffCookie })).json.transport, "dfesp");
+  await call("PATCH", "/api/devices/legacy-radar51", { cookie: staffCookie, body: { meta: { firmware: "esphome", migratedToEsphome: now } } });
+  const after = await call("GET", "/api/devices/legacy-radar51/desk", { cookie: staffCookie });
+  assert.equal(after.json.transport, "esphome");
+  assert.equal(after.json.migratedToEsphome, now);
+  await call("PATCH", "/api/devices/legacy-radar51", { cookie: staffCookie, body: { meta: { firmware: "dfesp", migratedToEsphome: null } } });
+  assert.equal((await call("GET", "/api/devices/legacy-radar51/desk", { cookie: staffCookie })).json.transport, "dfesp");
+});
+
 console.log(`\n${passed} test(s) réussi(s)${process.exitCode ? " — des échecs" : ""}.`);
 process.exit(process.exitCode || 0);

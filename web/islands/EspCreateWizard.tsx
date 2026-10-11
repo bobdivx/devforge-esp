@@ -343,6 +343,11 @@ export function EspCreateWizard() {
   }
 
   /** Enregistre purpose, composants, GPIO (et YAML) sur l'appareil s'il existe déjà. */
+  /** Chemin choisi : ESPHome (par défaut) ou firmware maison (option avancée déconseillée). */
+  async function markFirmware(id: string, firmware: "esphome" | "dfesp") {
+    await apiJson(`/api/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ meta: { firmware } }) }).catch(() => undefined);
+  }
+
   async function persistSetup(yamlText?: string) {
     if (!device) return;
     try {
@@ -437,6 +442,7 @@ export function EspCreateWizard() {
     setError(null);
     const current = await ensureDevice();
     await persistSetup(yaml);
+    await markFirmware(current.id, "esphome");
     await build.start({
       yamlContent: yaml,
       chip: board === "ESP8266" ? "esp8266" : "esp32",
@@ -548,6 +554,7 @@ export function EspCreateWizard() {
         }
       }
 
+      await markFirmware(current.id, "dfesp");
       setDoneMessage(
         heard.length
           ? `${heard.length} sonde(s) détectée(s). Votre ESP est en ligne bientôt.`
@@ -1161,10 +1168,15 @@ export function EspCreateWizard() {
             open={showQuickFlash}
             onToggle={(e) => setShowQuickFlash((e.currentTarget as HTMLDetailsElement).open)}
           >
-            <summary class="cursor-pointer text-sm font-semibold">Firmware DevForge rapide, sans compilation</summary>
+            <summary class="cursor-pointer text-sm font-semibold text-base-content/70">Avancé · Firmware DevForge rapide (déconseillé)</summary>
+            <p class="mt-2 rounded-xl bg-warning/15 p-3 text-sm">
+              Déconseillé pour un nouvel appareil : le firmware maison ne connaît que quelques périphériques, ignore le YAML
+              ci-dessus, et l’appareil n’aura ni API native ESPHome, ni onglets générés depuis ses entités. Gardé pour les
+              anciens appareils ; vous pourrez migrer plus tard depuis la fiche (onglet Flash).
+            </p>
             <p class="mt-2 text-sm text-base-content/65">
-              Flashe le firmware maison précompilé (dfesp) puis envoie les réglages par le port série. Le YAML ci-dessus
-              n’est pas utilisé. Le mot de passe Wi‑Fi est demandé au serveur juste avant l’envoi et n’est stocké nulle part.
+              Flashe le firmware précompilé (dfesp) puis envoie les réglages par le port série. Le mot de passe Wi‑Fi est
+              demandé au serveur juste avant l’envoi et n’est stocké nulle part.
             </p>
             {busy || status ? (
               <>
@@ -1180,7 +1192,7 @@ export function EspCreateWizard() {
             ) : null}
             <button class="btn btn-outline mt-3 min-h-11 rounded-2xl" type="button" disabled={busy || !serialOk.ok} onClick={() => void runQuickFlash()}>
               <Usb size={18} aria-hidden="true" />
-              Flasher le firmware DevForge
+              Flasher quand même le firmware maison
             </button>
           </details>
 

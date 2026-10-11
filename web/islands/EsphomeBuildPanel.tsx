@@ -4,6 +4,7 @@
  * progression, logs live, puis flash USB (esp-web-tools, manifest du job) ou OTA.
  */
 import { Cpu, Download, Radio, RefreshCw, Usb } from "lucide-preact";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import EspFlasher from "./EspFlasher";
 import { firmwareUrl, runEsphomeOta, type BuildState } from "../lib/use-esphome-build";
@@ -16,9 +17,11 @@ interface Props {
   /** Appelé quand un flash USB ou OTA s'est terminé (ou que l'utilisateur le confirme). */
   onFlashed?: (mode: "usb" | "ota") => void;
   compileLabel?: string;
+  /** Remplace la tuile OTA ESPHome (ex. OTA depuis le firmware maison pendant une migration). */
+  otaSlot?: ComponentChildren;
 }
 
-export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compileLabel = "Compiler" }: Props) {
+export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compileLabel = "Compiler", otaSlot }: Props) {
   const ready = build.status === "success" && Boolean(build.jobId);
   const [showUsb, setShowUsb] = useState(false);
   const [otaIp, setOtaIp] = useState(deviceIp || "");
@@ -111,6 +114,7 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
           <span class={`quick-btn ${ready ? "quick-btn-primary" : "quick-btn-ghost"}`}>{ready ? "Flasher" : "Compilez d’abord"}</span>
         </button>
 
+        {otaSlot ? otaSlot : (
         <div class={`record-tile ${ready ? "" : "opacity-60"}`}>
           <div class="record-tile-body">
             <div class="record-tile-head">
@@ -137,6 +141,7 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
             {ota.busy ? "Envoi…" : "Envoyer en OTA"}
           </button>
         </div>
+        )}
 
         <a
           class={`record-tile text-left ${ready ? "" : "pointer-events-none opacity-60"}`}

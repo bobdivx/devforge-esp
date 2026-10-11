@@ -8,6 +8,7 @@ import { probeUsbDevice } from "../lib/esp32-flash";
 import { RadarMap, pointsFromTelemetry } from "./RadarMap";
 import { Banner, Loading, Locked, useGuard } from "./Spaces";
 import { LiveDesk } from "./LiveDesk";
+import { MigrateToEsphome } from "./MigrateToEsphome";
 import { EsphomeData, EsphomeLive, EsphomeLogs, EsphomeSettings, NativeStatus, useEsphomeStream } from "./EsphomeNative";
 import { YamlEditor } from "./YamlEditor";
 import { YamlHistory } from "./YamlHistory";
@@ -76,6 +77,8 @@ interface Desk {
   yamlSource?: string | null;
   /** « esphome » : onglets générés par l'API native ; « dfesp » : firmware maison (MQTT). */
   transport?: "esphome" | "dfesp";
+  migratedToEsphome?: string | null;
+  wifiId?: string | null;
 }
 
 type Tab = "live" | "donnees" | "plan" | "logs" | "reglages" | "schema" | "yaml" | "flash";
@@ -409,6 +412,15 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       {desk && isEsphome && tab === "logs" ? <EsphomeLogs state={native.state} /> : null}
       {desk && isEsphome && tab === "reglages" ? <EsphomeSettings state={native.state} command={native.command} /> : null}
 
+      {desk && !isEsphome && ["live", "donnees", "reglages"].includes(tab) ? (
+        <div class="surface flex flex-wrap items-center justify-between gap-2 p-3 text-sm" data-testid="migrate-banner">
+          <span>Firmware maison (MQTT) : ces onglets sont propres à ce firmware. Sous ESPHome, ils sont générés depuis les entités de la carte.</span>
+          <button class="btn btn-primary btn-sm rounded-xl" type="button" onClick={() => openTab("flash")}>
+            Migrer vers ESPHome
+          </button>
+        </div>
+      ) : null}
+
       {desk && !isEsphome && tab === "live" ? (
         <LiveDesk
           deviceId={desk.id}
@@ -706,6 +718,26 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
         </div>
       ) : null}
 
+      {desk && tab === "flash" && !isEsphome ? (
+        <MigrateToEsphome
+          device={{ id: desk.id, deviceKey: desk.deviceKey, chip: desk.chip, esphomeYaml: desk.esphomeYaml, yamlVersion: desk.yamlVersion, ip: desk.ip, wifiId: desk.wifiId }}
+          onMigrated={() => void load().catch(() => undefined)}
+          onEditYaml={() => openTab("yaml")}
+        />
+      ) : null}
+      {desk && tab === "flash" && isEsphome && desk.migratedToEsphome ? (
+        <p class="text-sm text-base-content/65">
+          Migré vers ESPHome le {new Date(desk.migratedToEsphome).toLocaleString("fr-FR")}.{" "}
+          <button
+            class="link"
+            type="button"
+            disabled={busy !== ""}
+            onClick={() => void saveSettings({ meta: { firmware: "dfesp", migratedToEsphome: null } }, "Retour au chemin MQTT du firmware maison.")}
+          >
+            La carte est restée sous le firmware maison ? Revenir au chemin MQTT
+          </button>
+        </p>
+      ) : null}
       {desk && tab === "flash" ? (
         <div class="tile-grid">
           <a class="record-tile text-left" href={`/appareils/flash?device=${encodeURIComponent(desk.id)}&etape=yaml`}>
@@ -723,6 +755,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
             </div>
             <span class="quick-btn quick-btn-primary">Ouvrir</span>
           </a>
+          {isEsphome ? null : (
           <div class="record-tile">
             <div class="record-tile-body">
               <div class="record-tile-head">
@@ -730,7 +763,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
                   <RefreshCw size={18} aria-hidden="true" />
                 </span>
                 <div class="record-tile-meta">
-                  <span class="record-tile-title">Mettre à jour le firmware DevForge</span>
+                  <span class="record-tile-title">Mettre à jour le firmware maison (ancien)</span>
                   <span class="record-tile-hint">OTA par MQTT · firmware actuel {desk.fwVersion || "—"}</span>
                 </div>
               </div>
@@ -740,6 +773,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
               {busy === "ota" ? "…" : "Demander un OTA"}
             </button>
           </div>
+          )}
         </div>
       ) : null}
     </div>

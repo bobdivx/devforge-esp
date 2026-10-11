@@ -60,6 +60,8 @@ export async function readDeviceDesk(id) {
     heartbeatAt: typeof meta.heartbeatAt === "string" ? meta.heartbeatAt : null,
     rssi: Number.isFinite(Number(meta.rssi)) ? Number(meta.rssi) : null,
     // Configuration du wizard (schéma, réouverture)
+    migratedToEsphome: meta.migratedToEsphome || null,
+    wifiId: typeof meta.wifiId === "string" ? meta.wifiId : null,
     purposeId: typeof meta.purposeId === "string" ? meta.purposeId : null,
     componentIds: Array.isArray(meta.componentIds) ? meta.componentIds.map(String) : null,
     pins: meta.pins && typeof meta.pins === "object" ? meta.pins : null,
