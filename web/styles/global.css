@@ -327,3 +327,59 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Éditeur YAML : coloration sous une zone de saisie transparente */
+.yaml-editor {
+  position: relative;
+  min-height: 24rem;
+  border: 1px solid var(--color-base-300);
+  border-radius: 1rem;
+  background: var(--color-base-100);
+  overflow: hidden;
+}
+.yaml-editor__hl,
+.yaml-editor__input {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  tab-size: 2;
+  white-space: pre;
+  overflow-wrap: normal;
+  letter-spacing: 0;
+}
+.yaml-editor__hl {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--color-base-content);
+}
+.yaml-editor__input {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-height: 24rem;
+  height: 28rem;
+  resize: vertical;
+  overflow: auto;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--color-base-content);
+}
+.yaml-editor__input::selection {
+  background: color-mix(in oklab, var(--color-primary) 25%, transparent);
+  color: transparent;
+}
+.yaml-editor:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary) 18%, transparent);
+}
+.yaml-hl-key { color: #0b6b60; }
+.yaml-hl-comment { color: #7a8a86; }
+.yaml-hl-string { color: #9a4d00; }
+.yaml-hl-number { color: #2754c5; }
+.yaml-hl-tag { color: #b0127a; }

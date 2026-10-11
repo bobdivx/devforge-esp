@@ -1,5 +1,9 @@
-import { useState, useEffect, useRef } from "preact/hooks";
-import EspFlasher from "./EspFlasher";
+/** @jsxImportSource preact */
+import { useEffect, useState } from "preact/hooks";
+import { YamlEditor } from "./YamlEditor";
+import { EsphomeBuildPanel } from "./EsphomeBuildPanel";
+import { chipOfYaml, esphomeName, generateEsphomeYaml, validateEsphomeYaml } from "../lib/esphome-yaml";
+import { useEsphomeBuild } from "../lib/use-esphome-build";
 
 interface Device {
   id: string;
@@ -10,476 +14,137 @@ interface Device {
   yaml_content: string | null;
 }
 
-interface Component {
-  id: string;
-  slug: string;
-  name: string;
-  category: string;
-  bus: string | null;
-  icon: string;
-  yaml_example: string | null;
-}
-
 interface Props {
   device: Device | null;
   onClose: () => void;
 }
 
+/** Remplace (ou ajoute) esphome → name: dans le YAML. */
+function withEsphomeName(yaml: string, name: string): string {
+  if (/^esphome:\s*\n[ ]+name:.*$/m.test(yaml)) {
+    return yaml.replace(/^(esphome:\s*\n[ ]+name:\s*).*$/m, `$1${name}`);
+  }
+  if (/^esphome:\s*$/m.test(yaml)) return yaml.replace(/^esphome:\s*$/m, `esphome:\n  name: ${name}`);
+  return `esphome:\n  name: ${name}\n\n${yaml}`;
+}
+
+/** Création depuis le catalogue : même parcours que /appareils/flash (YAML → compiler → flasher). */
 export default function EsphomeWizard({ device, onClose }: Props) {
-  const [step, setStep] = useState<"config" | "components" | "compile" | "flash">("config");
+  const [step, setStep] = useState<"config" | "build">("config");
   const [yamlContent, setYamlContent] = useState("");
   const [deviceName, setDeviceName] = useState("");
-  const [compileJobId, setCompileJobId] = useState<string | null>(null);
-  const [compileProgress, setCompileProgress] = useState(0);
-  const [compileLogs, setCompileLogs] = useState<string[]>([]);
-  const [binPath, setBinPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showFlasher, setShowFlasher] = useState(false);
-  const [showOtaDialog, setShowOtaDialog] = useState(false);
-  const [otaIp, setOtaIp] = useState("");
-  const [otaPassword, setOtaPassword] = useState("");
-  const [otaProgress, setOtaProgress] = useState(0);
-  const [otaMessage, setOtaMessage] = useState("");
-  const [otaInProgress, setOtaInProgress] = useState(false);
-  const logsEndRef = useRef<HTMLDivElement>(null);
+  const build = useEsphomeBuild();
+
+  function baseYaml(dev: Device): string {
+    return generateEsphomeYaml({
+      name: dev.name,
+      deviceKey: dev.name,
+      board: dev.chip?.toLowerCase().includes("8266") ? "ESP8266" : "ESP32",
+      componentIds: ["wifi"],
+    });
+  }
 
   useEffect(() => {
-    if (device) {
-      setDeviceName(device.name.toLowerCase().replace(/[^a-z0-9]+/g, "_"));
-      setYamlContent(device.yaml_content || generateBaseYaml(device));
-    }
+    if (!device) return;
+    const name = esphomeName(device.name);
+    setDeviceName(name);
+    setYamlContent(device.yaml_content || baseYaml(device));
   }, [device]);
 
-  useEffect(() => {
-    // Auto-scroll des logs
-    if (logsEndRef.current) {
-      logsEndRef.current.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [compileLogs]);
-
-  function generateBaseYaml(dev: Device): string {
-    return `esphome:
-  name: ${dev.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}
-  platform: ${dev.chip}
-  board: ${dev.chip === "esp8266" ? "nodemcuv2" : "esp32dev"}
-
-# Wi-Fi : secrets injectés automatiquement lors de la compilation
-wifi:
-  ssid: !secret wifi_ssid
-  password: !secret wifi_password
-  ap:
-    ssid: "DevForge Fallback"
-    password: "devforge123"
-
-# Activer les logs
-logger:
-
-# Activer l'API Home Assistant
-api:
-  encryption:
-    key: !secret api_encryption_key
-
-# Activer OTA pour mise à jour sans fil
-ota:
-  platform: esphome
-  password: !secret ota_password
-
-# Serveur web pour accès direct
-web_server:
-  port: 80
-
-# Configuration à compléter
-`;
-  }
-
-  async function startCompile() {
-    setStep("compile");
-    setError(null);
-    setCompileLogs([]);
-    setCompileProgress(0);
-
-    try {
-      const response = await fetch("/api/esphome/compile", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          yamlContent,
-          chip: device?.chip || "esp32",
-          deviceName,
-        }),
-      });
-
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.error || "Erreur lors du démarrage de la compilation");
-      }
-
-      const { jobId } = await response.json();
-      setCompileJobId(jobId);
-
-      // Polling du statut
-      pollCompileStatus(jobId);
-    } catch (err: any) {
-      setError(err.message);
-    }
-  }
-
-  async function pollCompileStatus(jobId: string) {
-    const interval = setInterval(async () => {
-      try {
-        const response = await fetch(`/api/esphome/compile/${jobId}`);
-        if (!response.ok) throw new Error("Erreur lors de la récupération du statut");
-
-        const job = await response.json();
-        setCompileProgress(job.progress);
-
-        if (job.logs) {
-          const lines = job.logs.split("\n").filter((l: string) => l.trim());
-          setCompileLogs(lines);
-        }
-
-        if (job.status === "completed") {
-          clearInterval(interval);
-          setBinPath(job.binPath);
-          setCompileLogs(prev => [...prev, `✅ Compilation terminée: ${(job.binSize / 1024).toFixed(1)} KB`]);
-        } else if (job.status === "failed") {
-          clearInterval(interval);
-          setError(job.error || "Erreur de compilation");
-        }
-      } catch (err: any) {
-        console.error("Erreur polling:", err);
-      }
-    }, 2000);
-  }
-
-  const validateYaml = () => {
-    try {
-      // Validation basique
-      if (!yamlContent.includes("esphome:")) {
-        return "Le bloc 'esphome:' est obligatoire";
-      }
-      if (!deviceName.match(/^[a-z0-9_]+$/)) {
-        return "Le nom de l'appareil doit contenir uniquement des lettres, chiffres et underscores";
-      }
-      return null;
-    } catch (err: any) {
-      return err.message;
-    }
-  };
-
-  async function handleOta() {
-    if (!otaIp.trim()) {
-      setError("IP de l'ESP requise");
-      return;
-    }
-    
-    setOtaInProgress(true);
-    setOtaProgress(0);
-    setOtaMessage("Connexion...");
-    setError(null);
-    
-    try {
-      const response = await fetch("/api/esphome/ota", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          deviceIp: otaIp.trim(),
-          jobId: compileJobId,
-          // Le serveur récupère le mot de passe OTA depuis secrets.yaml du job
-        }),
-      });
-      
-      if (!response.ok) {
-        throw new Error("Erreur OTA");
-      }
-      
-      const reader = response.body?.getReader();
-      const decoder = new TextDecoder();
-      
-      while (reader) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        
-        const text = decoder.decode(value);
-        const lines = text.split("\n").filter(l => l.startsWith("data: "));
-        
-        for (const line of lines) {
-          const json = JSON.parse(line.substring(6));
-          setOtaProgress(json.progress || 0);
-          setOtaMessage(json.message || "");
-          
-          if (json.done) {
-            setTimeout(() => {
-              setShowOtaDialog(false);
-              setOtaInProgress(false);
-            }, 2000);
-          }
-          
-          if (json.error) {
-            setError(json.message);
-            setOtaInProgress(false);
-          }
-        }
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur OTA");
-      setOtaInProgress(false);
-    }
-  }
-
-  const handleNext = () => {
-    const validationError = validateYaml();
-    if (validationError) {
-      setError(validationError);
+  function startCompile() {
+    const errors = validateEsphomeYaml(yamlContent);
+    if (errors.length) {
+      setError(errors[0]);
       return;
     }
     setError(null);
-    startCompile();
-  };
+    setStep("build");
+    void build.start({ yamlContent, chip: chipOfYaml(yamlContent), deviceName });
+  }
 
   if (!device) return null;
 
   return (
     <div class="modal modal-open">
-      <div class="modal-box max-w-6xl h-[90vh] flex flex-col">
-        {/* Header */}
-        <div class="flex items-center justify-between mb-4">
+      <div class="modal-box flex h-[90vh] max-w-6xl flex-col">
+        <div class="mb-4 flex items-center justify-between">
           <div>
-            <h3 class="font-bold text-2xl">🚀 Créer depuis {device.name}</h3>
-            <p class="text-sm opacity-70">{device.brand} • {device.chip}</p>
+            <h3 class="text-2xl font-bold">Créer depuis {device.name}</h3>
+            <p class="text-sm opacity-70">
+              {device.brand} • {device.chip}
+            </p>
           </div>
-          <button class="btn btn-sm btn-circle btn-ghost" onClick={onClose}>✕</button>
+          <button class="btn btn-circle btn-ghost btn-sm" onClick={onClose} aria-label="Fermer">
+            ✕
+          </button>
         </div>
 
-        {/* Steps */}
-        <ul class="steps steps-horizontal w-full mb-6">
-          <li class={`step ${step === "config" || step === "components" || step === "compile" || step === "flash" ? "step-primary" : ""}`}>
-            Configuration
-          </li>
-          <li class={`step ${step === "components" || step === "compile" || step === "flash" ? "step-primary" : ""}`}>
-            Composants
-          </li>
-          <li class={`step ${step === "compile" || step === "flash" ? "step-primary" : ""}`}>
-            Compilation
-          </li>
-          <li class={`step ${step === "flash" ? "step-primary" : ""}`}>
-            Flash
-          </li>
+        <ul class="steps steps-horizontal mb-6 w-full">
+          <li class="step step-primary">Configuration YAML</li>
+          <li class={`step ${step === "build" ? "step-primary" : ""}`}>Compiler</li>
+          <li class={`step ${build.status === "success" ? "step-primary" : ""}`}>Flasher</li>
         </ul>
 
-        {/* Content */}
         <div class="flex-1 overflow-y-auto">
-          {/* Étape 1: Configuration */}
-          {step === "config" && (
+          {step === "config" ? (
             <div class="space-y-4">
-              <div class="form-control">
-                <label class="label">
-                  <span class="label-text font-semibold">Nom de l'appareil</span>
-                </label>
+              <label class="form-control">
+                <span class="label-text font-semibold">Nom ESPHome</span>
                 <input
                   type="text"
                   class="input input-bordered"
                   value={deviceName}
-                  onInput={(e) => setDeviceName((e.target as HTMLInputElement).value)}
-                  placeholder="mon_appareil"
+                  onInput={(e) => {
+                    const next = esphomeName((e.target as HTMLInputElement).value, "");
+                    setDeviceName(next);
+                    if (next) setYamlContent((prev) => withEsphomeName(prev, next));
+                  }}
+                  placeholder="mon-appareil"
                 />
-                <label class="label">
-                  <span class="label-text-alt">Lettres minuscules, chiffres et underscores uniquement</span>
-                </label>
-              </div>
-
-              <div class="form-control">
-                <label class="label">
-                  <span class="label-text font-semibold">Configuration YAML</span>
-                  <a href="https://esphome.io/" target="_blank" class="label-text-alt link">
-                    📖 Documentation ESPHome
-                  </a>
-                </label>
-                <textarea
-                  class="textarea textarea-bordered font-mono text-sm h-96"
-                  value={yamlContent}
-                  onInput={(e) => setYamlContent((e.target as HTMLTextAreaElement).value)}
-                />
-              </div>
-
-              {error && (
+                <span class="label-text-alt mt-1">Minuscules, chiffres et tirets uniquement</span>
+              </label>
+              <YamlEditor
+                mode="esphome"
+                initialYaml={yamlContent}
+                value={yamlContent}
+                onChange={(next) => setYamlContent(next)}
+                onRegenerate={() => withEsphomeName(baseYaml(device), deviceName || esphomeName(device.name))}
+                fileName={`${deviceName || "esphome"}.yaml`}
+              />
+              {error ? (
                 <div class="alert alert-error">
                   <span>{error}</span>
                 </div>
-              )}
+              ) : null}
             </div>
-          )}
-
-          {/* Étape 3: Compilation */}
-          {step === "compile" && (
-            <div class="space-y-4">
-              <div class="card bg-base-200">
-                <div class="card-body">
-                  <h4 class="font-semibold mb-2">📊 Progression</h4>
-                  <progress
-                    class="progress progress-primary w-full"
-                    value={compileProgress}
-                    max="100"
-                  ></progress>
-                  <p class="text-sm text-center">{compileProgress}%</p>
-                </div>
-              </div>
-
-              <div class="card bg-base-200">
-                <div class="card-body">
-                  <h4 class="font-semibold mb-2">📝 Logs de compilation</h4>
-                  <div class="bg-black text-green-400 font-mono text-xs p-4 rounded-lg h-96 overflow-y-auto">
-                    {compileLogs.map((line, i) => (
-                      <div key={i}>{line}</div>
-                    ))}
-                    <div ref={logsEndRef}></div>
-                  </div>
-                </div>
-              </div>
-
-              {error && (
-                <div class="alert alert-error">
-                  <span>{error}</span>
-                </div>
-              )}
-
-              {binPath && (
-                <div class="alert alert-success">
-                  <span>✅ Compilation terminée ! Le firmware est prêt.</span>
-                </div>
-              )}
-            </div>
+          ) : (
+            <EsphomeBuildPanel build={build} onCompile={startCompile} />
           )}
         </div>
 
-        {/* Actions */}
         <div class="modal-action">
-          {step === "config" && (
+          {step === "config" ? (
             <>
-              <button class="btn" onClick={onClose}>Annuler</button>
-              <button class="btn btn-primary" onClick={handleNext}>
+              <button class="btn" onClick={onClose}>
+                Annuler
+              </button>
+              <button class="btn btn-primary" onClick={startCompile}>
                 Compiler
               </button>
             </>
-          )}
-
-          {step === "compile" && !binPath && !error && (
-            <button class="btn btn-disabled">
-              <span class="loading loading-spinner"></span>
-              Compilation en cours...
-            </button>
-          )}
-
-          {step === "compile" && binPath && (
+          ) : (
             <>
-              <button class="btn" onClick={onClose}>Fermer</button>
-              <a
-                href={`/api/esphome/compile/${compileJobId}/firmware.bin`}
-                download
-                class="btn btn-primary gap-2"
-              >
-                <span>📥</span>
-                Télécharger le firmware
-              </a>
-              <button
-                class="btn btn-secondary gap-2"
-                onClick={() => setShowFlasher(true)}
-              >
-                <span>⚡</span>
-                Flash via USB
+              <button class="btn" onClick={() => setStep("config")} disabled={build.busy}>
+                Modifier le YAML
               </button>
-              <button
-                class="btn btn-accent gap-2"
-                onClick={() => setShowOtaDialog(true)}
-              >
-                <span>📡</span>
-                OTA (Wi-Fi)
-              </button>
-            </>
-          )}
-
-          {step === "compile" && error && (
-            <>
-              <button class="btn" onClick={onClose}>Fermer</button>
-              <button class="btn btn-warning" onClick={() => setStep("config")}>
-                Modifier la configuration
+              <button class="btn" onClick={onClose}>
+                Fermer
               </button>
             </>
           )}
         </div>
       </div>
-      
-      {/* Flasher ESP Web Serial */}
-      {showFlasher && compileJobId && (
-        <EspFlasher
-          jobId={compileJobId}
-          onClose={() => setShowFlasher(false)}
-        />
-      )}
-      
-      {/* Dialog OTA */}
-      {showOtaDialog && (
-        <div class="modal modal-open">
-          <div class="modal-box">
-            <h3 class="font-bold text-lg mb-4">📡 OTA ESPHome (Wi-Fi)</h3>
-            
-            <div class="alert alert-info mb-4">
-              <span>Le mot de passe OTA est généré automatiquement lors de la compilation.</span>
-            </div>
-            
-            <div class="form-control mb-4">
-              <label class="label">
-                <span class="label-text">Adresse IP de l'ESP</span>
-              </label>
-              <input
-                type="text"
-                class="input input-bordered"
-                placeholder="192.168.1.100"
-                value={otaIp}
-                onInput={(e) => setOtaIp((e.target as HTMLInputElement).value)}
-                disabled={otaInProgress}
-              />
-              <label class="label">
-                <span class="label-text-alt">L'ESP doit être connecté au réseau Wi-Fi configuré</span>
-              </label>
-            </div>
-            
-            {otaInProgress && (
-              <div class="mb-4">
-                <progress
-                  class="progress progress-primary w-full"
-                  value={otaProgress}
-                  max="100"
-                ></progress>
-                <p class="text-sm text-center mt-2">{otaMessage}</p>
-              </div>
-            )}
-            
-            {error && (
-              <div class="alert alert-error mb-4">
-                <span>{error}</span>
-              </div>
-            )}
-            
-            <div class="modal-action">
-              <button
-                class="btn"
-                onClick={() => setShowOtaDialog(false)}
-                disabled={otaInProgress}
-              >
-                Annuler
-              </button>
-              <button
-                class="btn btn-primary"
-                onClick={handleOta}
-                disabled={otaInProgress || !otaIp.trim()}
-              >
-                {otaInProgress ? "En cours..." : "Flasher"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

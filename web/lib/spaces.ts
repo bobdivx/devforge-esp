@@ -24,7 +24,7 @@ export function spaceOf(path: string): Space {
   if (page === "/connexion" || page === "/inscription") return "compte";
   if (page === "/admin" || page.startsWith("/admin/")) return "admin";
   if (page === "/projets" || page.startsWith("/projets/")) return "projets";
-  if (page === "/flotte" || page.startsWith("/flotte/") || page.startsWith("/appareils")) return "flotte";
+  if (page === "/appareils" || page.startsWith("/appareils/") || page === "/flotte" || page.startsWith("/flotte/")) return "flotte";
   return "accueil";
 }
 
@@ -36,15 +36,15 @@ export function canEnter(role: Role, space: Space): boolean {
 }
 
 export const SPACE_TILES: Tile[] = [
-  { href: "/projets", title: "Production", hint: "Installations en service" },
+  { href: "/projets", title: "Prod", hint: "Installations en service" },
   { href: "/lab", title: "Lab", hint: "Essais" },
   { href: "/admin", title: "Admin", hint: "Plateforme" },
 ];
 
 export const FLOTTE_TILES: Tile[] = [
-  { href: "/flotte", title: "Appareils", hint: "État de la flotte" },
-  { href: "/flotte/flash", title: "Nouvel ESP", hint: "Wizard guidé" },
-  { href: "/flotte/composants", title: "Composants", hint: "Catalogue & câblage" },
+  { href: "/appareils", title: "Appareils", hint: "État des appareils" },
+  { href: "/appareils/flash", title: "Nouvel ESP", hint: "Wizard guidé" },
+  { href: "/appareils/composants", title: "Composants", hint: "Catalogue & câblage" },
 ];
 
 export const PROJETS_TILES: Tile[] = [
@@ -70,6 +70,30 @@ export function tilesOf(space: Space): Tile[] {
   return SPACE_TILES;
 }
 
+/** Menu principal (bureau, mobile, barre du bas) — une seule source. */
+export interface MainNavItem {
+  href: string;
+  label: string;
+  /** Préfixes de chemin qui rendent l'entrée active. */
+  match: string[];
+}
+
+export const MAIN_NAV: MainNavItem[] = [
+  { href: "/accueil", label: "Accueil", match: ["/accueil"] },
+  { href: "/projets", label: "Prod", match: ["/projets"] },
+  { href: "/lab", label: "Lab", match: ["/lab"] },
+  { href: "/appareils", label: "Appareils", match: ["/appareils", "/flotte"] },
+  { href: "/catalogue", label: "Catalogue", match: ["/catalogue"] },
+  { href: "/admin", label: "Admin", match: ["/admin"] },
+];
+
+export function navActive(item: MainNavItem, path: string): boolean {
+  if (!path) return false;
+  const page = path.replace(/\/$/, "") || "/";
+  if (item.href === "/accueil" && page === "/") return true;
+  return item.match.some((m) => page === m || page.startsWith(`${m}/`));
+}
+
 export interface NavGroup {
   id: string;
   label: string;
@@ -82,8 +106,7 @@ export function navGroups(role: Role | null): NavGroup[] {
   if (!role || role === "guest") {
     return [{ id: "espace", label: "Espace", items: SPACE_TILES.filter((t) => t.href !== "/admin") }];
   }
-  groups.push({ id: "flotte", label: "Flotte", items: FLOTTE_TILES });
-  groups.push({ id: "projets", label: "Projets", items: PROJETS_TILES });
+  groups.push({ id: "flotte", label: "Appareils", items: FLOTTE_TILES });
   if (role === "admin") {
     groups.push({ id: "admin", label: "Admin", items: ADMIN_TILES.filter((t) => t.href !== "/admin") });
   }

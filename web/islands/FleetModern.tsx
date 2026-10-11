@@ -5,19 +5,9 @@ import { LiveTile } from "../components/LiveTile";
 import { EmptyState } from "../components/EmptyState";
 import { apiJson } from "../lib/spaces";
 import { DEVICE_PROFILES } from "../lib/esp-wiring";
+import { fleetStats, normalizeDeviceList, presenceLabel, presenceOf, type FleetDevice } from "../lib/fleet";
 
-interface Device {
-  id: string;
-  deviceKey: string;
-  name: string;
-  projectId: string | null;
-  chip: string;
-  fwVersion: string;
-  profile: string;
-  online: boolean;
-  alerting: boolean;
-  lastSeenAt: string | null;
-}
+type Device = FleetDevice & { chip: string; profile: string; lastSeenAt: string | null };
 
 interface FleetStats {
   total: number;
@@ -47,19 +37,17 @@ export function FleetModern() {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<FilterMode>("all");
   const [search, setSearch] = useState("");
+  const [error, setError] = useState<string | null>(null);
 
   async function load() {
     try {
-      const data = await apiJson<{ devices: Device[] }>("/api/devices");
-      setDevices(data.devices || []);
-      const online = data.devices.filter((d) => d.online).length;
-      setStats({
-        total: data.devices.length,
-        online,
-        offline: data.devices.length - online,
-      });
+      // GET /api/devices renvoie directement un tableau (listDevices).
+      const list = normalizeDeviceList<Device>(await apiJson<unknown>("/api/devices"));
+      setDevices(list);
+      setStats(fleetStats(list));
+      setError(null);
     } catch (err) {
-      console.error("Erreur chargement flotte:", err);
+      setError(err instanceof Error ? err.message : "Lecture des appareils impossible.");
     } finally {
       setLoading(false);
     }
@@ -78,8 +66,8 @@ export function FleetModern() {
         return false;
       }
     }
-    if (filter === "online") return d.online;
-    if (filter === "offline") return !d.online;
+    if (filter === "online") return presenceOf(d) !== null;
+    if (filter === "offline") return presenceOf(d) === null;
     if (filter === "alerts") return d.alerting;
     return true;
   });
@@ -94,6 +82,11 @@ export function FleetModern() {
 
   return (
     <div class="flex flex-col gap-6">
+      {error ? (
+        <div class="rounded-2xl border border-error/30 bg-error/10 px-4 py-3 text-sm text-error" role="alert">
+          {error}
+        </div>
+      ) : null}
       {/* Stats */}
       <div class="grid gap-4 sm:grid-cols-3">
         <div class="stats shadow">
@@ -157,13 +150,6 @@ export function FleetModern() {
           title="Aucun appareil trouvé"
           description="Essayez une autre recherche ou modifiez vos filtres"
         />
-      ) : filtered.length === 0 ? (
-        <EmptyState
-          illustration="devices"
-          title="Aucun appareil"
-          description="Commencez par créer votre premier appareil"
-          action={{ label: "Créer un appareil", href: "/flotte/nouveau" }}
-        />
       ) : (
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {/* Tuile + */}
@@ -171,29 +157,38 @@ export function FleetModern() {
             title="Ajouter un appareil"
             icon={<Plus size={32} />}
             variant="add"
-            href="/flotte/nouveau"
+            href="/appareils/flash"
           />
 
           {/* Devices */}
-          {filtered.map((device) => (
-            <LiveTile
-              key={device.id}
-              title={device.name}
-              href={`/flotte/fiche?id=${device.id}`}
-              icon={device.online ? <Wifi size={24} /> : <Activity size={24} />}
-              status={device.online ? "online" : "offline"}
-              badge={device.alerting ? "Alerte" : undefined}
-              meta={{
-                value: profileLabel(device.profile),
-                lastSeen: device.lastSeenAt ? new Date(device.lastSeenAt) : undefined,
-              }}
-            >
-              <div class="flex flex-col gap-1 text-xs text-base-content/60">
-                <div>{device.chip}</div>
-                <div>{relativeSeen(device.lastSeenAt)}</div>
-              </div>
-            </LiveTile>
-          ))}
+          {filtered.map((device) => {
+            const presence = presenceOf(device);
+            const seen = device.lastSeenAt || device.heartbeatAt || device.ipSeenAt || null;
+            return (
+              <LiveTile
+                key={device.id}
+                title={device.name}
+                href={`/appareils/fiche?id=${encodeURIComponent(device.id)}`}
+                icon={presence ? <Wifi size={24} /> : <Activity size={24} />}
+                status={presence ? "online" : "offline"}
+                badge={device.alerting ? "Alerte" : undefined}
+                meta={{
+                  value: profileLabel(device.profile),
+                  lastSeen: seen ? new Date(seen) : undefined,
+                }}
+              >
+                <div class="flex flex-col gap-1 text-xs text-base-content/60">
+                  <div>
+                    {device.chip || "—"}
+                    {device.ip ? ` · ${device.ip}` : ""}
+                  </div>
+                  <div>
+                    {presence ? presenceLabel(presence) : "Hors ligne"} · {relativeSeen(seen)}
+                  </div>
+                </div>
+              </LiveTile>
+            );
+          })}
         </div>
       )}
     </div>

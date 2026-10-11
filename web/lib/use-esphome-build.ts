@@ -1,0 +1,170 @@
+/**
+ * Compilation ESPHome côté serveur (POST /api/esphome/compile + polling) et OTA (/api/esphome/ota).
+ * Partagé par EspCreateWizard (/appareils/flash) et EsphomeWizard (catalogue).
+ */
+import { useEffect, useRef, useState } from "preact/hooks";
+
+export type BuildStatus = "idle" | "pending" | "compiling" | "success" | "failed";
+
+export interface CompileRequest {
+  yamlContent: string;
+  chip: "esp32" | "esp8266" | string;
+  deviceName?: string;
+  /** Appareil DevForge : réutilise ses secrets API/OTA (esphome_device_secrets). */
+  deviceId?: string | null;
+  /** Réseau enregistré dans Admin → Wi-Fi ; le serveur écrit secrets.yaml lui-même. */
+  wifiId?: string | null;
+  /** Réseau « Autre » saisi à la main : envoyé une fois, jamais stocké. */
+  manualWifi?: { ssid: string; password: string } | null;
+}
+
+export interface BuildState {
+  jobId: string | null;
+  status: BuildStatus;
+  progress: number;
+  logs: string[];
+  error: string | null;
+  binSize: number | null;
+}
+
+const INITIAL: BuildState = { jobId: null, status: "idle", progress: 0, logs: [], error: null, binSize: null };
+
+/** Logs ESPHome → lignes lisibles (sans séquences ANSI ni retours chariot de progression). */
+export function splitLogs(text: string): string[] {
+  return text
+    // eslint-disable-next-line no-control-regex
+    .replace(/\u001b\[[0-9;]*[A-Za-z]/g, "")
+    .split(/\r?\n|\r/)
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim())
+    .slice(-400);
+}
+
+export function isBuildDone(status: string): boolean {
+  return status === "success" || status === "completed";
+}
+
+export function manifestUrl(jobId: string): string {
+  return `/api/esphome/compile/${encodeURIComponent(jobId)}/manifest.json`;
+}
+
+export function firmwareUrl(jobId: string, factory = false): string {
+  return `/api/esphome/compile/${encodeURIComponent(jobId)}/${factory ? "firmware.factory.bin" : "firmware.bin"}`;
+}
+
+async function readError(response: Response, fallback: string): Promise<string> {
+  const data = (await response.json().catch(() => ({}))) as { error?: string };
+  return typeof data.error === "string" ? data.error : fallback;
+}
+
+export function useEsphomeBuild(pollMs = 2000) {
+  const [state, setState] = useState<BuildState>(INITIAL);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const active = useRef<string | null>(null);
+
+  function stop() {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  }
+
+  useEffect(() => () => stop(), []);
+
+  async function poll(jobId: string) {
+    if (active.current !== jobId) return;
+    try {
+      const response = await fetch(`/api/esphome/compile/${encodeURIComponent(jobId)}`, { credentials: "include" });
+      if (!response.ok) throw new Error(await readError(response, "Statut de compilation illisible."));
+      const job = (await response.json()) as {
+        status: string;
+        progress?: number;
+        logs?: string | null;
+        error?: string | null;
+        binSize?: number | null;
+      };
+      if (active.current !== jobId) return;
+      const done = isBuildDone(job.status);
+      const failed = job.status === "failed";
+      setState((prev) => ({
+        ...prev,
+        status: done ? "success" : failed ? "failed" : job.status === "compiling" ? "compiling" : "pending",
+        progress: done ? 100 : Math.max(prev.progress, Number(job.progress || 0)),
+        logs: job.logs ? splitLogs(job.logs) : prev.logs,
+        error: failed ? job.error || "Erreur de compilation." : null,
+        binSize: job.binSize ?? prev.binSize,
+      }));
+      if (!done && !failed) timer.current = setTimeout(() => void poll(jobId), pollMs);
+    } catch (err) {
+      // Erreur réseau passagère : on réessaie un peu plus tard.
+      if (active.current === jobId) {
+        setState((prev) => ({ ...prev, logs: [...prev.logs.slice(-500), `⚠️ ${err instanceof Error ? err.message : "Réseau"}`] }));
+        timer.current = setTimeout(() => void poll(jobId), pollMs * 2);
+      }
+    }
+  }
+
+  async function start(request: CompileRequest): Promise<string | null> {
+    stop();
+    active.current = null;
+    setState({ ...INITIAL, status: "pending", progress: 2, logs: ["Envoi du YAML au serveur…"] });
+    try {
+      const response = await fetch("/api/esphome/compile", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(request),
+      });
+      if (!response.ok) throw new Error(await readError(response, "Compilation refusée."));
+      const data = (await response.json()) as { id?: string; jobId?: string };
+      const jobId = data.jobId || data.id || null;
+      if (!jobId) throw new Error("Réponse de compilation sans identifiant.");
+      active.current = jobId;
+      setState((prev) => ({ ...prev, jobId, logs: [`Compilation ${jobId} en file d’attente…`] }));
+      timer.current = setTimeout(() => void poll(jobId), 800);
+      return jobId;
+    } catch (err) {
+      setState({ ...INITIAL, status: "failed", error: err instanceof Error ? err.message : "Compilation impossible." });
+      return null;
+    }
+  }
+
+  function reset() {
+    stop();
+    active.current = null;
+    setState(INITIAL);
+  }
+
+  return { ...state, start, reset, busy: state.status === "pending" || state.status === "compiling" };
+}
+
+/** OTA ESPHome via le serveur (flux SSE) ; onProgress reçoit chaque étape. */
+export async function runEsphomeOta(
+  jobId: string,
+  deviceIp: string,
+  onProgress: (progress: number, message: string) => void,
+): Promise<void> {
+  const response = await fetch("/api/esphome/ota", {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ deviceIp, jobId }),
+  });
+  if (!response.ok || !response.body) throw new Error(await readError(response, "OTA refusé."));
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const chunks = buffer.split("\n\n");
+    buffer = chunks.pop() ?? "";
+    for (const chunk of chunks) {
+      const line = chunk.split("\n").find((l) => l.startsWith("data: "));
+      if (!line) continue;
+      const event = JSON.parse(line.slice(6)) as { progress?: number; message?: string; error?: boolean; done?: boolean };
+      if (event.error) throw new Error(event.message || "OTA échoué.");
+      onProgress(Number(event.progress || 0), event.message || "");
+      if (event.done) return;
+    }
+  }
+}

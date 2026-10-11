@@ -1,0 +1,528 @@
+/**
+ * Générateur YAML ESPHome à partir de la carte, des composants et des GPIO choisis dans le wizard.
+ * Les secrets (Wi-Fi, API, OTA, jeton appareil) restent des `!secret` : le serveur écrit
+ * secrets.yaml au moment de la compilation (scripts/esphome-compiler.mjs).
+ */
+import { componentById } from "./esp-components";
+import type { BoardKind } from "./esp-wiring";
+
+/** Secrets fournis par le serveur dans secrets.yaml. */
+export const SERVER_SECRETS = ["wifi_ssid", "wifi_password", "api_encryption_key", "ota_password", "dfesp_device_token"];
+
+export interface PinSlot {
+  /** Clé stable enregistrée dans meta.pins (ex. "hlk_ld2451.rx", "i2c.sda"). */
+  key: string;
+  label: string;
+  hint?: string;
+  defaultGpio: number;
+}
+
+export interface EsphomeYamlInput {
+  /** Nom convivial (friendly_name). */
+  name: string;
+  /** Identifiant DevForge (dfesp-…), sert au nom ESPHome. */
+  deviceKey: string;
+  board: BoardKind;
+  componentIds: string[];
+  /** GPIO choisis (clé → numéro). Les absents prennent la valeur par défaut. */
+  pins?: Record<string, number>;
+  /** Wi-Fi : secrets serveur, ou portail captif seul. */
+  wifiMode?: "secret" | "portal";
+  /** Heartbeat HTTPS vers DevForge (présence dans Appareils). */
+  heartbeat?: { url: string } | null;
+}
+
+/** UART : composants qui ouvrent un port série, avec leur débit par défaut. */
+const UART_DEFAULTS: Record<string, number> = {
+  hlk_ld2450: 256000,
+  // Reprend esphome-test-configs/esp32-ld2451.yaml (composant ld2450, 256000 bauds).
+  hlk_ld2451: 256000,
+  mhz19: 9600,
+  pms5003: 9600,
+  uart_bus: 9600,
+};
+
+const I2C_COMPONENTS = new Set(["bme280", "aht20", "sht3x", "bmp280", "bh1750", "scd40", "ssd1306", "i2c_bus"]);
+const ONEWIRE_COMPONENTS = new Set(["ds18b20", "onewire_bus"]);
+const SINGLE_PIN: Record<string, string> = {
+  dht22: "data",
+  gpio_button: "signal",
+  pir: "signal",
+  reed: "signal",
+  relay: "signal",
+  led_gpio: "signal",
+  ws2812: "data",
+  servo: "pwm",
+  adc: "signal",
+};
+
+function wireGpio(componentId: string, role: string, board: BoardKind): number | undefined {
+  const wire = componentById(componentId)?.wires.find((w) => w.role === role);
+  if (!wire) return undefined;
+  return board === "ESP8266" ? wire.gpioEsp8266 ?? wire.gpioEsp32 : wire.gpioEsp32;
+}
+
+/** Composants qui consomment un port série (uart_bus seul n'en ouvre un que s'il est seul). */
+export function uartConsumers(componentIds: string[]): string[] {
+  const list = componentIds.filter((id) => id in UART_DEFAULTS && id !== "uart_bus");
+  if (!list.length && componentIds.includes("uart_bus")) return ["uart_bus"];
+  return list;
+}
+
+export function uartBaudKey(componentId: string): string {
+  return `${componentId}.baud`;
+}
+
+export function defaultBaud(componentId: string): number {
+  return UART_DEFAULTS[componentId] ?? 9600;
+}
+
+/** Broches réglables pour la sélection (point de vue ESP : rx = broche qui reçoit). */
+export function pinSlots(componentIds: string[], board: BoardKind): PinSlot[] {
+  const slots: PinSlot[] = [];
+  const ids = new Set(componentIds);
+  if ([...ids].some((id) => ONEWIRE_COMPONENTS.has(id))) {
+    slots.push({ key: "onewire.data", label: "OneWire · DATA", hint: "Pull-up 4,7 kΩ", defaultGpio: wireGpio("onewire_bus", "data", board) ?? 4 });
+  }
+  if ([...ids].some((id) => I2C_COMPONENTS.has(id))) {
+    slots.push({ key: "i2c.sda", label: "I²C · SDA", defaultGpio: wireGpio("i2c_bus", "sda", board) ?? (board === "ESP8266" ? 4 : 21) });
+    slots.push({ key: "i2c.scl", label: "I²C · SCL", defaultGpio: wireGpio("i2c_bus", "scl", board) ?? (board === "ESP8266" ? 5 : 22) });
+  }
+  for (const id of uartConsumers(componentIds)) {
+    const name = componentById(id)?.name ?? id;
+    // Fil « tx » du module → RX de l'ESP ; fil « rx » du module → TX de l'ESP.
+    const rx = id === "uart_bus" ? wireGpio(id, "rx", board) : wireGpio(id, "tx", board);
+    const tx = id === "uart_bus" ? wireGpio(id, "tx", board) : wireGpio(id, "rx", board);
+    slots.push({ key: `${id}.rx`, label: `${name} · RX ESP`, hint: "Reçoit le TX du module", defaultGpio: rx ?? 16 });
+    slots.push({ key: `${id}.tx`, label: `${name} · TX ESP`, hint: "Va vers le RX du module", defaultGpio: tx ?? 17 });
+  }
+  for (const [id, role] of Object.entries(SINGLE_PIN)) {
+    if (!ids.has(id)) continue;
+    const name = componentById(id)?.name ?? id;
+    slots.push({ key: `${id}.${role}`, label: `${name} · ${role === "pwm" ? "PWM" : "GPIO"}`, defaultGpio: wireGpio(id, role, board) ?? 4 });
+  }
+  if (ids.has("hx711")) {
+    slots.push({ key: "hx711.dout", label: "HX711 · DT", defaultGpio: wireGpio("hx711", "data", board) ?? 32 });
+    slots.push({ key: "hx711.clk", label: "HX711 · SCK", defaultGpio: wireGpio("hx711", "signal", board) ?? 33 });
+  }
+  return slots;
+}
+
+/** Valeurs par défaut + choix de l'utilisateur. */
+export function resolvePins(componentIds: string[], board: BoardKind, chosen: Record<string, number> = {}): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const slot of pinSlots(componentIds, board)) {
+    const value = Number(chosen[slot.key]);
+    out[slot.key] = Number.isFinite(value) ? value : slot.defaultGpio;
+  }
+  for (const id of uartConsumers(componentIds)) {
+    const key = uartBaudKey(id);
+    const value = Number(chosen[key]);
+    out[key] = Number.isFinite(value) && value > 0 ? value : defaultBaud(id);
+  }
+  return out;
+}
+
+/** Nom ESPHome valide : minuscules, chiffres, tirets, 31 caractères max. */
+export function esphomeName(deviceKey: string, fallback = "devforge-esp"): string {
+  const clean = String(deviceKey || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 31)
+    .replace(/-$/, "");
+  return clean || fallback;
+}
+
+function q(value: string): string {
+  return JSON.stringify(String(value));
+}
+
+function gpio(n: number): string {
+  return `GPIO${n}`;
+}
+
+/** Génère le YAML ESPHome complet. */
+export function generateEsphomeYaml(input: EsphomeYamlInput): string {
+  const board = input.board;
+  const ids = input.componentIds.filter((id, i, all) => all.indexOf(id) === i);
+  const pins = resolvePins(ids, board, input.pins);
+  const name = esphomeName(input.deviceKey);
+  const friendly = (input.name || name).slice(0, 60);
+  const lines: string[] = [];
+  const push = (...items: string[]) => lines.push(...items);
+
+  push(
+    "# Généré par DevForgeESP — modifiable avant compilation.",
+    "# Les !secret sont fournis par le serveur au moment de la compilation (jamais stockés ici).",
+    "",
+    "esphome:",
+    `  name: ${name}`,
+    `  friendly_name: ${q(friendly)}`,
+    "",
+  );
+  if (board === "ESP8266") {
+    push("esp8266:", "  board: d1_mini", "");
+  } else {
+    push("esp32:", "  board: esp32dev", "  framework:", "    type: arduino", "");
+  }
+
+  push("logger:", "");
+  push(
+    "api:",
+    "  encryption:",
+    "    key: !secret api_encryption_key",
+    "  # Pas de redémarrage si Home Assistant n'est pas connecté",
+    "  reboot_timeout: 0s",
+    "",
+    "ota:",
+    "  - platform: esphome",
+    "    password: !secret ota_password",
+    "",
+  );
+
+  const apName = `${friendly}`.replace(/[^A-Za-z0-9 _-]/g, "").trim().slice(0, 23) || "DevForge";
+  if (input.wifiMode === "portal") {
+    push("# Portail captif : la carte ouvre son propre Wi-Fi pour choisir le réseau.", "wifi:", "  ap:", `    ssid: ${q(`${apName} Setup`)}`, "", "captive_portal:", "");
+  } else {
+    push(
+      "wifi:",
+      "  ssid: !secret wifi_ssid",
+      "  password: !secret wifi_password",
+      "  ap:",
+      `    ssid: ${q(`${apName} Setup`)}`,
+      "",
+      "captive_portal:",
+      "",
+    );
+  }
+  push("web_server:", "  port: 80", "");
+
+  const sensors: string[] = [];
+  const binarySensors: string[] = [];
+  const switches: string[] = [];
+  const textSensors: string[] = [];
+  const outputs: string[] = [];
+  const lights: string[] = [];
+  const extra: string[] = [];
+
+  // Bus OneWire
+  if (ids.some((id) => ONEWIRE_COMPONENTS.has(id))) {
+    push("one_wire:", "  - platform: gpio", `    pin: ${gpio(pins["onewire.data"])}`, "");
+    if (ids.includes("ds18b20")) {
+      sensors.push("  - platform: dallas_temp", `    name: ${q("Température DS18B20")}`, "    update_interval: 30s");
+    }
+  }
+
+  // Bus I²C
+  if (ids.some((id) => I2C_COMPONENTS.has(id))) {
+    push("i2c:", `  sda: ${gpio(pins["i2c.sda"])}`, `  scl: ${gpio(pins["i2c.scl"])}`, "  scan: true", "");
+    if (ids.includes("bme280")) {
+      sensors.push(
+        "  - platform: bme280_i2c",
+        "    address: 0x76",
+        "    temperature:",
+        `      name: ${q("Température BME280")}`,
+        "    humidity:",
+        `      name: ${q("Humidité BME280")}`,
+        "    pressure:",
+        `      name: ${q("Pression BME280")}`,
+        "    update_interval: 60s",
+      );
+    }
+    if (ids.includes("bmp280")) {
+      sensors.push(
+        "  - platform: bmp280_i2c",
+        "    address: 0x76",
+        "    temperature:",
+        `      name: ${q("Température BMP280")}`,
+        "    pressure:",
+        `      name: ${q("Pression BMP280")}`,
+        "    update_interval: 60s",
+      );
+    }
+    if (ids.includes("aht20")) {
+      sensors.push(
+        "  - platform: aht10",
+        "    variant: AHT20",
+        "    temperature:",
+        `      name: ${q("Température AHT20")}`,
+        "    humidity:",
+        `      name: ${q("Humidité AHT20")}`,
+        "    update_interval: 60s",
+      );
+    }
+    if (ids.includes("sht3x")) {
+      sensors.push(
+        "  - platform: sht3xd",
+        "    temperature:",
+        `      name: ${q("Température SHT3x")}`,
+        "    humidity:",
+        `      name: ${q("Humidité SHT3x")}`,
+        "    update_interval: 60s",
+      );
+    }
+    if (ids.includes("bh1750")) {
+      sensors.push("  - platform: bh1750", `    name: ${q("Luminosité")}`, "    update_interval: 60s");
+    }
+    if (ids.includes("scd40")) {
+      sensors.push(
+        "  - platform: scd4x",
+        "    co2:",
+        `      name: ${q("CO₂")}`,
+        "    temperature:",
+        `      name: ${q("Température SCD40")}`,
+        "    humidity:",
+        `      name: ${q("Humidité SCD40")}`,
+        "    update_interval: 60s",
+      );
+    }
+    if (ids.includes("ssd1306")) {
+      extra.push(
+        "display:",
+        "  - platform: ssd1306_i2c",
+        `    model: ${q("SSD1306 128x64")}`,
+        "    address: 0x3C",
+        "    lambda: |-",
+        "      it.rectangle(0, 0, it.get_width(), it.get_height());",
+        "",
+      );
+    }
+  }
+
+  // UART (un port par module série)
+  const uarts = uartConsumers(ids);
+  if (uarts.length) {
+    push("uart:");
+    for (const id of uarts) {
+      push(
+        `  - id: uart_${id}`,
+        `    rx_pin: ${gpio(pins[`${id}.rx`])}`,
+        `    tx_pin: ${gpio(pins[`${id}.tx`])}`,
+        `    baud_rate: ${pins[uartBaudKey(id)]}`,
+        "    parity: NONE",
+        "    stop_bits: 1",
+      );
+    }
+    push("");
+  }
+  const radars = uarts.filter((id) => id === "hlk_ld2450" || id === "hlk_ld2451");
+  if (radars.length) {
+    push("ld2450:");
+    for (const id of radars) {
+      push(`  - id: radar_${id}`, `    uart_id: uart_${id}`);
+    }
+    push("");
+    for (const id of radars) {
+      const label = id === "hlk_ld2450" ? "LD2450" : "LD2451";
+      binarySensors.push(
+        "  - platform: ld2450",
+        `    ld2450_id: radar_${id}`,
+        "    has_target:",
+        `      name: ${q(`Présence ${label}`)}`,
+        "    has_moving_target:",
+        `      name: ${q(`Cible en mouvement ${label}`)}`,
+        "    has_still_target:",
+        `      name: ${q(`Cible immobile ${label}`)}`,
+      );
+      sensors.push(
+        "  - platform: ld2450",
+        `    ld2450_id: radar_${id}`,
+        "    target_count:",
+        `      name: ${q(`Cibles ${label}`)}`,
+        "    still_target_count:",
+        `      name: ${q(`Cibles immobiles ${label}`)}`,
+        "    moving_target_count:",
+        `      name: ${q(`Cibles mobiles ${label}`)}`,
+        "    target_1:",
+        "      x:",
+        `        name: ${q(`Cible 1 X ${label}`)}`,
+        "      y:",
+        `        name: ${q(`Cible 1 Y ${label}`)}`,
+        "      speed:",
+        `        name: ${q(`Cible 1 vitesse ${label}`)}`,
+        "      angle:",
+        `        name: ${q(`Cible 1 angle ${label}`)}`,
+        "      distance:",
+        `        name: ${q(`Cible 1 distance ${label}`)}`,
+      );
+    }
+  }
+  if (uarts.includes("mhz19")) {
+    sensors.push(
+      "  - platform: mhz19",
+      "    uart_id: uart_mhz19",
+      "    co2:",
+      `      name: ${q("CO₂ MH-Z19")}`,
+      "    temperature:",
+      `      name: ${q("Température MH-Z19")}`,
+      "    update_interval: 60s",
+    );
+  }
+  if (uarts.includes("pms5003")) {
+    sensors.push(
+      "  - platform: pmsx003",
+      "    uart_id: uart_pms5003",
+      "    type: PMSX003",
+      "    pm_2_5:",
+      `      name: ${q("PM2.5")}`,
+      "    pm_10_0:",
+      `      name: ${q("PM10")}`,
+    );
+  }
+
+  // GPIO simples
+  if (ids.includes("dht22")) {
+    sensors.push(
+      "  - platform: dht",
+      `    pin: ${gpio(pins["dht22.data"])}`,
+      "    model: DHT22",
+      "    temperature:",
+      `      name: ${q("Température DHT22")}`,
+      "    humidity:",
+      `      name: ${q("Humidité DHT22")}`,
+      "    update_interval: 60s",
+    );
+  }
+  if (ids.includes("gpio_button")) {
+    binarySensors.push(
+      "  - platform: gpio",
+      `    name: ${q("Bouton")}`,
+      "    pin:",
+      `      number: ${gpio(pins["gpio_button.signal"])}`,
+      "      mode: INPUT_PULLUP",
+      "      inverted: true",
+    );
+  }
+  if (ids.includes("pir")) {
+    binarySensors.push("  - platform: gpio", `    name: ${q("Mouvement")}`, "    device_class: motion", `    pin: ${gpio(pins["pir.signal"])}`);
+  }
+  if (ids.includes("reed")) {
+    binarySensors.push(
+      "  - platform: gpio",
+      `    name: ${q("Contact")}`,
+      "    device_class: door",
+      "    pin:",
+      `      number: ${gpio(pins["reed.signal"])}`,
+      "      mode: INPUT_PULLUP",
+    );
+  }
+  if (ids.includes("relay")) {
+    switches.push("  - platform: gpio", `    name: ${q("Relais")}`, `    pin: ${gpio(pins["relay.signal"])}`, "    restore_mode: RESTORE_DEFAULT_OFF");
+  }
+  if (ids.includes("led_gpio")) {
+    switches.push("  - platform: gpio", `    name: ${q("LED")}`, `    pin: ${gpio(pins["led_gpio.signal"])}`);
+  }
+  if (ids.includes("ws2812")) {
+    lights.push(
+      board === "ESP8266" ? "  - platform: neopixelbus" : "  - platform: esp32_rmt_led_strip",
+      ...(board === "ESP8266" ? ["    type: GRB", "    variant: WS2812"] : ["    rgb_order: GRB", "    chipset: WS2812"]),
+      `    pin: ${gpio(pins["ws2812.data"])}`,
+      "    num_leds: 8",
+      `    name: ${q("Ruban LED")}`,
+    );
+  }
+  if (ids.includes("servo")) {
+    outputs.push(
+      board === "ESP8266" ? "  - platform: esp8266_pwm" : "  - platform: ledc",
+      "    id: servo_pwm",
+      `    pin: ${gpio(pins["servo.pwm"])}`,
+      "    frequency: 50 Hz",
+    );
+    extra.push("servo:", "  - id: servo_1", "    output: servo_pwm", "");
+  }
+  if (ids.includes("hx711")) {
+    sensors.push(
+      "  - platform: hx711",
+      `    name: ${q("Poids (brut)")}`,
+      `    dout_pin: ${gpio(pins["hx711.dout"])}`,
+      `    clk_pin: ${gpio(pins["hx711.clk"])}`,
+      "    update_interval: 10s",
+    );
+  }
+  if (ids.includes("adc")) {
+    sensors.push(
+      "  - platform: adc",
+      `    pin: ${board === "ESP8266" ? "A0" : gpio(pins["adc.signal"])}`,
+      `    name: ${q("Tension")}`,
+      ...(board === "ESP8266" ? [] : ["    attenuation: auto"]),
+      "    update_interval: 30s",
+    );
+  }
+
+  sensors.push("  - platform: wifi_signal", `    name: ${q("Signal Wi-Fi")}`, "    update_interval: 60s");
+  textSensors.push("  - platform: wifi_info", "    ip_address:", `      name: ${q("Adresse IP")}`, "      id: dfesp_ip");
+
+  if (outputs.length) push("output:", ...outputs, "");
+  push(...extra);
+  if (binarySensors.length) push("binary_sensor:", ...binarySensors, "");
+  push("sensor:", ...sensors, "");
+  if (switches.length) push("switch:", ...switches, "");
+  if (lights.length) push("light:", ...lights, "");
+  push("text_sensor:", ...textSensors, "");
+
+  if (input.heartbeat?.url) {
+    push(
+      "# Présence dans DevForge : heartbeat HTTPS authentifié par le jeton de l'appareil.",
+      "http_request:",
+      "  timeout: 10s",
+      ...(board === "ESP8266" ? ["  verify_ssl: false"] : []),
+      "",
+      "interval:",
+      "  - interval: 20s",
+      "    then:",
+      "      - if:",
+      "          condition:",
+      "            wifi.connected:",
+      "          then:",
+      "            - http_request.post:",
+      `                url: ${q(input.heartbeat.url)}`,
+      "                request_headers:",
+      "                  Content-Type: application/json",
+      "                  X-Device-Token: !secret dfesp_device_token",
+      "                json:",
+      "                  ip: !lambda 'return id(dfesp_ip).state;'",
+      "                  fw: esphome",
+      "",
+    );
+  }
+
+  return `${lines.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;
+}
+
+/** Validation légère côté navigateur (la vraie validation est faite par ESPHome à la compilation). */
+export function validateEsphomeYaml(content: string): string[] {
+  const errors: string[] = [];
+  if (!content.trim()) return ["Le YAML ne peut pas être vide"];
+  const lines = content.split("\n");
+  const rootKeys = new Map<string, number>();
+  lines.forEach((line, index) => {
+    if (/^\t/.test(line) || /^ *\t/.test(line)) errors.push(`Ligne ${index + 1} : utilisez des espaces, pas des tabulations`);
+    const root = line.match(/^([A-Za-z0-9_]+):/);
+    if (root) {
+      if (rootKeys.has(root[1])) errors.push(`Clé dupliquée au niveau racine : ${root[1]} (lignes ${rootKeys.get(root[1])} et ${index + 1})`);
+      else rootKeys.set(root[1], index + 1);
+    }
+    const code = line.replace(/(^|\s)#.*$/, "");
+    const secret = code.match(/!secret\s+([A-Za-z0-9_]+)/);
+    if (secret && !SERVER_SECRETS.includes(secret[1])) {
+      errors.push(`Ligne ${index + 1} : secret inconnu « ${secret[1]} » (disponibles : ${SERVER_SECRETS.join(", ")})`);
+    }
+  });
+  if (!rootKeys.has("esphome")) errors.push("Section obligatoire manquante : esphome:");
+  if (!["esp32", "esp8266", "rp2040", "bk72xx", "libretiny"].some((k) => rootKeys.has(k))) {
+    errors.push("Section de plateforme manquante : esp32: ou esp8266:");
+  }
+  if (!rootKeys.has("wifi")) errors.push("Section obligatoire manquante : wifi:");
+  const nameBlock = content.match(/^esphome:\s*\n((?:[ ]+.*\n?)*)/m);
+  const name = nameBlock?.[1].match(/^[ ]+name:\s*["']?([^"'\s#]+)/m)?.[1];
+  if (!name) errors.push("esphome → name: est obligatoire");
+  else if (!/^[a-z0-9-]{1,31}$/.test(name)) errors.push("esphome → name : minuscules, chiffres et tirets uniquement (31 max)");
+  return errors;
+}
+
+/** Plateforme déduite du YAML (pour la compilation et le manifest). */
+export function chipOfYaml(content: string): "esp32" | "esp8266" {
+  return /^esp8266:/m.test(content) ? "esp8266" : "esp32";
+}

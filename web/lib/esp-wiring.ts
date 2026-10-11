@@ -7,6 +7,8 @@ export type DeviceProfile =
   | "actuator"
   | "multi_sensor"
   | "gateway"
+  | "radar"
+  | "radar2450"
   | "custom";
 
 export interface PinOption {
@@ -27,6 +29,8 @@ export const DEVICE_PROFILES: ProfileOption[] = [
   { id: "actuator", title: "Actionneur", hint: "Relais, LED, sortie GPIO" },
   { id: "multi_sensor", title: "Multi-capteurs", hint: "Plusieurs sondes OneWire" },
   { id: "gateway", title: "Passerelle", hint: "Pont Wi‑Fi / MQTT" },
+  { id: "radar", title: "Radar LD2451", hint: "Cibles mobiles : distance, angle, vitesse" },
+  { id: "radar2450", title: "Radar LD2450", hint: "Présence et trajectoires (3 cibles)" },
   { id: "custom", title: "Personnalisé", hint: "Réglages libres" },
 ];
 

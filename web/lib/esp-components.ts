@@ -241,7 +241,7 @@ export const ESP_COMPONENTS: EspComponent[] = [
       "Alimentation 5 V, UART 3,3 V. Croiser TX/RX.",
       "Ne voit que les cibles en mouvement (pas les murs).",
       "Faisceau étroit ±15°, portée jusqu’à 100 m. Baud 115200.",
-      "La carte Flotte dessine X/Y à partir de l’angle et de la distance.",
+      "La vue Appareils dessine X/Y à partir de l’angle et de la distance.",
     ],
     profileHint: "custom",
     docsUrl: "https://www.hlktech.com/en/Goods-245.html",
@@ -555,6 +555,8 @@ export function filterComponents(opts: {
 export function profileFromComponents(ids: string[]): DeviceProfile {
   const items = ids.map(componentById).filter(Boolean) as EspComponent[];
   if (!items.length) return "generic";
+  if (items.some((c) => c.id === "hlk_ld2450")) return "radar2450";
+  if (items.some((c) => c.id === "hlk_ld2451")) return "radar";
   if (items.some((c) => c.profileHint === "actuator") && !items.some((c) => c.category === "temperature" || c.category === "environment" || c.category === "air")) {
     return "actuator";
   }

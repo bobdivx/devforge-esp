@@ -3,9 +3,11 @@ import { useEffect, useRef } from "preact/hooks";
 interface Props {
   jobId: string;
   onClose: () => void;
+  /** Confirmation manuelle de fin de flash (esp-web-tools ne renvoie pas d'événement fiable). */
+  onDone?: () => void;
 }
 
-export default function EspFlasher({ jobId, onClose }: Props) {
+export default function EspFlasher({ jobId, onClose, onDone }: Props) {
   const webToolsRef = useRef<any>(null);
 
   useEffect(() => {
@@ -18,7 +20,7 @@ export default function EspFlasher({ jobId, onClose }: Props) {
     }
   }, []);
 
-  const manifest = `/api/esphome/compile/${jobId}/manifest.json`;
+  const manifest = `/api/esphome/compile/${encodeURIComponent(jobId)}/manifest.json`;
 
   return (
     <div class="modal modal-open">
@@ -78,6 +80,11 @@ export default function EspFlasher({ jobId, onClose }: Props) {
 
         <div class="modal-action">
           <button class="btn" onClick={onClose}>Fermer</button>
+          {onDone ? (
+            <button class="btn btn-primary" type="button" onClick={onDone}>
+              Flash terminé
+            </button>
+          ) : null}
         </div>
       </div>
     </div>
