@@ -17,8 +17,6 @@ wifi:
 logger:
 
 api:
-  encryption:
-    key: "base64KeyHere=="
 
 ota:
   - platform: esphome
