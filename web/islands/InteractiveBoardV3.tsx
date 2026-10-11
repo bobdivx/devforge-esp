@@ -166,7 +166,55 @@ function nets(L: Layout): Net[] {
   return [...map.values()];
 }
 
-function DesktopSchema({ g, hover, setHover }: { g: SchemaGraph; hover: string | null; setHover: (k: string | null) => void }) {
+const POWER_COLOR: Record<string, string> = { GND: "#111827", "3V3": "#dc2626", "5V": "#9f1239" };
+const POWER_PAD: Record<string, string[]> = { GND: ["gnd"], "3V3": ["3v3"], "5V": ["5v", "vin"] };
+
+/** Fils d'alimentation discrets : un rail vertical par tension et par côté, relié à la pastille de la carte. */
+function PowerWires({ L }: { L: Layout }) {
+  const out: preact.JSX.Element[] = [];
+  for (const side of ["left", "right"] as const) {
+    const mods = L.modules.filter((m) => m.side === side);
+    ["GND", "3V3", "5V"].forEach((rail, idx) => {
+      const ends = mods.flatMap((m) => m.pins.map((p, i) => (p.rail === rail ? pinPoint(m, i) : null)).filter(Boolean)) as { x: number; y: number }[];
+      if (!ends.length) return;
+      const x = side === "left" ? 20 + MOD_W + 6 + idx * 5 : L.viewW - 20 - MOD_W - 6 - idx * 5;
+      const pads = L.pads.filter((p) => POWER_PAD[rail].includes(String(p.rail || "").toLowerCase()) || (rail === "5V" && /^(5v|vin)$/i.test(p.silk)));
+      const pad = pads.find((p) => p.side === side);
+      const other = pad ? undefined : pads[pads.length - 1];
+      const ys = ends.map((e) => e.y);
+      const color = POWER_COLOR[rail];
+      if (pad) ys.push(L.padY(pad));
+      const top = Math.min(...ys);
+      out.push(
+        <g key={`${side}-${rail}`} opacity="0.85" data-power={rail}>
+          <path d={`M ${x} ${top} V ${Math.max(...ys)}`} stroke={color} stroke-width="1.4" fill="none" />
+          {ends.map((e, i) => (
+            <path key={i} d={`M ${x} ${e.y} H ${e.x}`} stroke={color} stroke-width="1.4" fill="none" />
+          ))}
+          {pad ? (
+            <path d={`M ${L.padX(pad)} ${L.padY(pad)} H ${x}`} stroke={color} stroke-width="1.4" fill="none" stroke-dasharray="5 3" />
+          ) : other ? (
+            // Pastille de l'autre côté : passage discret sous la carte.
+            <path
+              d={`M ${x} ${Math.max(...ys)} V ${L.boardY + L.boardH + 4 + idx * 4} H ${other.side === "left" ? L.boardX - 10 - idx * 4 : L.boardX + L.boardW + 10 + idx * 4} V ${L.padY(other)} H ${L.padX(other)}`}
+              stroke={color}
+              stroke-width="1.4"
+              fill="none"
+              stroke-dasharray="5 3"
+            />
+          ) : (
+            <text x={x} y={top - 6} text-anchor="middle" fill={color} font-size="12" font-family={FONT} font-weight="700">
+              {rail}
+            </text>
+          )}
+        </g>,
+      );
+    });
+  }
+  return <>{out}</>;
+}
+
+function DesktopSchema({ g, hover, setHover, showPower }: { g: SchemaGraph; hover: string | null; setHover: (k: string | null) => void; showPower: boolean }) {
   const L = useMemo(() => layoutDesktop(g), [g]);
   const chip = chipOf({ platform: g.family === "ESP8266" ? "esp8266" : "esp32", variant: g.chipLabel } as EsphomeModel);
   const all = nets(L);
@@ -222,6 +270,8 @@ function DesktopSchema({ g, hover, setHover }: { g: SchemaGraph; hover: string |
           </g>
         );
       })}
+
+      {showPower ? <PowerWires L={L} /> : null}
 
       {/* Fils */}
       {all.map((n) => {
@@ -311,8 +361,8 @@ function DesktopSchema({ g, hover, setHover }: { g: SchemaGraph; hover: string |
             })}
             {m.pullup ? (
               <g>
-                <rect x={m.x + 14} y={m.y + m.h - 26} width="150" height="18" rx="4" fill="#fef3c7" stroke="#b45309" />
-                <text x={m.x + 89} y={m.y + m.h - 14} text-anchor="middle" fill="#92400e" font-size="12" font-family={FONT} font-weight="700">
+                <rect x={m.x + 12} y={m.y + m.h - 26} width="186" height="18" rx="4" fill="#fef3c7" stroke="#b45309" />
+                <text x={m.x + 105} y={m.y + m.h - 13} text-anchor="middle" fill="#92400e" font-size="12" font-family={FONT} font-weight="700">
                   pull-up 4,7 kΩ DATA↔VCC
                 </text>
               </g>
@@ -383,6 +433,8 @@ export function InteractiveBoardV3({ model, mobileView }: { model: EsphomeModel;
   const g = useMemo(() => schemaFromModel(model), [model]);
   const [hover, setHover] = useState<string | null>(null);
   const [narrow, setNarrow] = useState(false);
+  const [showPower, setShowPower] = useState(g.modules.length <= 3);
+  useEffect(() => setShowPower(g.modules.length <= 3), [g.modules.length]);
   useEffect(() => {
     const check = () => setNarrow(window.innerWidth < 720);
     check();
@@ -395,7 +447,13 @@ export function InteractiveBoardV3({ model, mobileView }: { model: EsphomeModel;
   }
   return (
     <div class="board-stage" data-testid="schema-v3">
-      {mobile ? <MobileSchema g={g} /> : <DesktopSchema g={g} hover={hover} setHover={setHover} />}
+      {mobile ? null : (
+        <label class="mb-2 flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
+          <input type="checkbox" class="toggle toggle-sm toggle-primary" checked={showPower} onChange={() => setShowPower(!showPower)} />
+          Afficher l’alimentation
+        </label>
+      )}
+      {mobile ? <MobileSchema g={g} /> : <DesktopSchema g={g} hover={hover} setHover={setHover} showPower={showPower} />}
       <p class="board-stage__hint">
         {g.modules.length} module{g.modules.length > 1 ? "s" : ""} · {g.buses.map((b) => b.label).join(" · ") || "GPIO directs"} — schéma dérivé du YAML ESPHome
         {mobile ? "" : " (survolez un fil ou une broche)"}.

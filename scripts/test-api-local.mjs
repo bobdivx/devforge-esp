@@ -353,5 +353,59 @@ await test("Nouvel appareil : YAML version 1 dès la création", async () => {
   assert.ok(y.json.model.buses.some((b) => b.kind === "i2c"));
 });
 
+await test("API native ESPHome : flux SSE protégé, session Noise, entités, états, logs, commandes", async () => {
+  const { startFakeDevice } = await import("./test-lib/fake-esphome-device.mjs");
+  const native = await import("./esphome-native.mjs");
+  const { encrypt } = await import("./crypto.mjs");
+  assert.equal((await call("GET", "/api/devices/x/esphome/stream")).status, 401);
+  assert.equal((await call("POST", "/api/devices/x/esphome/command", { body: { key: 1 } })).status, 401);
+  const created = await call("POST", "/api/devices", { cookie: staffCookie, body: { name: "Radar ESPHome", profile: "custom", meta: { firmware: "esphome" } } });
+  const id = created.json.id;
+  // Sans adresse : le flux s'ouvre puis se ferme avec un statut clair.
+  const noAddr = await call("GET", `/api/devices/${id}/esphome/stream`, { cookie: staffCookie });
+  assert.equal(noAddr.headers["content-type"], "text/event-stream; charset=utf-8");
+  assert.match(noAddr.text, /sans-adresse/);
+  // Pas de session native ouverte → commande refusée proprement.
+  assert.equal((await call("POST", `/api/devices/${id}/esphome/command`, { cookie: staffCookie, body: { key: 1 } })).status, 409);
+  const desk = await call("GET", `/api/devices/${id}/desk`, { cookie: staffCookie });
+  assert.equal(desk.json.transport, "esphome");
+  // IP publique jamais contactée.
+  await store.db().execute({ sql: "UPDATE devices SET meta = json_set(meta, '$.ip', '8.8.8.8') WHERE id = ?", args: [id] });
+  assert.match((await call("GET", `/api/devices/${id}/esphome/stream`, { cookie: staffCookie })).text, /sans-adresse/);
+  // Session Noise avec la clé de esphome_device_secrets, contre une fausse carte locale.
+  const key = randomBytes(32).toString("base64");
+  const now = new Date().toISOString();
+  await store.db().execute({ sql: "INSERT INTO esphome_device_secrets (device_id, ota_password_encrypted, api_key_encrypted, created_at, updated_at) VALUES (?,?,?,?,?)", args: [id, encrypt("ota"), encrypt(key), now, now] });
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const srv = await startFakeDevice({ port, encryptionKey: key });
+  const session = await native.nativeSession(id, "127.0.0.1", { port });
+  const chunks = [];
+  const res = { write: (c) => chunks.push(String(c)), end() {}, on() {} };
+  session.subscribe(res);
+  const wait = async (pred, ms = 6000) => {
+    const t0 = Date.now();
+    while (!pred()) {
+      if (Date.now() - t0 > ms) throw new Error("délai dépassé");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  };
+  await wait(() => session.status === "prêt" && session.entities.size >= 12 && session.logs.length > 0);
+  const snap = session.snapshot();
+  const relay = snap.entities.find((e) => e.objectId === "relay");
+  assert.equal(relay.domain, "switch");
+  assert.ok(snap.entities.find((e) => e.objectId === "max_distance").max === 10);
+  assert.deepEqual(snap.entities.find((e) => e.objectId === "sensitivity").options, ["Basse", "Normale", "Haute"]);
+  assert.ok(chunks.some((c) => c.startsWith("event: state")));
+  const cmd = await call("POST", `/api/devices/${id}/esphome/command`, { cookie: staffCookie, body: { key: relay.key, value: true } });
+  assert.equal(cmd.status, 200, cmd.text);
+  await wait(() => session.states.get(relay.key)?.value === true);
+  const bad = await call("POST", `/api/devices/${id}/esphome/command`, { cookie: staffCookie, body: { key: snap.entities.find((e) => e.objectId === "sensitivity").key, value: "Inconnue" } });
+  assert.equal(bad.status, 400);
+  // Historique borné.
+  for (const h of session.history.values()) assert.ok(h.length <= 720);
+  native.closeAllNativeSessions();
+  srv.close();
+});
+
 console.log(`\n${passed} test(s) réussi(s)${process.exitCode ? " — des échecs" : ""}.`);
 process.exit(process.exitCode || 0);

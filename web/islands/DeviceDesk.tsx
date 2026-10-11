@@ -8,6 +8,7 @@ import { probeUsbDevice } from "../lib/esp32-flash";
 import { RadarMap, pointsFromTelemetry } from "./RadarMap";
 import { Banner, Loading, Locked, useGuard } from "./Spaces";
 import { LiveDesk } from "./LiveDesk";
+import { EsphomeData, EsphomeLive, EsphomeLogs, EsphomeSettings, NativeStatus, useEsphomeStream } from "./EsphomeNative";
 import { YamlEditor } from "./YamlEditor";
 import { YamlHistory } from "./YamlHistory";
 import { YamlComponentsPanel } from "./YamlComponentsPanel";
@@ -73,6 +74,8 @@ interface Desk {
   esphomeYaml?: string;
   yamlVersion?: number | null;
   yamlSource?: string | null;
+  /** « esphome » : onglets générés par l'API native ; « dfesp » : firmware maison (MQTT). */
+  transport?: "esphome" | "dfesp";
 }
 
 type Tab = "live" | "donnees" | "plan" | "logs" | "reglages" | "schema" | "yaml" | "flash";
@@ -248,6 +251,8 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
   }
 
   const series = useMemo(() => chartSeries(desk?.items || []), [desk?.items]);
+  const isEsphome = desk?.transport === "esphome";
+  const native = useEsphomeStream(desk?.id || "", Boolean(desk && isEsphome && ["live", "donnees", "logs", "reglages"].includes(tab)));
   const wiring = useMemo(
     () =>
       desk
@@ -362,10 +367,10 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
         </a>
         {desk ? (
           <div class="flex flex-wrap gap-2">
-            <span class={`status-pill ${desk.online ? "status-pill-ok" : "status-pill-bad"}`}>
-              {desk.online ? "En ligne" : "Hors ligne"}
+            <span class={`status-pill ${desk.online || (isEsphome && native.state.status === "prêt") ? "status-pill-ok" : "status-pill-bad"}`}>
+              {desk.online || (isEsphome && native.state.status === "prêt") ? "En ligne" : "Hors ligne"}
             </span>
-            <span class="status-pill status-pill-neutral">{relativeSeen(desk.lastSeenAt)}</span>
+            <span class="status-pill status-pill-neutral">{isEsphome && native.state.status === "prêt" ? "API native en direct" : relativeSeen(desk.lastSeenAt)}</span>
           </div>
         ) : null}
       </div>
@@ -379,7 +384,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       ) : null}
 
       <div class="flex gap-1 overflow-x-auto" role="tablist">
-        {TABS.map((item) => (
+        {TABS.filter((item) => !(isEsphome && item.id === "plan")).map((item) => (
           <button
             key={item.id}
             type="button"
@@ -395,7 +400,16 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
 
       {msg ? <p class="text-sm text-base-content/70">{msg}</p> : null}
 
-      {desk && tab === "live" ? (
+      {desk && isEsphome && ["live", "donnees", "logs", "reglages"].includes(tab) ? (
+        <NativeStatus state={native.state} onRetry={native.retry} onDetect={native.retry} />
+      ) : null}
+
+      {desk && isEsphome && tab === "live" ? <EsphomeLive state={native.state} command={native.command} /> : null}
+      {desk && isEsphome && tab === "donnees" ? <EsphomeData state={native.state} /> : null}
+      {desk && isEsphome && tab === "logs" ? <EsphomeLogs state={native.state} /> : null}
+      {desk && isEsphome && tab === "reglages" ? <EsphomeSettings state={native.state} command={native.command} /> : null}
+
+      {desk && !isEsphome && tab === "live" ? (
         <LiveDesk
           deviceId={desk.id}
           deviceKey={desk.deviceKey}
@@ -405,7 +419,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
         />
       ) : null}
 
-      {desk && tab === "donnees" ? (
+      {desk && !isEsphome && tab === "donnees" ? (
         <div class="flex flex-col gap-3">
           <div class="surface p-4">
             <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/45">
@@ -444,7 +458,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
         </div>
       ) : null}
 
-      {desk && tab === "plan" ? (
+      {desk && !isEsphome && tab === "plan" ? (
         <div class="flex flex-col gap-3">
           <section class="surface p-4">
             <p class="page-kicker">Banc d’essai</p>
@@ -489,7 +503,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
         </div>
       ) : null}
 
-      {desk && tab === "logs" ? (
+      {desk && !isEsphome && tab === "logs" ? (
         <div class="surface overflow-x-auto p-3">
           <table class="w-full text-left text-sm">
             <thead class="text-xs uppercase text-base-content/45">

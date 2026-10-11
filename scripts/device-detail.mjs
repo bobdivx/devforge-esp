@@ -29,7 +29,9 @@ export async function readDeviceDesk(id) {
   if (wifi && typeof wifi === "object") delete wifi.password;
   const yamlCurrent = await currentDeviceYaml(String(fresh.id)).catch(() => null);
   const lastSeen = fresh.last_seen_at ? String(fresh.last_seen_at) : null;
+  const transport = await deviceTransport(fresh);
   return {
+    transport,
     id: String(fresh.id),
     deviceKey: String(fresh.device_key),
     name: String(fresh.name),
@@ -67,4 +69,21 @@ export async function readDeviceDesk(id) {
     yamlSource: yamlCurrent?.source ?? null,
     yamlUpdatedAt: yamlCurrent?.createdAt ?? null,
   };
+}
+
+/**
+ * Chemin de communication : « esphome » (API native, onglets générés depuis les entités) dès
+ * qu'un YAML a été compilé pour l'appareil (secrets API) ou que le firmware est ESPHome ;
+ * sinon « dfesp » (firmware maison, MQTT + relais HTTP), gardé pour les anciens appareils.
+ */
+export async function deviceTransport(row) {
+  const fw = String(row.fw_version || "");
+  const meta = parseJson(row.meta, {});
+  if (meta.migratedToEsphome) return "esphome";
+  if (/esphome/i.test(fw)) return "esphome";
+  if (meta.firmware === "esphome" || meta.firmware === "dfesp") return meta.firmware;
+  // Firmware maison connu (ex. 2.2.0-ld2451) : on garde MQTT + relais tant qu'il n'est pas migré.
+  if (/^\d+\.\d+\.\d+/.test(fw)) return "dfesp";
+  // Pas encore de firmware : ESPHome par défaut, sauf si la carte n'a qu'un historique MQTT maison.
+  return "esphome";
 }

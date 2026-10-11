@@ -15,6 +15,7 @@ import {
   yamlForLegacyDevice,
 } from "./device-yaml.mjs";
 import { callDevice, detectCandidates, hostOf, isAllowedNativePath, resolvePrivateHost } from "./device-native.mjs";
+import { existingSession, nativeSession } from "./esphome-native.mjs";
 import {
   createFirstAdmin,
   createUser,
@@ -144,6 +145,20 @@ async function requireFleetSession(req) {
  * Contrôle d'accès à un appareil. Le modèle actuel n'a pas de propriétaire par appareil :
  * la flotte est partagée entre admin, owner et staff. On refuse tout autre rôle.
  */
+/** IP privée de l'API native : IP remontée / adresse locale, sinon <nom ESPHome>.local. */
+async function nativeHostOf(row) {
+  const meta = parseMeta(row.meta);
+  for (const candidate of [meta.localUrl, meta.ip]) {
+    const host = hostOf(candidate || "");
+    const ip = host ? await resolvePrivateHost(host) : "";
+    if (ip) return ip;
+  }
+  const current = await currentDeviceYaml(String(row.id)).catch(() => null);
+  const block = String(current?.yaml || "").match(/^esphome:\s*\n((?:[ \t]+.*\n?|\s*\n)*)/m);
+  const name = block ? (block[1].match(/^[ \t]+name:\s*["']?([a-zA-Z0-9_-]+)["']?\s*(?:#.*)?$/m) || [])[1] || "" : "";
+  return name ? resolvePrivateHost(`${name.toLowerCase()}.local`) : "";
+}
+
 function assertDeviceAccess(session, row) {
   if (!row || !isStaffPlus(session)) {
     const error = new Error("Accès refusé à cet appareil.");
@@ -334,7 +349,7 @@ async function routeTurso(req, res, next) {
         mqttState: status.state,
         transport: status.transport,
         // Repère de déploiement (vérifiable sans session).
-        features: ["appareils", "wifi-networks", "provisioning", "esphome-yaml-wizard", "heartbeat", "native-relay", "detect", "firmware-2.3", "device-yaml", "esphome-reference"],
+        features: ["appareils", "wifi-networks", "provisioning", "esphome-yaml-wizard", "heartbeat", "native-relay", "detect", "firmware-2.3", "device-yaml", "esphome-reference", "esphome-native"],
       });
       return;
     }
@@ -475,6 +490,53 @@ async function routeTurso(req, res, next) {
       } catch (err) {
         json(res, 200, { ok: false, status: 0, ip, error: err instanceof Error && err.name === "TimeoutError" ? "La carte ne répond pas (délai dépassé)." : "Carte injoignable depuis le serveur." }, { "cache-control": "no-store" });
       }
+      return;
+    }
+
+    // API native ESPHome : flux SSE (entités, états, historique borné, logs) et commandes.
+    const esStream = path.match(/^\/api\/devices\/([^/]+)\/esphome\/stream$/);
+    if (esStream && method === "GET") {
+      const session = await requireFleetSession(req);
+      const row = await findDeviceRow(decodeURIComponent(esStream[1]));
+      if (!row) {
+        json(res, 404, { error: "Appareil inconnu." });
+        return;
+      }
+      assertDeviceAccess(session, row);
+      res.writeHead(200, {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        connection: "keep-alive",
+        "x-accel-buffering": "no",
+      });
+      const ip = await nativeHostOf(row);
+      if (!ip) {
+        res.write(`event: status\ndata: ${JSON.stringify({ status: "sans-adresse", error: "Adresse locale inconnue : ni IP remontée, ni nom .local résolu." })}\n\n`);
+        res.end();
+        return;
+      }
+      const native = await nativeSession(String(row.id), ip);
+      native.subscribe(res);
+      return;
+    }
+
+    const esCommand = path.match(/^\/api\/devices\/([^/]+)\/esphome\/command$/);
+    if (esCommand && method === "POST") {
+      const session = await requireFleetSession(req);
+      const body = await readJson(req);
+      const row = await findDeviceRow(decodeURIComponent(esCommand[1]));
+      if (!row) {
+        json(res, 404, { error: "Appareil inconnu." });
+        return;
+      }
+      assertDeviceAccess(session, row);
+      const native = existingSession(String(row.id));
+      if (!native) {
+        json(res, 409, { error: "Pas de connexion à la carte : ouvrez l’onglet Live." });
+        return;
+      }
+      native.command({ key: body.key, value: body.value, brightness: body.brightness });
+      json(res, 200, { ok: true }, { "cache-control": "no-store" });
       return;
     }
 

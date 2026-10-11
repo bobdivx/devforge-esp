@@ -1,0 +1,288 @@
+/**
+ * Client serveur de l'API native ESPHome (protobuf sur TCP 6053, chiffrement Noise avec la clé
+ * API de esphome_device_secrets), via @2colors/esphome-native-api (MIT, gère Noise).
+ *
+ * Une session par appareil, partagée par tous les onglets ouverts : liste des entités,
+ * états, petit historique des capteurs (borné), logs (bornés). Le navigateur reçoit tout en SSE
+ * (route /api/devices/:id/esphome/stream), derrière la session et le contrôle d'accès ;
+ * le serveur ne se connecte qu'à des IP privées. La session se ferme 60 s après le dernier
+ * abonné.
+ */
+import esphomeApi from "@2colors/esphome-native-api";
+import { db } from "./turso-store.mjs";
+
+const { Client } = esphomeApi;
+const HISTORY_POINTS = 720; // 1 h à une mesure toutes les 5 s, ou moins si plus fréquent
+const HISTORY_MS = 60 * 60 * 1000;
+const LOG_LINES = 300;
+const IDLE_MS = 60 * 1000;
+
+const sessions = new Map();
+
+const TYPE_DOMAIN = {
+  Sensor: "sensor",
+  BinarySensor: "binary_sensor",
+  Switch: "switch",
+  Light: "light",
+  Number: "number",
+  Select: "select",
+  Button: "button",
+  TextSensor: "text_sensor",
+  Text: "text",
+  Fan: "fan",
+  Cover: "cover",
+  Climate: "climate",
+  Lock: "lock",
+  Siren: "siren",
+  MediaPlayer: "media_player",
+  Camera: "camera",
+};
+const CATEGORY = { 0: "", 1: "config", 2: "diagnostic" };
+const LOG_LEVEL = { 1: "E", 2: "W", 3: "I", 4: "C", 5: "D", 6: "V", 7: "VV" };
+
+/** Entité normalisée (indépendante du composant : aucune UI spécifique au LD2451 etc.). */
+export function normalizeEntity(type, config) {
+  const c = config || {};
+  return {
+    key: c.key,
+    domain: TYPE_DOMAIN[type] || String(type || "").toLowerCase(),
+    objectId: c.objectId || "",
+    name: c.name || c.objectId || String(c.key),
+    unit: c.unitOfMeasurement || "",
+    decimals: typeof c.accuracyDecimals === "number" ? c.accuracyDecimals : null,
+    deviceClass: c.deviceClass || "",
+    category: CATEGORY[c.entityCategory] ?? "",
+    icon: c.icon || "",
+    disabled: Boolean(c.disabledByDefault),
+    min: typeof c.minValue === "number" ? c.minValue : null,
+    max: typeof c.maxValue === "number" ? c.maxValue : null,
+    step: typeof c.step === "number" ? c.step : null,
+    options: Array.isArray(c.optionsList) ? c.optionsList : [],
+    numeric: type === "Sensor" || type === "Number",
+  };
+}
+
+/** Valeur d'état normalisée : nombre, booléen, texte, ou objet lumière. */
+export function normalizeState(domain, s) {
+  if (!s) return null;
+  if (s.missingState) return null;
+  if (domain === "light") return { on: Boolean(s.state), brightness: typeof s.brightness === "number" ? s.brightness : null };
+  if (domain === "sensor" || domain === "number") return typeof s.state === "number" && Number.isFinite(s.state) ? s.state : null;
+  if (domain === "binary_sensor" || domain === "switch") return Boolean(s.state);
+  return s.state ?? null;
+}
+
+export async function deviceApiKey(deviceId) {
+  const r = await db().execute({ sql: "SELECT api_key_encrypted FROM esphome_device_secrets WHERE device_id = ?", args: [deviceId] });
+  if (!r.rows.length) return "";
+  const { decrypt } = await import("./crypto.mjs");
+  try {
+    return decrypt(String(r.rows[0].api_key_encrypted));
+  } catch {
+    return "";
+  }
+}
+
+export async function hasEsphomeSecrets(deviceId) {
+  try {
+    const r = await db().execute({ sql: "SELECT 1 FROM esphome_device_secrets WHERE device_id = ? LIMIT 1", args: [deviceId] });
+    return r.rows.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+class NativeSession {
+  constructor(deviceId, ip, port, encryptionKey, factory) {
+    this.deviceId = deviceId;
+    this.ip = ip;
+    this.port = port;
+    this.status = "connexion";
+    this.error = "";
+    this.deviceInfo = null;
+    this.entities = new Map();
+    this.states = new Map();
+    this.history = new Map();
+    this.logs = [];
+    this.subscribers = new Set();
+    this.idleTimer = null;
+    this.client = (factory || ((o) => new Client(o)))({
+      host: ip,
+      port,
+      encryptionKey,
+      clientInfo: "DevForgeESP",
+      initializeSubscribeLogs: true,
+      reconnect: true,
+      reconnectInterval: 10000,
+      clearSession: true,
+    });
+    this.client.on("connected", () => this.setStatus("connecté"));
+    this.client.on("initialized", () => {
+      this.setStatus("prêt");
+      this.touch();
+    });
+    this.client.on("disconnected", () => this.setStatus("déconnecté"));
+    this.client.on("deviceInfo", (info) => {
+      this.deviceInfo = {
+        name: info.name,
+        friendlyName: info.friendlyName || "",
+        model: info.model || "",
+        esphomeVersion: info.esphomeVersion || "",
+        mac: info.macAddress || "",
+        manufacturer: info.manufacturer || "",
+      };
+      this.broadcast("info", this.deviceInfo);
+    });
+    this.client.on("newEntity", (entity) => {
+      const e = normalizeEntity(entity.type, entity.config);
+      this.entities.set(e.key, { ...e, ref: entity });
+      this.broadcast("entity", e);
+      entity.on("state", (s) => this.onState(e, s));
+    });
+    // Logs lus sur la trame brute : la lib décode le texte en ASCII (accents perdus), on veut de l'UTF-8.
+    const helper = this.client.connection?.frameHelper;
+    const onLog = (l) => {
+      const line = { at: Date.now(), level: LOG_LEVEL[l.level] || String(l.level), message: String(l.message || "").replace(/\x1b\[[0-9;]*m/g, "") };
+      this.logs.push(line);
+      if (this.logs.length > LOG_LINES) this.logs.splice(0, this.logs.length - LOG_LINES);
+      this.broadcast("log", line);
+    };
+    if (helper) {
+      helper.on("message", (m) => {
+        if (m?.constructor?.type !== "SubscribeLogsResponse") return;
+        onLog({ level: m.getLevel(), message: Buffer.from(m.getMessage_asU8()).toString("utf8") });
+      });
+    } else this.client.on("logs", onLog);
+    this.client.on("error", (err) => {
+      this.error = err instanceof Error ? err.message : String(err);
+      this.broadcast("status", { status: this.status, error: this.error });
+    });
+    this.client.connect();
+  }
+
+  setStatus(status) {
+    this.status = status;
+    if (status === "prêt") this.error = "";
+    this.broadcast("status", { status, error: this.error });
+  }
+
+  /** Présence : l'API native compte comme « vu » (au plus une écriture par minute). */
+  touch() {
+    const now = Date.now();
+    if (now - (this.touchedAt || 0) < 60000) return;
+    this.touchedAt = now;
+    db()
+      .execute({ sql: "UPDATE devices SET last_seen_at = ? WHERE id = ?", args: [new Date(now).toISOString(), this.deviceId] })
+      .catch(() => {});
+  }
+
+  onState(e, s) {
+    this.touch();
+    const value = normalizeState(e.domain, s);
+    const at = Date.now();
+    this.states.set(e.key, { value, at });
+    if (e.domain === "sensor" && typeof value === "number") {
+      const h = this.history.get(e.key) || [];
+      h.push([at, value]);
+      while (h.length > HISTORY_POINTS || (h.length && at - h[0][0] > HISTORY_MS)) h.shift();
+      this.history.set(e.key, h);
+    }
+    this.broadcast("state", { key: e.key, value, at });
+  }
+
+  snapshot() {
+    return {
+      status: this.status,
+      error: this.error,
+      ip: this.ip,
+      info: this.deviceInfo,
+      entities: [...this.entities.values()].map(({ ref, ...e }) => e),
+      states: Object.fromEntries([...this.states].map(([k, v]) => [k, v])),
+      history: Object.fromEntries([...this.history].map(([k, v]) => [k, v])),
+      logs: this.logs.slice(-100),
+    };
+  }
+
+  broadcast(event, data) {
+    const chunk = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const res of this.subscribers) res.write(chunk);
+  }
+
+  subscribe(res) {
+    clearTimeout(this.idleTimer);
+    this.subscribers.add(res);
+    res.write(`event: snapshot\ndata: ${JSON.stringify(this.snapshot())}\n\n`);
+    const ping = setInterval(() => res.write(": ping\n\n"), 20000);
+    res.on("close", () => {
+      clearInterval(ping);
+      this.subscribers.delete(res);
+      if (!this.subscribers.size) this.idleTimer = setTimeout(() => this.close(), IDLE_MS);
+    });
+  }
+
+  /** Commande générique, validée contre l'entité déclarée par la carte. */
+  command({ key, value, brightness }) {
+    const e = this.entities.get(Number(key));
+    if (!e) throw Object.assign(new Error("Entité inconnue."), { status: 404 });
+    const c = this.client.connection;
+    if (!this.client.connected) throw Object.assign(new Error("Carte non connectée."), { status: 409 });
+    switch (e.domain) {
+      case "switch":
+        return c.switchCommandService({ key: e.key, state: Boolean(value) });
+      case "light": {
+        const data = { key: e.key, state: Boolean(value) };
+        if (typeof brightness === "number") data.brightness = Math.max(0, Math.min(1, brightness));
+        return c.lightCommandService(data);
+      }
+      case "number": {
+        const n = Number(value);
+        if (!Number.isFinite(n)) throw Object.assign(new Error("Valeur numérique attendue."), { status: 400 });
+        const lo = e.min ?? -Infinity;
+        const hi = e.max ?? Infinity;
+        return c.numberCommandService({ key: e.key, state: Math.max(lo, Math.min(hi, n)) });
+      }
+      case "select":
+        if (!e.options.includes(String(value))) throw Object.assign(new Error("Option inconnue."), { status: 400 });
+        return c.selectCommandService({ key: e.key, state: String(value) });
+      case "button":
+        return c.buttonCommandService({ key: e.key });
+      default:
+        throw Object.assign(new Error(`Commande non prise en charge pour ${e.domain}.`), { status: 400 });
+    }
+  }
+
+  close() {
+    clearTimeout(this.idleTimer);
+    try {
+      this.client.disconnect();
+    } catch {
+      /* déjà fermée */
+    }
+    for (const res of this.subscribers) res.end();
+    this.subscribers.clear();
+    if (sessions.get(this.deviceId) === this) sessions.delete(this.deviceId);
+  }
+}
+
+/**
+ * Session (créée au besoin). `ip` doit déjà être une IP privée résolue par l'appelant.
+ * Une nouvelle IP ou une nouvelle clé recrée la session.
+ */
+export async function nativeSession(deviceId, ip, { port = 6053, factory } = {}) {
+  const key = await deviceApiKey(deviceId);
+  const current = sessions.get(deviceId);
+  if (current && current.ip === ip && current.port === port && current.key === key) return current;
+  current?.close();
+  const s = new NativeSession(deviceId, ip, port, key, factory);
+  s.key = key;
+  sessions.set(deviceId, s);
+  return s;
+}
+
+export function existingSession(deviceId) {
+  return sessions.get(deviceId) || null;
+}
+
+export function closeAllNativeSessions() {
+  for (const s of [...sessions.values()]) s.close();
+}
