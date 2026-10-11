@@ -1,5 +1,5 @@
 /** @jsxImportSource preact */
-import { Activity, Radio, RefreshCw, Power, Trash2 } from "lucide-preact";
+import { Activity, Plus, Radio, RefreshCw, Power, Trash2 } from "lucide-preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fieldsFromYaml, manifestYaml } from "../lib/device-yaml";
 import { DEVICE_PROFILES, pinLabel, profileBlurb, type BoardKind } from "../lib/esp-wiring";
@@ -10,6 +10,9 @@ import { Banner, Loading, Locked, useGuard } from "./Spaces";
 import { LiveDesk } from "./LiveDesk";
 import { YamlEditor } from "./YamlEditor";
 import { ComponentWiringSchema } from "./ComponentGuide";
+import { LiveTile } from "../components/LiveTile";
+import { deviceWiring, wiredComponents, WIRING_SOURCE_LABEL } from "../lib/device-wiring";
+import { chartSeries } from "../lib/device-chart";
 
 interface DeskItem {
   at: string;
@@ -55,6 +58,15 @@ interface Desk {
   notes: string;
   localUrl: string;
   deviceToken: string;
+  localUrlAuto?: boolean;
+  ip?: string | null;
+  ipSeenAt?: string | null;
+  heartbeatAt?: string | null;
+  purposeId?: string | null;
+  componentIds?: string[] | null;
+  pins?: Record<string, number> | null;
+  board?: string | null;
+  esphomeYaml?: string;
 }
 
 type Tab = "live" | "donnees" | "plan" | "logs" | "reglages" | "schema" | "yaml" | "flash";
@@ -76,33 +88,6 @@ function profileLabel(id: string): string {
 
 function boardOf(chip: string): BoardKind {
   return chip.toLowerCase().includes("8266") ? "ESP8266" : "ESP32";
-}
-
-function deduceComponentIds(profile: string, bus: BusNode[]): string[] {
-  const ids = new Set<string>(["wifi", "mqtt"]);
-  
-  if (profile === "temperature" || bus.some(n => n.bus === "dallas")) {
-    ids.add("ds18b20");
-    ids.add("onewire_bus");
-  }
-  if (profile === "multi_sensor" || profile === "climate") {
-    ids.add("bme280");
-    ids.add("i2c_bus");
-  }
-  if (profile === "air") {
-    ids.add("scd40");
-    ids.add("i2c_bus");
-  }
-  if (profile === "actuator") {
-    ids.add("relay");
-  }
-  if (profile === "radar" || profile === "radar2450") {
-    if (profile === "radar2450") ids.add("hlk_ld2450");
-    else ids.add("hlk_ld2451");
-    ids.add("uart_bus");
-  }
-  
-  return Array.from(ids);
 }
 
 const RESERVED = new Set(["flash", "composants", "nouveau", "fiche"]);
@@ -137,46 +122,56 @@ function relativeSeen(value: string | null): string {
   return `Il y a ${Math.floor(ms / 86_400_000)} j`;
 }
 
-function SparkCanvas({ values }: { values: number[] }) {
+type ChartLike = { data: { labels: unknown[]; datasets: { data: unknown[] }[] }; update: (mode?: string) => void; destroy: () => void };
+
+function SparkCanvas({ points }: { points: { at: number; value: number }[] }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const chartRef = useRef<ChartLike | null>(null);
+  const enough = points.length >= 2;
+
+  // Création une seule fois ; destruction au démontage (Chart.js retire son ResizeObserver).
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || values.length < 2) return;
-    let chart: { destroy: () => void } | null = null;
+    if (!enough) return;
     let cancelled = false;
     void import("chart.js/auto").then(({ default: Chart }) => {
-      if (cancelled || !canvasRef.current) return;
-      chart = new Chart(canvasRef.current, {
+      if (cancelled || !canvasRef.current || chartRef.current) return;
+      chartRef.current = new Chart(canvasRef.current, {
         type: "line",
-        data: {
-          labels: values.map((_, i) => String(i)),
-          datasets: [
-            {
-              data: values,
-              borderColor: "#0d6e63",
-              backgroundColor: "rgba(13, 110, 99, 0.12)",
-              fill: true,
-              tension: 0.35,
-              pointRadius: 0,
-              borderWidth: 2,
-            },
-          ],
-        },
+        data: { labels: [], datasets: [{ data: [], borderColor: "#0d6e63", backgroundColor: "rgba(13, 110, 99, 0.12)", fill: true, tension: 0.35, pointRadius: 0, borderWidth: 2 }] },
         options: {
           responsive: true,
+          // Le conteneur a une hauteur fixe (.device-chart) : pas de boucle de redimensionnement.
           maintainAspectRatio: false,
+          animation: false,
           plugins: { legend: { display: false } },
-          scales: { x: { display: false }, y: { display: false } },
+          scales: { x: { display: false }, y: { display: true, ticks: { maxTicksLimit: 4 } } },
         },
-      });
+      }) as unknown as ChartLike;
+      draw();
     });
     return () => {
       cancelled = true;
-      chart?.destroy();
+      chartRef.current?.destroy();
+      chartRef.current = null;
     };
-  }, [values]);
-  if (values.length < 2) return <p class="text-sm text-base-content/55">Pas assez de mesures pour une courbe.</p>;
-  return <canvas ref={canvasRef} class="h-40 w-full" aria-hidden="true" />;
+  }, [enough]);
+
+  function draw() {
+    const chart = chartRef.current;
+    if (!chart) return;
+    chart.data.labels = points.map((p) => new Date(p.at).toLocaleTimeString("fr-FR"));
+    chart.data.datasets[0].data = points.map((p) => p.value);
+    chart.update("none");
+  }
+
+  useEffect(draw, [points]);
+
+  if (!enough) return <p class="text-sm text-base-content/55">Pas assez de mesures sur la dernière heure pour une courbe.</p>;
+  return (
+    <div class="device-chart">
+      <canvas ref={canvasRef} aria-hidden="true" />
+    </div>
+  );
 }
 
 function stubYaml(desk: Desk): string {
@@ -239,12 +234,27 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
     history.replaceState(null, "", url);
   }
 
-  const spark = useMemo(() => {
-    return (desk?.items || [])
-      .map((row) => Number(row.value))
-      .filter((value) => Number.isFinite(value))
-      .reverse();
-  }, [desk?.items]);
+  const series = useMemo(() => chartSeries(desk?.items || []), [desk?.items]);
+  const wiring = useMemo(
+    () =>
+      desk
+        ? deviceWiring({
+            profile: desk.profile,
+            fwVersion: desk.fwVersion,
+            componentIds: desk.componentIds,
+            pins: desk.pins,
+            esphomeYaml: desk.esphomeYaml,
+            yaml: desk.yaml,
+            bus: desk.bus,
+          })
+        : null,
+    [desk?.profile, desk?.fwVersion, JSON.stringify(desk?.componentIds), JSON.stringify(desk?.pins), desk?.esphomeYaml, desk?.yaml, desk?.bus?.length],
+  );
+  const boardKind = boardOf(desk?.chip || "");
+  const schemaComponents = useMemo(
+    () => (wiring ? wiredComponents(wiring.componentIds, boardKind, wiring.pins) : []),
+    [wiring, boardKind],
+  );
 
   async function runCmd(cmd: string, extra: Record<string, unknown> = {}) {
     if (!desk) return;
@@ -281,11 +291,11 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
     setMsg(null);
     try {
       const loc = browserLocation();
-      const result = await apiJson<{ warning?: string | null }>(`/api/admin/devices/${encodeURIComponent(desk.id)}/ota`, {
+      const result = await apiJson<{ warning?: string | null; ok?: boolean }>(`/api/admin/devices/${encodeURIComponent(desk.id)}/ota`, {
         method: "POST",
         body: JSON.stringify({ origin: loc?.origin || "", chip: desk.chip }),
       });
-      setMsg(result.warning || "OTA demandé.");
+      setMsg(result.warning || (result.ok === false ? "Courtier MQTT indisponible : OTA non envoyé." : "OTA envoyé : la carte télécharge le firmware puis redémarre (1 à 2 min)."));
     } catch (err) {
       setMsg(err instanceof Error ? err.message : "OTA réservé à l’admin, ou carte hors ligne.");
     } finally {
@@ -373,14 +383,22 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       {msg ? <p class="text-sm text-base-content/70">{msg}</p> : null}
 
       {desk && tab === "live" ? (
-        <LiveDesk deviceId={desk.id} localUrl={desk.localUrl} deviceToken={desk.deviceToken} />
+        <LiveDesk
+          deviceId={desk.id}
+          deviceKey={desk.deviceKey}
+          localUrl={desk.localUrl}
+          localUrlAuto={desk.localUrlAuto}
+          onAddress={() => void load().catch(() => undefined)}
+        />
       ) : null}
 
       {desk && tab === "donnees" ? (
         <div class="flex flex-col gap-3">
           <div class="surface p-4">
-            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/45">Mesures</p>
-            <SparkCanvas values={spark} />
+            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/45">
+              {series ? `${series.key}${series.unit ? ` (${series.unit})` : ""} · dernière heure` : "Mesures"}
+            </p>
+            <SparkCanvas points={series?.points || []} />
           </div>
           <div class="grid gap-2 sm:grid-cols-2">
             {desk.items
@@ -570,14 +588,34 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       {desk && tab === "schema" ? (
         <div class="flex flex-col gap-4">
           <section class="surface p-4">
-            <h3 class="font-display text-xl font-bold mb-2">Schéma de câblage</h3>
-            <p class="text-sm text-base-content/65 mb-3">{profileBlurb(desk.profile as never) || "Câblage enregistré au flash."}</p>
-            <ComponentWiringSchema 
-              board={board} 
-              componentIds={deduceComponentIds(desk.profile, desk.bus)} 
-            />
+            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h3 class="font-display text-xl font-bold">Schéma de câblage</h3>
+              <a class="btn btn-ghost btn-sm rounded-xl" href={`/appareils/flash?device=${encodeURIComponent(desk.id)}`}>
+                Modifier dans l’assistant
+              </a>
+            </div>
+            {schemaComponents.length ? (
+              <>
+                <p class="mb-3 text-sm text-base-content/65">{wiring?.source ? WIRING_SOURCE_LABEL[wiring.source] : profileBlurb(desk.profile as never)}</p>
+                <ComponentWiringSchema board={board} componentIds={wiring?.componentIds || []} components={schemaComponents} />
+              </>
+            ) : (
+              <div class="flex flex-col items-start gap-3">
+                <p class="text-sm text-base-content/65">
+                  Aucun composant connu pour cet appareil : ni câblage enregistré, ni firmware ou YAML qui permette de le déduire.
+                </p>
+                <div class="w-full max-w-xs">
+                  <LiveTile
+                    title="Ajouter un composant"
+                    icon={<Plus size={32} />}
+                    variant="add"
+                    href={`/appareils/flash?device=${encodeURIComponent(desk.id)}`}
+                  />
+                </div>
+              </div>
+            )}
           </section>
-          
+
           {desk.bus.length > 0 ? (
             <section class="surface p-4">
               <h3 class="font-display text-lg font-bold mb-2">Nœuds détectés</h3>
@@ -602,25 +640,66 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       ) : null}
 
       {desk && tab === "yaml" ? (
-        <YamlEditor
-          initialYaml={yaml}
-          device={desk}
-          onApply={async (newYaml, patches) => {
-            await saveSettings({ ...patches, meta: { yaml: newYaml } }, "YAML appliqué à la fiche.");
-            setYaml(newYaml);
-          }}
-        />
+        <div class="flex flex-col gap-4">
+          {desk.esphomeYaml ? (
+            <YamlEditor
+              mode="esphome"
+              initialYaml={desk.esphomeYaml}
+              title="YAML ESPHome de l’appareil"
+              description="Généré par l’assistant. Enregistrez vos modifications ici, puis compilez et flashez depuis l’onglet Flash."
+              fileName={`${desk.deviceKey}.yaml`}
+              applyLabel="Enregistrer le YAML"
+              onApply={async (newYaml) => {
+                await saveSettings({ meta: { esphomeYaml: newYaml } }, "YAML ESPHome enregistré.");
+              }}
+            />
+          ) : null}
+          <YamlEditor
+            initialYaml={yaml}
+            device={desk}
+            title={desk.esphomeYaml ? "Fiche DevForge (firmware maison)" : undefined}
+            onApply={async (newYaml, patches) => {
+              await saveSettings({ ...patches, meta: { yaml: newYaml } }, "YAML appliqué à la fiche.");
+              setYaml(newYaml);
+            }}
+          />
+        </div>
       ) : null}
 
       {desk && tab === "flash" ? (
-        <div class="surface flex flex-col items-start gap-3 p-4">
-          <p class="text-sm text-base-content/70">USB ouvre le wizard de flash. OTA envoie l’ordre au courtier si la carte est joignable.</p>
-          <a class="btn btn-primary min-h-11 rounded-2xl" href={`/appareils/flash?device=${encodeURIComponent(desk.id)}`}>
-            Reflasher en USB
+        <div class="tile-grid">
+          <a class="record-tile text-left" href={`/appareils/flash?device=${encodeURIComponent(desk.id)}&etape=yaml`}>
+            <div class="record-tile-body">
+              <div class="record-tile-head">
+                <span class="record-tile-icon">
+                  <Activity size={18} aria-hidden="true" />
+                </span>
+                <div class="record-tile-meta">
+                  <span class="record-tile-title">Compiler puis flasher</span>
+                  <span class="record-tile-hint">ESPHome · USB ou OTA</span>
+                </div>
+              </div>
+              <p class="text-sm text-base-content/70">Ouvre l’assistant sur cet appareil : YAML, compilation avec logs, puis flash.</p>
+            </div>
+            <span class="quick-btn quick-btn-primary">Ouvrir</span>
           </a>
-          <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runOta()}>
-            <RefreshCw size={16} aria-hidden="true" /> {busy === "ota" ? "…" : "Demander un OTA"}
-          </button>
+          <div class="record-tile">
+            <div class="record-tile-body">
+              <div class="record-tile-head">
+                <span class="record-tile-icon">
+                  <RefreshCw size={18} aria-hidden="true" />
+                </span>
+                <div class="record-tile-meta">
+                  <span class="record-tile-title">Mettre à jour le firmware DevForge</span>
+                  <span class="record-tile-hint">OTA par MQTT · firmware actuel {desk.fwVersion || "—"}</span>
+                </div>
+              </div>
+              <p class="text-sm text-base-content/70">La carte télécharge le dernier firmware maison servi par le serveur, puis redémarre (admin).</p>
+            </div>
+            <button class="quick-btn quick-btn-ghost" type="button" disabled={busy !== ""} onClick={() => void runOta()}>
+              {busy === "ota" ? "…" : "Demander un OTA"}
+            </button>
+          </div>
         </div>
       ) : null}
     </div>

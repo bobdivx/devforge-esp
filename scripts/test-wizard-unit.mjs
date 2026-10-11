@@ -19,6 +19,9 @@ const setup = await loadWebLib("device-setup");
 const purposes = await loadWebLib("esp-purposes");
 const components = await loadWebLib("esp-components");
 const fleet = await loadWebLib("fleet");
+const wiring = await loadWebLib("device-wiring");
+const chart = await loadWebLib("device-chart");
+const native = await import("./device-native.mjs");
 
 let passed = 0;
 async function test(name, fn) {
@@ -177,6 +180,73 @@ await test("Redirections /flotte/* → /appareils/* (query conservée)", () => {
   assert.equal(legacyRedirectTarget("/appareils/flash"), null);
   assert.equal(legacyRedirectTarget("/flotteX"), null);
   assert.equal(legacyRedirectTarget("/appareils"), null);
+});
+
+await test("schéma : métadonnées du wizard prioritaires, broches enregistrées appliquées", () => {
+  const w = wiring.deviceWiring({ fwVersion: "2.2.0-ld2451", componentIds: ["wifi", "mqtt", "hlk_ld2451", "uart_bus"], pins: { "hlk_ld2451.rx": 17, "hlk_ld2451.tx": 16 } });
+  assert.equal(w.source, "meta");
+  const comps = wiring.wiredComponents(w.componentIds, "ESP32", w.pins);
+  assert.deepEqual(comps.map((c) => c.id), ["hlk_ld2451"], "uart_bus n'est pas dessiné en double");
+  const wires = Object.fromEntries(comps[0].wires.map((x) => [x.role, x.gpioEsp32]));
+  assert.equal(wires.tx, 17, "TX du radar → RX ESP (inversé par Mathieu)");
+  assert.equal(wires.rx, 16);
+});
+
+await test("schéma : ancien appareil 2.2.0-ld2451 sans métadonnées → LD2451 RX16/TX17", () => {
+  const w = wiring.deviceWiring({ profile: "custom", fwVersion: "2.2.0-ld2451" });
+  assert.equal(w.source, "firmware");
+  const comps = wiring.wiredComponents(w.componentIds, "ESP32", w.pins);
+  const wires = Object.fromEntries(comps[0].wires.map((x) => [x.role, x.gpioEsp32]));
+  assert.equal(comps[0].id, "hlk_ld2451");
+  assert.equal(wires.tx, 16);
+  assert.equal(wires.rx, 17);
+});
+
+await test("schéma : YAML enregistré, puis profil, sinon vide", () => {
+  const y = yaml.generateEsphomeYaml({ name: "T", deviceKey: "dfesp-t", board: "ESP32", componentIds: ["wifi", "ds18b20", "onewire_bus"], pins: { "onewire.data": 13 } });
+  const w = wiring.deviceWiring({ profile: "custom", fwVersion: "esphome", esphomeYaml: y });
+  assert.equal(w.source, "yaml");
+  assert.ok(w.componentIds.includes("ds18b20"));
+  assert.equal(w.pins["onewire.data"], 13);
+  assert.equal(wiring.deviceWiring({ profile: "temperature" }).source, "profile");
+  const none = wiring.deviceWiring({ profile: "custom", fwVersion: "2.1.0" });
+  assert.equal(none.source, null);
+  assert.equal(wiring.wiredComponents(none.componentIds, "ESP32", none.pins).length, 0);
+});
+
+await test("graphique : une mesure, dernière heure, 120 points max", () => {
+  const now = Date.parse("2026-10-11T12:00:00Z");
+  const items = [];
+  for (let i = 0; i < 500; i++) items.push({ at: new Date(now - i * 1000).toISOString(), kind: "metric", key: "target_1", value: String(i % 7), unit: "m" });
+  items.push({ at: new Date(now - 2 * 3600_000).toISOString(), kind: "metric", key: "target_1", value: "1", unit: "m" });
+  items.push({ at: new Date(now).toISOString(), kind: "event", key: "boot", value: "x", unit: null });
+  const s = chart.chartSeries(items, now);
+  assert.equal(s.key, "target_1");
+  assert.equal(s.points.length, chart.CHART_MAX_POINTS);
+  assert.ok(s.points.every((p, i, all) => i === 0 || all[i - 1].at <= p.at), "trié");
+  assert.ok(s.points.every((p) => now - p.at <= chart.CHART_WINDOW_MS));
+  assert.equal(chart.chartSeries([], now), null);
+});
+
+await test("relais API native : IP privées uniquement, chemins en liste blanche", async () => {
+  assert.equal(native.privateIpv4("10.1.0.60"), "10.1.0.60");
+  assert.equal(native.privateIpv4("192.168.1.2"), "192.168.1.2");
+  assert.equal(native.privateIpv4("172.20.0.1"), "172.20.0.1");
+  for (const bad of ["127.0.0.1", "169.254.169.254", "8.8.8.8", "172.32.0.1", "10.evil.com", "10.0.0.256", "0.0.0.0", "::1"]) {
+    assert.equal(native.privateIpv4(bad), "", bad);
+  }
+  assert.equal(native.hostOf("http://10.1.0.60/"), "10.1.0.60");
+  assert.equal(native.hostOf("10.1.0.60"), "10.1.0.60");
+  assert.equal(native.hostOf("https://10.1.0.60"), "", "https non relayé");
+  assert.equal(native.hostOf("http://10.1.0.60:8080"), "", "port imposé (80)");
+  assert.equal(await native.resolvePrivateHost("example.com"), "");
+  assert.equal(await native.resolvePrivateHost("10.1.0.60"), "10.1.0.60");
+  assert.ok(native.isAllowedNativePath("GET", "/api/status"));
+  assert.ok(native.isAllowedNativePath("POST", "/api/radar/config"));
+  assert.ok(!native.isAllowedNativePath("POST", "/api/config"), "pas de réécriture Wi-Fi via le relais");
+  assert.ok(!native.isAllowedNativePath("GET", "/../admin"));
+  const list = native.detectCandidates({ given: "", meta: { ip: "10.1.0.60", localUrl: "http://10.1.0.60" }, deviceKey: "dfesp-radar51" });
+  assert.deepEqual(list.map((c) => c.host), ["10.1.0.60", "dfesp-radar51.local"]);
 });
 
 const esphomeBin = process.env.ESPHOME_BIN;

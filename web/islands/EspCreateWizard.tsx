@@ -32,6 +32,7 @@ import { ESP32_DEFAULTS, portalName, type DallasProbe, type SketchInput } from "
 import { boardBlurb, pinOptions, type BoardKind, type DeviceProfile } from "../lib/esp-wiring";
 import { apiJson } from "../lib/spaces";
 import { normalizeDeviceList } from "../lib/fleet";
+import { wiringFromFirmware } from "../lib/device-wiring";
 import { restoreSetup, setupMeta } from "../lib/device-setup";
 import {
   defaultBaud,
@@ -84,6 +85,7 @@ interface Device {
   name: string;
   chip?: string;
   profile?: string;
+  fwVersion?: string;
   ip?: string | null;
   meta?: Record<string, unknown> & { deviceToken?: string };
 }
@@ -235,7 +237,21 @@ export function EspCreateWizard() {
         const chip = (found.chip || "").toLowerCase();
         const nextBoard: BoardKind = storedBoard === "ESP8266" || chip.includes("8266") ? "ESP8266" : "ESP32";
         setBoard(nextBoard);
-        const restored = restoreSetup(found);
+        let restored = restoreSetup(found);
+        // Ancien appareil sans métadonnées : la variante du firmware maison (ex. 2.2.0-ld2451)
+        // désigne le module réellement câblé — ce n'est pas le repli « premier radar » d'avant.
+        if (!restored.exact) {
+          const fromFw = wiringFromFirmware(found.fwVersion || "");
+          if (fromFw) {
+            restored = {
+              ...restored,
+              purposeId: "custom",
+              componentIds: fromFw.componentIds,
+              pins: { ...fromFw.pins, ...restored.pins },
+              nextStep: "board",
+            };
+          }
+        }
         setPurposeId(restored.purposeId);
         setComponentIds(restored.componentIds);
         setProfile((found.profile as DeviceProfile) || restored.profile);
@@ -252,7 +268,9 @@ export function EspCreateWizard() {
         const wifiId = typeof meta.wifiId === "string" ? meta.wifiId : "";
         setStoredWifiId(wifiId);
         void loadWifiNetworks(wifiId);
-        go(restored.nextStep);
+        const wanted = new URL(location.href).searchParams.get("etape") as StepId | null;
+        const known = restored.componentIds.some((id) => id !== "wifi" && id !== "mqtt");
+        go(wanted && known && STEPS.some((s) => s.id === wanted) && wanted !== "done" ? wanted : restored.nextStep);
       })
       .catch((err) => {
         setError(err instanceof Error ? err.message : "Lecture de l’appareil impossible.");

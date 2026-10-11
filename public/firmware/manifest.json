@@ -1,23 +1,23 @@
 {
   "chip": "ESP32",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "flashMode": "dio",
   "flashFreq": "80m",
   "parts": [
     {
-      "url": "/firmware/bootloader.bin?v=2.2.0",
+      "url": "/firmware/bootloader.bin?v=2.3.0",
       "address": 4096
     },
     {
-      "url": "/firmware/partitions.bin?v=2.2.0",
+      "url": "/firmware/partitions.bin?v=2.3.0",
       "address": 32768
     },
     {
-      "url": "/firmware/boot_app0.bin?v=2.2.0",
+      "url": "/firmware/boot_app0.bin?v=2.3.0",
       "address": 57344
     },
     {
-      "url": "/firmware/dfesp.bin?v=2.2.0",
+      "url": "/firmware/dfesp.bin?v=2.3.0",
       "address": 65536
     }
   ]

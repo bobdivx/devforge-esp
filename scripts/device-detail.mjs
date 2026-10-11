@@ -50,5 +50,16 @@ export async function readDeviceDesk(id) {
     notes: typeof meta.notes === "string" ? meta.notes : "",
     localUrl: typeof meta.localUrl === "string" ? meta.localUrl : "",
     deviceToken: typeof meta.deviceToken === "string" ? meta.deviceToken : "",
+    localUrlAuto: meta.localUrlAuto === true,
+    ip: typeof meta.ip === "string" ? meta.ip : null,
+    ipSeenAt: typeof meta.ipSeenAt === "string" ? meta.ipSeenAt : null,
+    heartbeatAt: typeof meta.heartbeatAt === "string" ? meta.heartbeatAt : null,
+    rssi: Number.isFinite(Number(meta.rssi)) ? Number(meta.rssi) : null,
+    // Configuration du wizard (schéma, réouverture)
+    purposeId: typeof meta.purposeId === "string" ? meta.purposeId : null,
+    componentIds: Array.isArray(meta.componentIds) ? meta.componentIds.map(String) : null,
+    pins: meta.pins && typeof meta.pins === "object" ? meta.pins : null,
+    board: typeof meta.board === "string" ? meta.board : null,
+    esphomeYaml: typeof meta.esphomeYaml === "string" ? meta.esphomeYaml : "",
   };
 }

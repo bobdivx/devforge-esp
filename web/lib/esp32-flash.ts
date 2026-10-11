@@ -385,6 +385,9 @@ export async function flashEsp32(
     ssid: input.wifiSsid,
     pass: input.wifiPassword,
     dallas: dallasPack(input.dallas ?? []),
+    // Jeton (commandes MQTT + heartbeat HTTPS) et serveur à joindre pour le heartbeat.
+    ...(input.deviceToken ? { device_token: input.deviceToken } : {}),
+    ...(typeof location !== "undefined" && /^https?:/.test(location.origin) ? { api: location.origin } : {}),
   })}\n`;
   let result = { ok: false, text: bootLog };
   try {

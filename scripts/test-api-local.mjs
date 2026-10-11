@@ -191,6 +191,85 @@ await test("Heartbeat : jeton requis, puis appareil en ligne avec IP", async () 
   assert.equal(fleet.presenceOf(found), "heartbeat");
 });
 
+await test("IP remontée → adresse locale automatique (sauf saisie manuelle)", async () => {
+  let desk = (await call("GET", `/api/devices/${device.id}/desk`, { cookie: staffCookie })).json;
+  assert.equal(desk.localUrl, "http://192.168.1.42");
+  assert.equal(desk.localUrlAuto, true);
+  const row0 = await store.findDeviceRow(device.id);
+  assert.deepEqual(desk.componentIds, JSON.parse(row0.meta).componentIds, "composants exposés pour le schéma");
+  assert.ok(desk.pins && typeof desk.pins === "object");
+  await store.ingestMqtt({ device_id: device.deviceKey, fw: "2.3.0-ld2451", rssi: -61, ip: "192.168.1.43", metrics: [] });
+  desk = (await call("GET", `/api/devices/${device.id}/desk`, { cookie: staffCookie })).json;
+  assert.equal(desk.localUrl, "http://192.168.1.43", "MQTT met à jour l'adresse auto");
+  let row = await store.findDeviceRow(device.id);
+  assert.ok(!JSON.parse(row.meta).pairSentAt, "heartbeat récent : pas de commande pair");
+  const aged = { ...JSON.parse(row.meta), heartbeatAt: new Date(Date.now() - 3600_000).toISOString() };
+  await store.db().execute({ sql: "UPDATE devices SET meta = ? WHERE id = ?", args: [JSON.stringify(aged), device.id] });
+  await store.ingestMqtt({ device_id: device.deviceKey, fw: "2.3.0-ld2451", ip: "192.168.1.43", metrics: [] });
+  row = await store.findDeviceRow(device.id);
+  assert.ok(JSON.parse(row.meta).pairSentAt, "firmware 2.3 sans heartbeat récent : commande pair envoyée");
+  await call("PATCH", `/api/devices/${device.id}`, { cookie: staffCookie, body: { localUrl: "http://192.168.1.99" } });
+  await store.ingestMqtt({ device_id: device.deviceKey, fw: "2.3.0-ld2451", ip: "192.168.1.44", metrics: [] });
+  desk = (await call("GET", `/api/devices/${device.id}/desk`, { cookie: staffCookie })).json;
+  assert.equal(desk.localUrl, "http://192.168.1.99", "saisie manuelle conservée");
+  await call("PATCH", `/api/devices/${device.id}`, { cookie: staffCookie, body: { localUrl: "" } });
+});
+
+await test("OTA firmware maison : l'ordre MQTT porte l'URL du binaire et le jeton", async () => {
+  const r = await store.requestDeviceOta(device.id, { origin: "https://devforge-esp.jeser.app", chip: "esp32" });
+  assert.match(r.url, /^https:\/\/devforge-esp\.jeser\.app\/firmware\/dfesp\.bin\?v=/);
+  const evil = await store.requestDeviceOta(device.id, { origin: "http://evil.test", chip: "esp32" });
+  assert.match(evil.url, /^https:\/\/devforge-esp\.jeser\.app\//, "origine non https ignorée");
+});
+
+await test("Relais API native : session, liste blanche, IP privée, détection", async () => {
+  const { createServer } = await import("node:http");
+  const { networkInterfaces } = await import("node:os");
+  const lan = Object.values(networkInterfaces()).flat().find((i) => i && i.family === "IPv4" && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i.address));
+  const anon = await call("POST", `/api/devices/${device.id}/native`, { body: { path: "/api/status" } });
+  assert.equal(anon.status, 401);
+  const badPath = await call("POST", `/api/devices/${device.id}/native`, { cookie: staffCookie, body: { path: "/api/config", method: "POST" } });
+  assert.equal(badPath.status, 400);
+  const anonDetect = await call("POST", `/api/devices/${device.id}/detect`, { body: {} });
+  assert.equal(anonDetect.status, 401);
+  const pub = await call("POST", `/api/devices/${device.id}/detect`, { cookie: staffCookie, body: { address: "8.8.8.8" } });
+  assert.equal(pub.json.ok, false);
+  assert.ok(pub.json.tried.some((t) => t.host === "8.8.8.8" && /non privée/.test(t.result)));
+  if (!lan) {
+    console.log("   (pas d'IP privée locale : test du faux appareil ignoré)");
+    return;
+  }
+  let seenToken = "";
+  const fake = createServer((req, res) => {
+    seenToken = String(req.headers["x-device-token"] || "");
+    res.setHeader("content-type", "application/json");
+    if (req.url === "/api/status") res.end(JSON.stringify({ device_id: device.deviceKey, fw_version: "2.3.0-ld2451", wifi_ip: lan.address }));
+    else if (req.url === "/api/sensors") res.end(JSON.stringify({ sensors: [] }));
+    else {
+      res.statusCode = 404;
+      res.end("{}");
+    }
+  });
+  await new Promise((r) => fake.listen(0, lan.address, r));
+  process.env.DFESP_NATIVE_TEST_PORT = String(fake.address().port);
+  try {
+    const found = await call("POST", `/api/devices/${device.id}/detect`, { cookie: staffCookie, body: { address: lan.address } });
+    assert.equal(found.json.ok, true, found.text);
+    assert.equal(found.json.ip, lan.address);
+    const desk = (await call("GET", `/api/devices/${device.id}/desk`, { cookie: staffCookie })).json;
+    assert.equal(desk.localUrl, `http://${lan.address}`);
+    const st = await call("POST", `/api/devices/${device.id}/native`, { cookie: staffCookie, body: { path: "/api/status" } });
+    assert.equal(st.status, 200);
+    assert.equal(st.json.ok, true);
+    assert.equal(JSON.parse(st.json.data).device_id, device.deviceKey);
+    assert.equal(seenToken, device.meta.deviceToken, "jeton ajouté côté serveur");
+    assert.equal(st.headers["cache-control"], "no-store");
+  } finally {
+    delete process.env.DFESP_NATIVE_TEST_PORT;
+    fake.close();
+  }
+});
+
 await test("Job ESPHome terminé : statut « success » et logs exposés", async () => {
   const now = new Date().toISOString();
   await store.db().execute({

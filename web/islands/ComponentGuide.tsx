@@ -197,12 +197,15 @@ function BoardSvg({ board, highlightIds }: { board: BoardRef; highlightIds: Set<
 export function ComponentWiringSchema({
   board,
   componentIds,
+  components: given,
 }: {
   board: BoardRef;
   componentIds: string[];
+  /** Composants déjà préparés (ex. GPIO enregistrés sur l'appareil) ; sinon lus depuis componentIds. */
+  components?: EspComponent[];
 }) {
   const variant = resolveVariant(board);
-  const components = componentIds.map(componentById).filter(Boolean) as EspComponent[];
+  const components = given ?? (componentIds.map(componentById).filter(Boolean) as EspComponent[]);
   const wires = wiresFromComponentsV3(board, components, (wire) => resolveWirePad(board, wire));
   const [live, setLive] = useLiveWiresV3(wires);
 

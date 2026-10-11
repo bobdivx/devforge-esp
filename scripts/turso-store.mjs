@@ -570,6 +570,53 @@ function deviceJson(row) {
   };
 }
 
+/**
+ * Adresse locale automatique : renseignée depuis l'IP remontée (MQTT ou heartbeat)
+ * tant que l'utilisateur n'a pas saisi la sienne à la main.
+ */
+export function fwAtLeast(fw, major, minor) {
+  const m = String(fw || "").match(/^(\d+)\.(\d+)/);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a > major || (a === major && b >= minor);
+}
+
+function withinMs(iso, ms) {
+  if (!iso) return false;
+  const t = Date.parse(String(iso));
+  return Number.isFinite(t) && Date.now() - t < ms;
+}
+
+/** URL publique du serveur, transmise aux cartes pour le heartbeat. */
+export function publicApiBase() {
+  const value = String(process.env.DFESP_PUBLIC_URL || "https://devforge-esp.jeser.app").trim().replace(/\/+$/, "");
+  return /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(value) ? value : "https://devforge-esp.jeser.app";
+}
+
+function applyAutoLocalUrl(meta, ip) {
+  if (!ip) return;
+  if (meta.localUrl && meta.localUrlAuto !== true) return;
+  meta.localUrl = `http://${ip}`;
+  meta.localUrlAuto = true;
+}
+
+/** Enregistre l'adresse trouvée par « Détecter automatiquement » (ou saisie). */
+export async function setDeviceLocalAddress(deviceRef, ip, { manual = false } = {}) {
+  await ensureTurso();
+  const row = await findDeviceRow(deviceRef);
+  if (!row) throw fail(404, "Appareil inconnu.");
+  const clean = ipOf(ip);
+  if (!clean) throw fail(400, "Adresse IP invalide.");
+  const meta = parseJson(row.meta, {});
+  const at = new Date().toISOString();
+  meta.ip = clean;
+  meta.ipSeenAt = at;
+  meta.localUrl = `http://${clean}`;
+  meta.localUrlAuto = !manual;
+  await db().execute({ sql: "UPDATE devices SET meta = ? WHERE id = ?", args: [JSON.stringify(meta), row.id] });
+  return { localUrl: meta.localUrl, ip: clean };
+}
+
 function ipOf(value) {
   const text = String(value ?? "").trim();
   if (/^(\d{1,3})(\.\d{1,3}){3}$/.test(text) && text.split(".").every((n) => Number(n) <= 255) && text !== "0.0.0.0") {
@@ -627,7 +674,10 @@ export async function recordHeartbeat(deviceRef, token, body = {}) {
   if (ip) {
     meta.ip = ip;
     meta.ipSeenAt = at;
+    applyAutoLocalUrl(meta, ip);
   }
+  const rssi = Number(body.rssi);
+  if (Number.isFinite(rssi)) meta.rssi = Math.round(rssi);
   const fw = clip(body.fw || body.version || "", 24);
   await db().execute({
     sql: `UPDATE devices SET online = 1, last_seen_at = ?, fw_version = CASE WHEN ? != '' THEN ? ELSE fw_version END, meta = ? WHERE id = ?`,
@@ -710,7 +760,15 @@ export async function ingestMqtt(payload) {
   if (reportedIp) {
     meta.ip = reportedIp;
     meta.ipSeenAt = at;
+    applyAutoLocalUrl(meta, reportedIp);
   }
+  // Firmware ≥ 2.3 sans heartbeat récent : on lui renvoie (au plus toutes les 10 min) son jeton
+  // et l'URL du serveur par la commande MQTT « pair », pour qu'il démarre son heartbeat HTTPS.
+  const needsPair =
+    fwAtLeast(fw || meta.fw, 2, 3) &&
+    !withinMs(meta.heartbeatAt, 5 * 60 * 1000) &&
+    !withinMs(meta.pairSentAt, 10 * 60 * 1000);
+  if (needsPair) meta.pairSentAt = at;
 
   const connection = db();
   await connection.execute({
@@ -723,6 +781,21 @@ export async function ingestMqtt(payload) {
           WHERE id = ?`,
     args: [at, fw, fw, chip, chip, JSON.stringify(meta), id],
   });
+
+  if (needsPair) {
+    try {
+      const token = await ensureDeviceToken(row);
+      mqttPublish(deviceTopic(String(row.device_key), "cmd"), {
+        cmd: "pair",
+        token,
+        device_token: token,
+        api: publicApiBase(),
+        at,
+      });
+    } catch {
+      /* nouvel essai au prochain message */
+    }
+  }
 
   const metrics = Array.isArray(body.metrics) ? body.metrics : null;
   const events = Array.isArray(body.events) ? body.events : null;
@@ -949,7 +1022,11 @@ export async function updateDevice(deviceRef, patch) {
   const mqttHost = hasField(patch, "mqttHost") ? normalizeMqttHost(patch.mqttHost) : row.mqtt_host ? String(row.mqtt_host) : null;
   const meta = parseJson(row.meta, {});
   if (patch?.rotateToken) meta.deviceToken = randomBytes(16).toString("hex");
-  if (hasField(patch, "localUrl")) meta.localUrl = clip(patch.localUrl, 200);
+  if (hasField(patch, "localUrl")) {
+    meta.localUrl = clip(patch.localUrl, 200);
+    // Saisie manuelle : on ne l'écrase plus ; champ vidé : l'IP remontée reprend la main.
+    meta.localUrlAuto = !meta.localUrl;
+  }
   if (hasField(patch, "meta") && patch.meta && typeof patch.meta === "object") {
     const incoming = { ...patch.meta };
     delete incoming.deviceToken;
@@ -1117,11 +1194,15 @@ export async function requestDeviceOta(deviceRef, options = {}) {
   const row = await findDeviceRow(deviceRef);
   if (!row) throw fail(404, "Appareil inconnu.");
   const chip = clip(options.chip || row.chip, 16) || "esp32";
-  const origin = clip(options.origin, 200) || "";
+  const given = clip(options.origin, 200).replace(/\/+$/, "");
+  const origin = /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(given) ? given : publicApiBase();
+  // Le firmware exige « url » (et le jeton s'il en a un) : sans eux l'ordre OTA était ignoré.
+  const url = `${origin}/firmware/${chip.includes("8266") ? "esp8266/" : ""}dfesp.bin?v=${Date.now().toString(36)}`;
+  const token = await ensureDeviceToken(row);
   const topic = deviceTopic(String(row.device_key), "cmd");
-  const payload = { cmd: "ota", chip, origin, at: new Date().toISOString() };
+  const payload = { cmd: "ota", chip, origin, url, token, at: new Date().toISOString() };
   const ok = mqttPublish(topic, payload);
-  return { ok, topic, payload };
+  return { ok, topic, url };
 }
 
 export async function listFirmwares() {

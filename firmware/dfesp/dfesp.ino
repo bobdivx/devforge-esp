@@ -2,6 +2,8 @@
 #include <ESP8266WiFi.h>
 #include <ESP8266WebServer.h>
 #include <ESP8266httpUpdate.h>
+#include <ESP8266HTTPClient.h>
+#include <ESP8266mDNS.h>
 #include <WiFiClientSecure.h>
 #define PortalServer ESP8266WebServer
 #define GPIO_MAX 16
@@ -11,6 +13,8 @@ static uint8_t dfespRandomByte() { return (uint8_t)RANDOM_REG32; }
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPUpdate.h>
+#include <HTTPClient.h>
+#include <ESPmDNS.h>
 #include <WebServer.h>
 #define PortalServer WebServer
 #define GPIO_MAX 39
@@ -36,7 +40,10 @@ static uint8_t dfespRandomByte() { return (uint8_t)esp_random(); }
 // ESP32 et ESP8266. Sur 8266, MQTT en clair (1883) : le WebSocket TLS ne tient pas en memoire.
 // Bibliotheques : PubSubClient, OneWire, DallasTemperature. Serie 115200.
 
-static const char* DFESP_FW_VERSION = "2.2.0-ld2451";
+static const char* DFESP_FW_VERSION = "2.3.0-ld2451";
+// Serveur DevForge : heartbeat HTTPS (IP, RSSI, version) authentifie par le jeton appareil.
+static const char* DEFAULT_API = "https://devforge-esp.jeser.app";
+static const unsigned long HEARTBEAT_MS = 60000UL;
 
 static const char* DEFAULT_ID = "";
 static const char* DEFAULT_MQTT = "127.0.0.1";
@@ -257,7 +264,10 @@ String dallasList;
 String probeName;
 String probeZone;
 String deviceToken;
+String apiBase;
 String pendingOtaUrl;
+unsigned long nextHeartbeat = 0;
+bool mdnsOn = false;
 
 bool jsonString(const String& json, const char* key, String& out);
 
@@ -323,8 +333,10 @@ void loadConfig() {
   dallasList = DEFAULT_DALLAS;
   probeName = DEFAULT_PROBE_NAME;
   probeZone = DEFAULT_PROBE_ZONE;
+  apiBase = DEFAULT_API;
 #if !defined(ESP8266)
   prefs.begin("dfesp", true);
+  if (prefs.isKey("api")) apiBase = prefs.getString("api", apiBase);
   if (prefs.isKey("id")) deviceId = prefs.getString("id", deviceId);
   if (prefs.isKey("mqtt")) mqttHost = prefs.getString("mqtt", mqttHost);
   if (prefs.isKey("port")) mqttPort = prefs.getUShort("port", mqttPort);
@@ -361,6 +373,7 @@ void saveConfig() {
   prefs.putString("pname", probeName);
   prefs.putString("pzone", probeZone);
   prefs.putString("token", deviceToken);
+  prefs.putString("api", apiBase);
   prefs.end();
 #endif
 }
@@ -415,6 +428,27 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
       radarSetPresenceProfile();
     }
 #endif
+    return;
+  }
+  if (cmd == "pair") {
+    // Jeton + URL serveur pour le heartbeat (envoyes par DevForge si aucun heartbeat recu).
+    String token, api;
+    bool changed = false;
+    if (jsonString(body, "device_token", token) && token.length() >= 16 && token.length() <= 64 && token != deviceToken) {
+      deviceToken = token;
+      changed = true;
+    }
+    if (jsonString(body, "api", api) && (api.startsWith("https://") || api.startsWith("http://"))) {
+      while (api.endsWith("/")) api.remove(api.length() - 1);
+      clipField(api, 120);
+      if (api != apiBase) {
+        apiBase = api;
+        changed = true;
+      }
+    }
+    if (changed) saveConfig();
+    nextHeartbeat = millis() + 1000UL;
+    Serial.println("pair ok");
     return;
   }
   if (body.indexOf("\"ota\"") < 0 && body.indexOf("ota") < 0 && cmd != "ota") return;
@@ -589,6 +623,12 @@ bool applyJson(const String& json) {
   if (jsonString(json, "id", value) && value.length()) deviceId = value;
   if (jsonString(json, "device_id", value) && value.length()) deviceId = value;
   if (jsonString(json, "device_token", value) && value.length()) deviceToken = value;
+  if ((jsonString(json, "api", value) || jsonString(json, "api_url", value)) &&
+      (value.startsWith("https://") || value.startsWith("http://"))) {
+    while (value.endsWith("/")) value.remove(value.length() - 1);
+    clipField(value, 120);
+    apiBase = value;
+  }
   if (jsonString(json, "mqtt", value) && value.length()) mqttHost = value;
   if (jsonString(json, "mqtt_host", value) && value.length()) mqttHost = value;
   if (jsonString(json, "port", value) && value.toInt() > 0) mqttPort = (uint16_t)value.toInt();
@@ -1183,6 +1223,7 @@ static void publishRadarTargets(const char* model, int count, const float* x, co
   String topic = String("dfesp/device/") + deviceId + "/telemetry";
   String payload = "{\"device_id\":\"" + deviceId + "\",\"chip\":\"" + DFESP_CHIP;
   payload += "\",\"fw\":\"" + String(DFESP_FW_VERSION) + "\",\"rssi\":" + String(WiFi.RSSI());
+  payload += ",\"ip\":\"" + WiFi.localIP().toString() + "\"";
   payload += ",\"profile\":\"radar\",\"metrics\":" + metrics + "}";
   if (mqttClient.publish(topic.c_str(), payload.c_str())) Serial.println(payload);
 }
@@ -1539,10 +1580,10 @@ void handleApiConfig() {
 void publishTelemetry(const char* metricsJson) {
   if (deviceId.length() == 0) return;
   String topic = String("dfesp/device/") + deviceId + "/telemetry";
-  char payload[640];
+  char payload[672];
   snprintf(payload, sizeof(payload),
-    "{\"device_id\":\"%s\",\"chip\":\"%s\",\"fw\":\"%s\",\"rssi\":%d,\"profile\":\"%s\",\"metrics\":%s}",
-    deviceId.c_str(), DFESP_CHIP, DFESP_FW_VERSION, WiFi.RSSI(),
+    "{\"device_id\":\"%s\",\"chip\":\"%s\",\"fw\":\"%s\",\"rssi\":%d,\"ip\":\"%s\",\"profile\":\"%s\",\"metrics\":%s}",
+    deviceId.c_str(), DFESP_CHIP, DFESP_FW_VERSION, WiFi.RSSI(), WiFi.localIP().toString().c_str(),
     slotCount > 0 ? "temperature" : "generic",
     metricsJson && metricsJson[0] ? metricsJson : "[]");
   if (mqttClient.publish(topic.c_str(), payload)) Serial.println(payload);
@@ -1602,6 +1643,60 @@ void publishTemp() {
 }
 
 
+// Statut publie a la connexion MQTT : IP, RSSI et version remontent sans attendre une mesure.
+void publishStatus() {
+  if (deviceId.length() == 0 || !mqttClient.connected()) return;
+  String topic = String("dfesp/device/") + deviceId + "/telemetry";
+  String payload = "{\"device_id\":\"" + deviceId + "\",\"chip\":\"" + String(DFESP_CHIP) + "\"";
+  payload += ",\"fw\":\"" + String(DFESP_FW_VERSION) + "\",\"rssi\":" + String(WiFi.RSSI());
+  payload += ",\"ip\":\"" + WiFi.localIP().toString() + "\",\"metrics\":[]}";
+  mqttClient.publish(topic.c_str(), payload.c_str());
+}
+
+// <deviceId>.local : la fiche peut retrouver la carte par mDNS.
+void startMdns() {
+  if (mdnsOn || deviceId.length() == 0) return;
+  String host = deviceId;
+  host.toLowerCase();
+  if (MDNS.begin(host.c_str())) {
+    MDNS.addService("http", "tcp", 80);
+    mdnsOn = true;
+    Serial.print("mDNS ");
+    Serial.print(host);
+    Serial.println(".local");
+  }
+}
+
+// POST {api}/api/devices/{id}/heartbeat, en-tete X-Device-Token. Silencieux en cas d'echec.
+void sendHeartbeat() {
+  if (deviceId.length() == 0 || deviceToken.length() == 0 || apiBase.length() == 0) return;
+  if (WiFi.status() != WL_CONNECTED) return;
+#if defined(ESP8266)
+  // TLS trop lourd en RAM sur 8266 (meme raison que MQTT en clair) : presence via MQTT seulement.
+  if (apiBase.startsWith("https://")) return;
+#endif
+  String url = apiBase + "/api/devices/" + deviceId + "/heartbeat";
+  String body = "{\"ip\":\"" + WiFi.localIP().toString() + "\",\"rssi\":" + String(WiFi.RSSI());
+  body += ",\"fw\":\"" + String(DFESP_FW_VERSION) + "\"}";
+  HTTPClient http;
+  bool started = false;
+  WiFiClientSecure tlsClient;
+  WiFiClient plainClient;
+  if (url.startsWith("https://")) {
+    tlsClient.setInsecure();
+    started = http.begin(tlsClient, url);
+  } else {
+    started = http.begin(plainClient, url);
+  }
+  if (!started) return;
+  http.setTimeout(4000);
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("X-Device-Token", deviceToken);
+  int code = http.POST(body);
+  http.end();
+  Serial.printf("Heartbeat %d\n", code);
+}
+
 void startStationHttp() {
   if (stationHttp || portalOn) return;
   portal.on("/", HTTP_GET, handleRoot);
@@ -1617,6 +1712,7 @@ void startStationHttp() {
   portal.on("/save", HTTP_POST, handleSave);
   portal.begin();
   stationHttp = true;
+  startMdns();
   Serial.print("Diagnostic http://");
   Serial.println(WiFi.localIP());
 }
@@ -1650,6 +1746,11 @@ void serviceRun() {
     }
     return;
   }
+  // Heartbeat independant de MQTT : la fiche connait l'IP meme si le courtier est injoignable.
+  if (millis() >= nextHeartbeat) {
+    nextHeartbeat = millis() + HEARTBEAT_MS;
+    sendHeartbeat();
+  }
   if (!mqttClient.connected()) {
     if (millis() >= nextMqtt) {
       nextMqtt = millis() + 3000;
@@ -1659,6 +1760,7 @@ void serviceRun() {
       if (mqttClient.connect(deviceId.c_str())) {
         String cmdTopic = String("dfesp/device/") + deviceId + "/cmd";
         mqttClient.subscribe(cmdTopic.c_str());
+        publishStatus();
         Serial.println(mqttUsesWebSocket() ? "MQTT WebSocket ouvert" : "MQTT ouvert");
         Serial.print("Cmd ");
         Serial.println(cmdTopic);
@@ -1710,4 +1812,7 @@ void loop() {
   }
   serviceRun();
   if (stationHttp) portal.handleClient();
+#if defined(ESP8266)
+  if (mdnsOn) MDNS.update();
+#endif
 }

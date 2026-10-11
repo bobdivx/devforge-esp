@@ -269,10 +269,17 @@ export function InteractiveBoardV3({
   const viewW = mobileView ? 760 : 1200;
 
   useEffect(() => {
-    const frame = requestAnimationFrame(function tick() {
-      setAnimOffset((prev) => (prev + 1) % 20);
-      requestAnimationFrame(tick);
-    });
+    // Animation des fils : on annule bien la DERNIÈRE frame demandée au démontage.
+    let frame = 0;
+    let last = 0;
+    const tick = (now: number) => {
+      if (now - last > 50) {
+        last = now;
+        setAnimOffset((prev) => (prev + 1) % 20);
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, []);
 

@@ -383,3 +383,20 @@
 .yaml-hl-string { color: #9a4d00; }
 .yaml-hl-number { color: #2754c5; }
 .yaml-hl-tag { color: #b0127a; }
+
+/* Graphique de l'onglet Données : hauteur fixe, sinon Chart.js (responsive) agrandit le conteneur sans fin. */
+.device-chart {
+  position: relative;
+  height: 280px;
+  width: 100%;
+  overflow: hidden;
+}
+.device-chart canvas {
+  position: absolute;
+  inset: 0;
+}
+@media (max-width: 640px) {
+  .device-chart {
+    height: 220px;
+  }
+}

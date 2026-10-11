@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { handleLegacyRedirect } from "./legacy-redirects.mjs";
 import { forgetMqttStatus } from "./mqtt-probe.mjs";
 import { readDeviceDesk } from "./device-detail.mjs";
+import { callDevice, detectCandidates, hostOf, isAllowedNativePath, resolvePrivateHost } from "./device-native.mjs";
 import {
   createFirstAdmin,
   createUser,
@@ -51,6 +52,7 @@ import {
   findDeviceRow,
   recordHeartbeat,
   sanitizeSetupMeta,
+  setDeviceLocalAddress,
   db,
   saveWifiSecret,
   deleteWifiSecret,
@@ -194,6 +196,14 @@ function compileJobJson(job) {
   };
 }
 
+function parseMeta(value) {
+  try {
+    return JSON.parse(String(value || "{}")) || {};
+  } catch {
+    return {};
+  }
+}
+
 function isApiPath(path) {
   return (
     path === "/api/health" ||
@@ -286,7 +296,7 @@ async function routeTurso(req, res, next) {
         mqttState: status.state,
         transport: status.transport,
         // Repère de déploiement (vérifiable sans session).
-        features: ["appareils", "wifi-networks", "provisioning", "esphome-yaml-wizard", "heartbeat"],
+        features: ["appareils", "wifi-networks", "provisioning", "esphome-yaml-wizard", "heartbeat", "native-relay", "detect", "firmware-2.3"],
       });
       return;
     }
@@ -393,6 +403,89 @@ async function routeTurso(req, res, next) {
       const body = await readJson(req);
       const token = req.headers["x-device-token"] || body.token || "";
       json(res, 200, await recordHeartbeat(decodeURIComponent(heartbeat[1]), token, body), { "cache-control": "no-store" });
+      return;
+    }
+
+    const native = path.match(/^\/api\/devices\/([^/]+)\/native$/);
+    if (native && method === "POST") {
+      const session = await requireFleetSession(req);
+      const body = await readJson(req);
+      const row = await findDeviceRow(decodeURIComponent(native[1]));
+      if (!row) {
+        json(res, 404, { error: "Appareil inconnu." });
+        return;
+      }
+      assertDeviceAccess(session, row);
+      const espPath = String(body.path || "");
+      const espMethod = String(body.method || "GET").toUpperCase();
+      if (!isAllowedNativePath(espMethod, espPath)) {
+        json(res, 400, { error: "Chemin non autorisé vers la carte." });
+        return;
+      }
+      const meta = parseMeta(row.meta);
+      const host = hostOf(meta.localUrl || meta.ip || "");
+      const ip = host ? await resolvePrivateHost(host) : "";
+      if (!ip) {
+        json(res, 409, { error: "Adresse locale inconnue.", code: "no-address" }, { "cache-control": "no-store" });
+        return;
+      }
+      try {
+        const result = await callDevice(ip, espPath, {
+          method: espMethod,
+          token: typeof meta.deviceToken === "string" ? meta.deviceToken : "",
+          body: espMethod === "POST" && body.body && typeof body.body === "object" ? body.body : undefined,
+        });
+        json(res, 200, { ...result, ip }, { "cache-control": "no-store" });
+      } catch (err) {
+        json(res, 200, { ok: false, status: 0, ip, error: err instanceof Error && err.name === "TimeoutError" ? "La carte ne répond pas (délai dépassé)." : "Carte injoignable depuis le serveur." }, { "cache-control": "no-store" });
+      }
+      return;
+    }
+
+    const detect = path.match(/^\/api\/devices\/([^/]+)\/detect$/);
+    if (detect && method === "POST") {
+      const session = await requireFleetSession(req);
+      const body = await readJson(req);
+      const row = await findDeviceRow(decodeURIComponent(detect[1]));
+      if (!row) {
+        json(res, 404, { error: "Appareil inconnu." });
+        return;
+      }
+      assertDeviceAccess(session, row);
+      const meta = parseMeta(row.meta);
+      const deviceKey = String(row.device_key);
+      const tried = [];
+      for (const candidate of detectCandidates({ given: body.address, meta, deviceKey })) {
+        const ip = await resolvePrivateHost(candidate.host);
+        if (!ip) {
+          tried.push({ host: candidate.host, via: candidate.via, result: candidate.via === "mdns" ? "nom .local non résolu" : "adresse non privée" });
+          continue;
+        }
+        try {
+          const result = await callDevice(ip, "/api/status", { timeoutMs: 3000 });
+          let status = null;
+          try {
+            status = JSON.parse(result.data);
+          } catch {
+            status = null;
+          }
+          const answeredId = String(status?.device_id || "").toLowerCase();
+          if (!result.ok || !status) {
+            tried.push({ host: candidate.host, ip, via: candidate.via, result: `réponse HTTP ${result.status}` });
+            continue;
+          }
+          if (answeredId && answeredId !== deviceKey.toLowerCase()) {
+            tried.push({ host: candidate.host, ip, via: candidate.via, result: `autre carte (${answeredId})` });
+            continue;
+          }
+          const saved = await setDeviceLocalAddress(row.id, ip, { manual: candidate.via === "saisie" });
+          json(res, 200, { ok: true, ip, localUrl: saved.localUrl, via: candidate.via, status, tried }, { "cache-control": "no-store" });
+          return;
+        } catch {
+          tried.push({ host: candidate.host, ip, via: candidate.via, result: "pas de réponse" });
+        }
+      }
+      json(res, 200, { ok: false, tried }, { "cache-control": "no-store" });
       return;
     }
 
@@ -698,51 +791,6 @@ async function routeTurso(req, res, next) {
       }
 
       json(res, 404, { error: "Adresse inconnue." });
-      return;
-    }
-
-    // ESP Relay: relayer requêtes HTTP vers ESP locaux (contournement Mixed Content)
-    if (path === "/api/esp-relay" && req.method === "POST") {
-      const payload = await readJson(req);
-      const { espUrl, path: espPath, method = "GET", headers: espHeaders = {}, body: espBody } = payload;
-      
-      if (!espUrl || !espPath) {
-        json(res, 400, { error: "espUrl et path requis" });
-        return;
-      }
-      
-      // Sécurité: seulement IP privées (pas de SSRF vers internet)
-      const urlObj = new URL(espPath, espUrl);
-      const host = urlObj.hostname;
-      const isPrivate = /^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|127\.|localhost)/.test(host);
-      
-      if (!isPrivate) {
-        json(res, 403, { error: "Seules les IP privées sont autorisées" });
-        return;
-      }
-      
-      try {
-        const espResponse = await fetch(urlObj.toString(), {
-          method,
-          headers: { ...espHeaders, "Content-Type": "application/json" },
-          body: espBody ? JSON.stringify(espBody) : undefined,
-          signal: AbortSignal.timeout(8000),
-        });
-        
-        const data = await espResponse.text();
-        json(res, 200, {
-          ok: espResponse.ok,
-          status: espResponse.status,
-          data,
-          headers: Object.fromEntries(espResponse.headers.entries()),
-        });
-      } catch (error) {
-        json(res, 200, {
-          ok: false,
-          status: 0,
-          error: error instanceof Error ? error.message : "Request failed",
-        });
-      }
       return;
     }
 
