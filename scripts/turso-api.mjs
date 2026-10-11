@@ -332,7 +332,7 @@ async function routeTurso(req, res, next) {
         mqttState: status.state,
         transport: status.transport,
         // Repère de déploiement (vérifiable sans session).
-        features: ["appareils", "wifi-networks", "provisioning", "esphome-yaml-wizard", "heartbeat", "native-relay", "detect", "firmware-2.3"],
+        features: ["appareils", "wifi-networks", "provisioning", "esphome-yaml-wizard", "heartbeat", "native-relay", "detect", "firmware-2.3", "device-yaml"],
       });
       return;
     }

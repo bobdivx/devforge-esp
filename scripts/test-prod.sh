@@ -81,6 +81,8 @@ fi
 check_status "POST /api/devices/x/heartbeat (jeton faux)" 404 -X POST -H "x-device-token: faux" -H "content-type: application/json" -d '{}' "$BASE_URL/api/devices/inconnu-test/heartbeat"
 check_status "POST /api/devices/x/native sans session" 401 -X POST -H "content-type: application/json" -d '{"path":"/api/status"}' "$BASE_URL/api/devices/inconnu-test/native"
 check_status "POST /api/devices/x/detect sans session" 401 -X POST -H "content-type: application/json" -d '{}' "$BASE_URL/api/devices/inconnu-test/detect"
+check_status "GET /api/devices/x/yaml sans session" 401 "$BASE_URL/api/devices/inconnu-test/yaml"
+check_status "PUT /api/devices/x/yaml sans session" 401 -X PUT -H "content-type: application/json" -d '{}' "$BASE_URL/api/devices/inconnu-test/yaml"
 check_status "POST /api/esp-relay (relais ouvert supprimé)" 405 -X POST -H "content-type: application/json" -d '{"espUrl":"http://10.0.0.1","path":"/"}' "$BASE_URL/api/esp-relay"
 
 echo ""
