@@ -39,28 +39,56 @@ async function syncCatalogFromJSON() {
     
     for (const device of batch) {
       try {
-        await connection.execute({
-          sql: `
-            INSERT OR REPLACE INTO esphome_devices 
-            (id, slug, name, brand, device_type, chip, image_url, yaml_content, source_url, description, license, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `,
-          args: [
-            randomUUID(),
-            device.slug,
-            device.name,
-            device.brand,
-            device.device_type,
-            device.chip,
-            device.image_url,
-            device.yaml_content,
-            device.source_url,
-            device.description,
-            device.license,
-            now,
-            now,
-          ],
+        const existing = await connection.execute({
+          sql: "SELECT id FROM esphome_devices WHERE slug = ?",
+          args: [device.slug],
         });
+        
+        if (existing.rows.length > 0) {
+          await connection.execute({
+            sql: `
+              UPDATE esphome_devices 
+              SET name = ?, brand = ?, device_type = ?, chip = ?, image_url = ?, 
+                  yaml_content = ?, source_url = ?, description = ?, updated_at = ?
+              WHERE slug = ?
+            `,
+            args: [
+              device.name,
+              device.brand,
+              device.device_type,
+              device.chip,
+              device.image_url,
+              device.yaml_content,
+              device.source_url,
+              device.description,
+              now,
+              device.slug,
+            ],
+          });
+        } else {
+          await connection.execute({
+            sql: `
+              INSERT INTO esphome_devices 
+              (id, slug, name, brand, device_type, chip, image_url, yaml_content, source_url, description, license, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `,
+            args: [
+              randomUUID(),
+              device.slug,
+              device.name,
+              device.brand,
+              device.device_type,
+              device.chip,
+              device.image_url,
+              device.yaml_content,
+              device.source_url,
+              device.description,
+              device.license,
+              now,
+              now,
+            ],
+          });
+        }
         importedDevices++;
       } catch (error) {
         console.error(`  ❌ ${device.slug}:`, error.message);
@@ -79,24 +107,40 @@ async function syncCatalogFromJSON() {
       const docUrl = `https://esphome.io/components/${comp.category}/${comp.slug}.html`;
       const icon = comp.category === "sensor" ? "📊" : comp.category === "display" ? "📺" : comp.category === "light" ? "💡" : "🔧";
       
-      await connection.execute({
-        sql: `
-          INSERT OR REPLACE INTO esphome_components 
-          (id, slug, name, category, bus, doc_url, icon, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `,
-        args: [
-          randomUUID(),
-          comp.slug,
-          comp.name,
-          comp.category,
-          comp.bus,
-          docUrl,
-          icon,
-          now,
-          now,
-        ],
+      const existing = await connection.execute({
+        sql: "SELECT id FROM esphome_components WHERE slug = ?",
+        args: [comp.slug],
       });
+      
+      if (existing.rows.length > 0) {
+        await connection.execute({
+          sql: `
+            UPDATE esphome_components 
+            SET name = ?, category = ?, bus = ?, doc_url = ?, icon = ?, updated_at = ?
+            WHERE slug = ?
+          `,
+          args: [comp.name, comp.category, comp.bus, docUrl, icon, now, comp.slug],
+        });
+      } else {
+        await connection.execute({
+          sql: `
+            INSERT INTO esphome_components 
+            (id, slug, name, category, bus, doc_url, icon, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `,
+          args: [
+            randomUUID(),
+            comp.slug,
+            comp.name,
+            comp.category,
+            comp.bus,
+            docUrl,
+            icon,
+            now,
+            now,
+          ],
+        });
+      }
       importedComponents++;
     } catch (error) {
       console.error(`  ❌ Composant ${comp.slug}:`, error.message);
