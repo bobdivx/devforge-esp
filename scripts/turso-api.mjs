@@ -48,6 +48,7 @@ import {
   saveWifiSecret,
   deleteWifiSecret,
   listEsphomeDevices,
+  listEsphomeCatalog,
   getEsphomeDevice,
   listEsphomeComponents,
   getEsphomeComponent,
@@ -342,9 +343,14 @@ async function routeTurso(req, res, next) {
     }
     
     const catalogDevice = path.match(/^\/api\/esphome\/catalog\/([^/]+)$/);
-    if (catalogDevice && method === "GET") {
+    if (catalogDevice && catalogDevice[1] !== "stats" && method === "GET") {
       await requireAuthSession(req);
-      json(res, 200, await getEsphomeDevice(decodeURIComponent(catalogDevice[1])));
+      const device = await getEsphomeDevice(decodeURIComponent(catalogDevice[1]));
+      if (!device) {
+        json(res, 404, { error: "Appareil introuvable." });
+        return;
+      }
+      json(res, 200, { device: { ...device, manufacturer: device.brand, yaml_content: device.yaml_content || "" } });
       return;
     }
 
