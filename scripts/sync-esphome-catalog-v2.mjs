@@ -41,6 +41,22 @@ export async function syncCatalogWithYield() {
   
   setImportState({ total: devices.length + components.length });
   
+  // Nettoyer devices obsolètes : créer table temporaire puis supprimer absents
+  const validSlugs = new Set(devices.map(d => d.slug));
+  const existingResult = await connection.execute("SELECT slug FROM esphome_devices");
+  const toDelete = existingResult.rows.filter(row => !validSlugs.has(String(row.slug)));
+  
+  for (const row of toDelete) {
+    await connection.execute({
+      sql: "DELETE FROM esphome_devices WHERE slug = ?",
+      args: [String(row.slug)],
+    });
+  }
+  
+  if (toDelete.length > 0) {
+    console.log(`🧹 ${toDelete.length} devices obsolètes supprimés`);
+  }
+  
   const now = new Date().toISOString();
   let devicesImported = 0;
   let componentsImported = 0;
