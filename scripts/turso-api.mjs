@@ -47,6 +47,11 @@ import {
   getAllWifiSecretsDecrypted,
   saveWifiSecret,
   deleteWifiSecret,
+  listEsphomeDevices,
+  getEsphomeDevice,
+  listEsphomeComponents,
+  getEsphomeComponent,
+  getCatalogStats,
 } from "./turso-store.mjs";
 
 function json(res, status, body, headers) {
@@ -142,6 +147,10 @@ function isApiPath(path) {
     path === "/api/dashboard" ||
     path === "/api/integrations/home-assistant" ||
     path === "/api/integrations/home-assistant/test" ||
+    path === "/api/esphome/catalog" ||
+    path === "/api/esphome/catalog/stats" ||
+    path.startsWith("/api/esphome/devices/") ||
+    path.startsWith("/api/esphome/components/") ||
     /^\/api\/devices\/[^/]+\/desk$/.test(path)
   );
 }
@@ -611,6 +620,57 @@ async function routeTurso(req, res, next) {
           error: error instanceof Error ? error.message : "Request failed",
         });
       }
+      return;
+    }
+
+    // ===== CATALOGUE ESPHOME =====
+    
+    if (path === "/api/esphome/catalog/stats" && method === "GET") {
+      json(res, 200, await getCatalogStats());
+      return;
+    }
+    
+    if (path === "/api/esphome/catalog" && method === "GET") {
+      const url = new URL(req.url || "/", "http://local");
+      const filters = {
+        brand: url.searchParams.get("brand") || undefined,
+        chip: url.searchParams.get("chip") || undefined,
+        type: url.searchParams.get("type") || undefined,
+        search: url.searchParams.get("search") || undefined,
+        limit: Number(url.searchParams.get("limit")) || 100,
+      };
+      
+      const includeComponents = url.searchParams.get("components") === "true";
+      const devices = await listEsphomeDevices(filters);
+      
+      if (includeComponents) {
+        const components = await listEsphomeComponents({ limit: 200 });
+        json(res, 200, { devices, components });
+      } else {
+        json(res, 200, { devices });
+      }
+      return;
+    }
+    
+    const deviceSlug = path.match(/^\/api\/esphome\/devices\/([^/]+)$/);
+    if (deviceSlug && method === "GET") {
+      const device = await getEsphomeDevice(decodeURIComponent(deviceSlug[1]));
+      if (!device) {
+        json(res, 404, { error: "Appareil introuvable." });
+        return;
+      }
+      json(res, 200, device);
+      return;
+    }
+    
+    const componentSlug = path.match(/^\/api\/esphome\/components\/([^/]+)$/);
+    if (componentSlug && method === "GET") {
+      const component = await getEsphomeComponent(decodeURIComponent(componentSlug[1]));
+      if (!component) {
+        json(res, 404, { error: "Composant introuvable." });
+        return;
+      }
+      json(res, 200, component);
       return;
     }
 
