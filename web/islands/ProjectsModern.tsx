@@ -47,8 +47,8 @@ export function ProjectsModern({ stage = "production" }: { stage?: string }) {
         <EmptyState
           illustration="projects"
           title="Aucun projet"
-          description="Commencez par créer votre premier projet de production"
-          action={{ label: "Créer un projet", href: "/projets/nouveau" }}
+          description={stage === "lab" ? "Commencez par créer votre premier projet d'essai" : "Commencez par créer votre premier projet de production"}
+          action={{ label: "Créer un projet", href: `/projets/nouveau?stage=${stage}` }}
         />
       ) : (
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -56,7 +56,7 @@ export function ProjectsModern({ stage = "production" }: { stage?: string }) {
             title="Nouveau projet"
             icon={<Plus size={32} />}
             variant="add"
-            href="/projets/nouveau"
+            href={`/projets/nouveau?stage=${stage}`}
           />
 
           {projects.map((project) => (
