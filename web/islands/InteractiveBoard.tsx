@@ -14,6 +14,7 @@ export interface LiveWire {
   padId: string;
   bend: { x: number; y: number };
   module: { x: number; y: number };
+  animated?: boolean;
 }
 
 interface HoverInfo {
@@ -117,9 +118,18 @@ export function InteractiveBoard({
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<HoverInfo | null>(null);
+  const [animOffset, setAnimOffset] = useState(0);
   const drag = useRef<null | { key: string; kind: "bend" | "end" }>(null);
   const s = scene(board);
   const viewH = Math.max(s.boardY + s.boardH + 28, 80 + wires.length * 22);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(function tick() {
+      setAnimOffset((prev) => (prev + 1) % 20);
+      requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   function nearestPad(x: number, y: number): BoardPad | null {
     let best: BoardPad | null = null;
@@ -242,10 +252,20 @@ export function InteractiveBoard({
           if (!pad) return null;
           const from = padPoint(board, pad);
           const d = `M ${from.x} ${from.y} Q ${wire.bend.x} ${wire.bend.y} ${wire.module.x} ${wire.module.y}`;
+          const isDataWire = wire.animated || wire.role === "data" || wire.role === "sda" || wire.role === "scl";
           return (
             <g key={wire.key}>
               <path d={d} fill="none" stroke={wire.color} stroke-width="7" stroke-opacity="0.18" />
-              <path d={d} fill="none" stroke={wire.color} stroke-width="2.6" stroke-linecap="round" />
+              <path 
+                d={d} 
+                fill="none" 
+                stroke={wire.color} 
+                stroke-width="2.6" 
+                stroke-linecap="round"
+                stroke-dasharray={isDataWire ? "6 4" : undefined}
+                stroke-dashoffset={isDataWire ? -animOffset : undefined}
+                style={isDataWire ? "transition: stroke-dashoffset 0.05s linear;" : undefined}
+              />
               <circle
                 cx={from.x}
                 cy={from.y}
