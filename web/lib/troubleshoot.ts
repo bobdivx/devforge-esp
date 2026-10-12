@@ -193,6 +193,9 @@ export function bestUartSetting(diag: DiagUart | null, pins: [number, number]): 
 
 // ─── Sections ───────────────────────────────────────────────────────────────────────────────────
 
+/** Radars à trame de taille fixe (en-tête AA FF 03 00 … 55 CC) : contrôle de qualité du flux. */
+const FIXED_FRAME_BYTES: Record<string, number> = { ld2450: 30 };
+
 const DEFAULT_I2C: Record<string, string> = {
   bme280_i2c: "0x77",
   bme280: "0x77",
@@ -290,6 +293,25 @@ function uartSection(model: EsphomeModel, bus: Bus, snap: LiveSnapshot, diag: Di
             }
         : { id: "auto", title: t("troubleshoot.auto_detection"), state: tested.size >= 2 || settled ? "warn" : "wait", detail: t("troubleshoot.trying_baud_both_pins_no", { p0: diag.combos.map((c) => c.baud).filter((b, i, a) => a.indexOf(b) === i).join(", "), p1: diag.testing ? t("troubleshoot.now_testing", { testing: diag.testing }) : "" }) },
     );
+    // Qualité du flux : trames de taille fixe (LD2450 : 30 octets) → trames attendues ≈ octets / 30.
+    // Le bon débit avec très peu d'en-têtes valides = octets corrompus (alimentation, masse, fils).
+    const frameSize = FIXED_FRAME_BYTES[platform];
+    const atBaud = diag.combos.find((c) => c.rx === rx && c.baud === (baud ?? 0));
+    if (frameSize && atBaud && atBaud.bytes >= frameSize * 50) {
+      const expected = Math.round(atBaud.bytes / frameSize);
+      const ratio = atBaud.frames / expected;
+      steps.push(
+        ratio >= 0.5
+          ? { id: "quality", title: t("troubleshoot.stream_quality"), state: "ok", detail: t("troubleshoot.stream_quality_detail", { frames: atBaud.frames, expected, bytes: atBaud.bytes }) }
+          : {
+              id: "quality",
+              title: t("troubleshoot.stream_quality"),
+              state: ratio < 0.2 ? "fail" : "warn",
+              detail: t("troubleshoot.stream_corrupted", { frames: atBaud.frames, expected, bytes: atBaud.bytes, baud: atBaud.baud }),
+              action: t("troubleshoot.stream_corrupted_action"),
+            },
+      );
+    }
   } else if (bytes == null) {
     steps.push({
       id: "bytes",

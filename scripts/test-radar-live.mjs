@@ -149,4 +149,42 @@ await test("Heatmap : positions jointes (distance + angle publiés au changement
   assert.deepEqual(lib.joinSeries([[[0, 10], [9000, 11]], [[0, -20]]], 8000).length, 1, "angle trop ancien : pas d'échantillon");
 });
 
+await test("LD2450 : 3 cibles X/Y en mm, vitesse mm/s → mètres, km/h, portée 6 m, emplacement vide ignoré", async () => {
+  let k = 500;
+  const L = (domain, objectId, name, extra = {}) => ({ key: k++, domain, objectId, name, ...extra });
+  const ents = [L("binary_sensor", "pr_sence_ld2450", "Présence LD2450", { deviceClass: "presence" }), L("sensor", "cibles_ld2450", "Cibles LD2450"), L("sensor", "cibles_immobiles_ld2450", "Cibles immobiles LD2450")];
+  for (const n of [1, 2, 3]) {
+    ents.push(L("sensor", `cible_${n}_x_ld2450`, `Cible ${n} X LD2450`, { unit: "mm" }));
+    ents.push(L("sensor", `cible_${n}_y_ld2450`, `Cible ${n} Y LD2450`, { unit: "mm" }));
+    ents.push(L("sensor", `cible_${n}_vitesse_ld2450`, `Cible ${n} vitesse LD2450`, { unit: "mm/s" }));
+    ents.push(L("sensor", `cible_${n}_angle_ld2450`, `Cible ${n} angle LD2450`, { unit: "°" }));
+    ents.push(L("sensor", `cible_${n}_distance_ld2450`, `Cible ${n} distance LD2450`, { unit: "mm" }));
+  }
+  const r = lib.radarEntities(ents);
+  assert.ok(r);
+  assert.equal(r.slots.length, 3);
+  assert.equal(r.count.name, "Cibles LD2450");
+  const by = (name) => ents.find((e) => e.name === name).key;
+  const now = Date.now();
+  const v = (name, value) => [by(name), { value, at: now }];
+  const state = {
+    entities: ents,
+    history: {},
+    values: Object.fromEntries([
+      v("Cible 1 X LD2450", -600), v("Cible 1 Y LD2450", 1500), v("Cible 1 vitesse LD2450", -500), v("Cible 1 angle LD2450", -21.8), v("Cible 1 distance LD2450", 1616),
+      v("Cible 2 X LD2450", 0), v("Cible 2 Y LD2450", 0), v("Cible 2 distance LD2450", 0),
+      v("Cible 3 X LD2450", 400), v("Cible 3 Y LD2450", 3000),
+    ]),
+  };
+  assert.equal(lib.rangeOf(state, r), 6);
+  const ts = lib.currentTargets(state, r);
+  assert.deepEqual(ts.map((x) => x.slot), [0, 2]);
+  assert.ok(Math.abs(ts[0].x + 0.6) < 1e-9 && Math.abs(ts[0].y - 1.5) < 1e-9);
+  assert.ok(Math.abs(ts[0].distance - 1.616) < 1e-9);
+  assert.ok(Math.abs(ts[0].speed - 1.8) < 1e-9);
+  // Cible 3 sans distance ni angle publiés : calculés depuis X/Y.
+  assert.ok(Math.abs(ts[1].distance - Math.hypot(0.4, 3)) < 1e-9);
+  assert.equal(lib.targetLabel(ts[0]), "1.6 m · 2 km/h");
+});
+
 console.log(`\n${passed} test(s) réussi(s)${failed ? `, ${failed} en échec` : ""}.`);

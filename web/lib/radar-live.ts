@@ -17,6 +17,8 @@ export interface RadarEntity {
   name: string;
   deviceClass?: string;
   disabled?: boolean;
+  /** Unité déclarée par la carte (LD2451 : m, km/h ; LD2450 : mm, mm/s). */
+  unit?: string;
 }
 type Value = number | boolean | string | { on: boolean; brightness: number | null } | null;
 export interface RadarState {
@@ -67,7 +69,7 @@ export function radarEntities(entities: RadarEntity[]): RadarEntities | null {
     (slots[i] ||= {})[field] ??= e;
   }
   // Repli : une seule cible sans numéro (« Distance cible », « radar_angle »…).
-  if (!slots.some((s) => s?.distance && s?.angle)) {
+  if (!slots.some((s) => (s?.distance && s?.angle) || (s?.x && s?.y))) {
     const find = (re: RegExp) => entities.find((e) => e.domain === "sensor" && re.test(norm(e)));
     const distance = find(/distance/);
     const angle = find(/angle/);
@@ -75,14 +77,14 @@ export function radarEntities(entities: RadarEntity[]): RadarEntities | null {
     slots.length = 0;
     slots[0] = { distance, angle, speed: find(/vitesse|speed/) };
   }
-  const dense = Array.from({ length: slots.length }, (_, i) => slots[i] || {}).filter((s, i) => i === 0 || (s.distance && s.angle));
+  const dense = Array.from({ length: slots.length }, (_, i) => slots[i] || {}).filter((s, i) => i === 0 || (s.distance && s.angle) || (s.x && s.y));
   const byName = (domain: string, re: RegExp) => entities.find((e) => e.domain === domain && re.test(norm(e)));
   return {
     slots: dense,
     range: byName("number", /portee max|max distance|distance max/),
     presence: entities.find((e) => e.domain === "binary_sensor" && (e.deviceClass === "presence" || /presence/.test(norm(e))) && !/approche/.test(norm(e))),
     approaching: byName("binary_sensor", /approche|approaching/),
-    count: byName("sensor", /^cibles\b|target count|\bcibles ld2451\b/),
+    count: byName("sensor", /^cibles\b(?! (?:immobiles|mobiles))|target count|\bcibles ld245[01]\b/),
     enabled: byName("switch", /detection activee|detection enabled/),
   };
 }
@@ -104,6 +106,29 @@ const num = (s: RadarState, e?: RadarEntity) => {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 };
 
+/** Facteur vers les unités de la vue (mètres, km/h) d'après l'unité déclarée par l'entité. */
+export function unitFactor(e?: RadarEntity): number {
+  const u = String(e?.unit || "").trim().toLowerCase();
+  if (u === "mm") return 0.001;
+  if (u === "cm") return 0.01;
+  if (u === "km") return 1000;
+  if (u === "mm/s") return 0.0036;
+  if (u === "cm/s") return 0.036;
+  if (u === "m/s") return 3.6;
+  return 1;
+}
+
+/** Valeur convertie (m, km/h) ; série d'historique convertie de même. */
+const val = (s: RadarState, e?: RadarEntity) => {
+  const v = num(s, e);
+  return v == null ? null : v * unitFactor(e);
+};
+export function seriesOf(s: RadarState, e?: RadarEntity): [number, number][] | undefined {
+  const pts = e ? s.history[e.key] : undefined;
+  const f = unitFactor(e);
+  return pts && f !== 1 ? pts.map(([t, v]) => [t, v * f] as [number, number]) : pts;
+}
+
 export function dirOf(text: unknown): RadarTarget["dir"] {
   const t = String(text ?? "").toLowerCase();
   if (t.startsWith("approch")) return "approche";
@@ -111,32 +136,49 @@ export function dirOf(text: unknown): RadarTarget["dir"] {
   return null;
 }
 
-/** Cibles présentes maintenant (distance et angle connus). */
+/**
+ * Cibles présentes maintenant. Distance + angle (LD2451), ou X/Y (LD2450 : mm, cible absente = 0/0) ;
+ * tout est ramené en mètres et km/h selon l'unité de chaque entité.
+ */
 export function currentTargets(s: RadarState, ents: RadarEntities): RadarTarget[] {
   const out: RadarTarget[] = [];
   ents.slots.forEach((slot, i) => {
-    const d = num(s, slot.distance);
-    const a = num(s, slot.angle);
+    const x0 = val(s, slot.x);
+    const y0 = val(s, slot.y);
+    let d = val(s, slot.distance);
+    let a = num(s, slot.angle);
+    if ((d == null || a == null) && x0 != null && y0 != null) {
+      d = Math.hypot(x0, y0);
+      a = (Math.atan2(x0, y0) * 180) / Math.PI;
+    }
     if (d == null || a == null || d <= 0) return;
+    // LD2450 : X = Y = 0 quand l'emplacement est vide, même si la distance garde une valeur.
+    if (slot.x && slot.y && x0 === 0 && y0 === 0) return;
     const rad = (a * Math.PI) / 180;
     const dir = slot.dir ? dirOf(s.values[slot.dir.key]?.value) : i === 0 && ents.approaching && s.values[ents.approaching.key]?.value === true ? "approche" : null;
+    const ref = slot.distance || slot.x || slot.y;
     out.push({
       slot: i,
       distance: d,
       angle: a,
-      speed: num(s, slot.speed) ?? 0,
-      x: num(s, slot.x) ?? d * Math.sin(rad),
-      y: num(s, slot.y) ?? d * Math.cos(rad),
+      speed: Math.abs(val(s, slot.speed) ?? 0),
+      x: x0 ?? d * Math.sin(rad),
+      y: y0 ?? d * Math.cos(rad),
       dir,
-      at: s.values[slot.distance!.key]?.at ?? 0,
+      at: (ref && s.values[ref.key]?.at) || 0,
     });
   });
   return out;
 }
 
+/** Portée courte par défaut des radars en millimètres (LD2450 : 6 m). */
+export const SHORT_RANGE_M = 6;
+
 export function rangeOf(s: RadarState, ents: RadarEntities | null): number {
-  const r = ents?.range ? num(s, ents.range) : null;
-  return r && r > 0 ? r : DEFAULT_RANGE_M;
+  const r = ents?.range ? val(s, ents.range) : null;
+  if (r && r > 0) return r;
+  const ref = ents?.slots[0]?.distance || ents?.slots[0]?.x;
+  return ref && unitFactor(ref) < 0.1 ? SHORT_RANGE_M : DEFAULT_RANGE_M;
 }
 
 /** Jointure « échantillon-maintien » de séries (même cible) : un échantillon à chaque nouveau point si toutes sont fraîches. */
@@ -172,8 +214,8 @@ export interface Passage {
  */
 export function passages(s: RadarState, ents: RadarEntities, now: number, windowMs = 3600_000, gapMs = 6500): Passage[] {
   const slot = ents.slots[0];
-  const dist = (slot?.distance && s.history[slot.distance.key]) || [];
-  const speed = (slot?.speed && s.history[slot.speed.key]) || [];
+  const dist = seriesOf(s, slot?.distance) || [];
+  const speed = (seriesOf(s, slot?.speed) || []).map(([t, v]) => [t, Math.abs(v)] as [number, number]);
   const pts = dist.filter(([t]) => now - t <= windowMs);
   const speedAt = (t: number) => {
     let v = 0;
@@ -257,9 +299,9 @@ export function heatmap(s: RadarState, ents: RadarEntities, range: number, now: 
   for (const slot of ents.slots) {
     let pts: { at: number; d: number; a: number }[] = [];
     if (slot.distance && slot.angle) {
-      pts = joinSeries([recent(s.history[slot.distance.key]), recent(s.history[slot.angle.key])], 8000).map((p) => ({ at: p.at, d: p.v[0], a: p.v[1] }));
+      pts = joinSeries([recent(seriesOf(s, slot.distance)), recent(s.history[slot.angle.key])], 8000).map((p) => ({ at: p.at, d: p.v[0], a: p.v[1] }));
     } else if (slot.x && slot.y) {
-      pts = joinSeries([recent(s.history[slot.x.key]), recent(s.history[slot.y.key])], 8000).map((p) => ({ at: p.at, d: Math.hypot(p.v[0], p.v[1]), a: (Math.atan2(p.v[0], p.v[1]) * 180) / Math.PI }));
+      pts = joinSeries([recent(seriesOf(s, slot.x)), recent(seriesOf(s, slot.y))], 8000).map((p) => ({ at: p.at, d: Math.hypot(p.v[0], p.v[1]), a: (Math.atan2(p.v[0], p.v[1]) * 180) / Math.PI }));
     }
     for (const p of pts) {
       if (!(p.d > 0)) continue;
@@ -272,10 +314,12 @@ export function heatmap(s: RadarState, ents: RadarEntities, range: number, now: 
   return { angleBins, distBins, range, cells, max: Math.max(0, ...cells.flat()), samples };
 }
 
+const formatDecimal = (v: number) => (Math.round(v * 10) / 10).toString();
+
 /** Libellé court d'une cible : « 12 m · 18 km/h ↗ » (↗ s'éloigne, ↙ approche). */
 export function targetLabel(t: RadarTarget): string {
   const arrow = t.dir === "eloigne" ? " ↗" : t.dir === "approche" ? " ↙" : "";
-  return `${Math.round(t.distance)} m · ${Math.round(t.speed)} km/h${arrow}`;
+  return `${t.distance < 10 ? formatDecimal(t.distance) : Math.round(t.distance)} m · ${Math.round(t.speed)} km/h${arrow}`;
 }
 
 /** Position SVG d'un point (distance m, angle °) dans un éventail d'origine (ox, oy) et de rayon r. */

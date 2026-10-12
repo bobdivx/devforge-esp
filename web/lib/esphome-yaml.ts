@@ -351,7 +351,8 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
         "    parity: NONE",
         "    stop_bits: 1",
         // Tampon assez grand pour ne rien perdre quand la boucle est occupée (requête HTTPS ~2 s).
-        ...(id === "hlk_ld2451" ? ["    rx_buffer_size: 1024"] : []),
+        // LD2450 : ~300 o/s en continu, le tampon par défaut (256 o) déborde pendant le heartbeat HTTPS.
+        ...(id === "hlk_ld2451" || id === "hlk_ld2450" ? ["    rx_buffer_size: 1024"] : []),
       );
     }
     push("");
@@ -446,17 +447,20 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
         `      name: ${q(`Cibles immobiles ${label}`)}`,
         "    moving_target_count:",
         `      name: ${q(`Cibles mobiles ${label}`)}`,
-        "    target_1:",
-        "      x:",
-        `        name: ${q(`Cible 1 X ${label}`)}`,
-        "      y:",
-        `        name: ${q(`Cible 1 Y ${label}`)}`,
-        "      speed:",
-        `        name: ${q(`Cible 1 vitesse ${label}`)}`,
-        "      angle:",
-        `        name: ${q(`Cible 1 angle ${label}`)}`,
-        "      distance:",
-        `        name: ${q(`Cible 1 distance ${label}`)}`,
+        // Les 3 cibles du LD2450 (X/Y en mm, vitesse en mm/s) : la vue radar les dessine toutes.
+        ...[1, 2, 3].flatMap((n) => [
+          `    target_${n}:`,
+          "      x:",
+          `        name: ${q(`Cible ${n} X ${label}`)}`,
+          "      y:",
+          `        name: ${q(`Cible ${n} Y ${label}`)}`,
+          "      speed:",
+          `        name: ${q(`Cible ${n} vitesse ${label}`)}`,
+          "      angle:",
+          `        name: ${q(`Cible ${n} angle ${label}`)}`,
+          "      distance:",
+          `        name: ${q(`Cible ${n} distance ${label}`)}`,
+        ]),
       );
     }
   }
