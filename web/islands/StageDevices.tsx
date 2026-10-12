@@ -12,11 +12,12 @@ import { apiJson } from "../lib/spaces";
 import { DEVICE_PROFILES } from "../lib/esp-wiring";
 import { normalizeDeviceList, presenceLabel, presenceOf, type FleetDevice } from "../lib/fleet";
 import { devicesInStage, normalizeProjectList, stageSummary, type Stage, type StageProject } from "../lib/stages";
+import { t } from "../i18n";
 
 type Device = FleetDevice & { chip?: string; profile?: string; lastSeenAt?: string | null };
 
 function profileLabel(id = ""): string {
-  return DEVICE_PROFILES.find((item) => item.id === id)?.title ?? (id || "Appareil");
+  return DEVICE_PROFILES.find((item) => item.id === id)?.title ?? (id || t("stageDevices.device"));
 }
 
 export function StageDevices({ stage }: { stage: Stage }) {
@@ -32,7 +33,7 @@ export function StageDevices({ stage }: { stage: Stage }) {
       setProjects(normalizeProjectList(projs));
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Lecture des appareils impossible.");
+      setError(err instanceof Error ? err.message : t("common.couldn_t_load_devices"));
     } finally {
       setLoading(false);
     }
@@ -54,7 +55,7 @@ export function StageDevices({ stage }: { stage: Stage }) {
 
   const list = devicesInStage(devices, projects, stage);
   const stats = stageSummary(devices, projects, stage);
-  const label = stage === "lab" ? "au lab" : "en production";
+  const label = stage === "lab" ? t("stageDevices.lab") : t("stageDevices.production");
 
   return (
     <div class="flex flex-col gap-5">
@@ -65,12 +66,12 @@ export function StageDevices({ stage }: { stage: Stage }) {
       ) : null}
       <p class="text-sm text-base-content/65" data-stage-count={stats.total}>
         {stats.total === 0
-          ? `Aucun appareil ${label} pour l’instant.`
-          : `${stats.total} appareil${stats.total > 1 ? "s" : ""} ${label} · ${stats.online} en ligne${stats.alerting ? ` · ${stats.alerting} en alerte` : ""}`}
+          ? t("stageDevices.no_devices_yet", { label })
+          : t("stageDevices.online", { total: stats.total, p1: stats.total > 1 ? "s" : "", label, online: stats.online, p4: stats.alerting ? t("stageDevices.alerting", { alerting: stats.alerting }) : "" })}
       </p>
       <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         <LiveTile
-          title="Ajouter un appareil"
+          title={t("common.add_device")}
           icon={<Plus size={32} />}
           variant="add"
           href={`/appareils/flash?stage=${stage}`}
@@ -85,7 +86,7 @@ export function StageDevices({ stage }: { stage: Stage }) {
               href={`/appareils/fiche?id=${encodeURIComponent(device.id)}`}
               icon={presence ? <Wifi size={24} /> : <Activity size={24} />}
               status={presence ? "online" : "offline"}
-              badge={device.alerting ? "Alerte" : undefined}
+              badge={device.alerting ? t("stageDevices.alert") : undefined}
               meta={{ value: profileLabel(device.profile), lastSeen: seen ? new Date(seen) : undefined }}
             >
               <div class="flex flex-col gap-1 text-xs text-base-content/60">
@@ -93,7 +94,7 @@ export function StageDevices({ stage }: { stage: Stage }) {
                   {device.chip || "—"}
                   {device.ip ? ` · ${device.ip}` : ""}
                 </div>
-                <div>{presence ? presenceLabel(presence) : "Hors ligne"}</div>
+                <div>{presence ? presenceLabel(presence) : t("stageDevices.offline")}</div>
               </div>
             </LiveTile>,
             device.profile === "radar" && presence ? <RadarLiveTile key={`${device.id}-radar`} deviceId={device.id} /> : null,

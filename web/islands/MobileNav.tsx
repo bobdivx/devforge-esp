@@ -2,6 +2,8 @@
 import { Home, Cpu, Box, FlaskConical, Factory, Settings, Menu, X } from "lucide-preact";
 import { useState, useEffect } from "preact/hooks";
 import { MAIN_NAV, navActive, type MainNavItem } from "../lib/spaces";
+import { t } from "../i18n";
+import { LangSwitch } from "./LangSwitch";
 
 const ICONS: Record<string, typeof Home> = {
   "/accueil": Home,
@@ -47,7 +49,7 @@ export function MobileNav() {
         type="button"
         class="btn btn-ghost btn-sm h-10 w-10 min-h-0 rounded-xl p-0 md:hidden"
         onClick={() => setIsOpen(!isOpen)}
-        aria-label={isOpen ? "Fermer le menu" : "Ouvrir le menu"}
+        aria-label={isOpen ? t("mobileNav.close_menu") : t("mobileNav.open_menu")}
       >
         {isOpen ? <X size={20} /> : <Menu size={20} />}
       </button>
@@ -62,12 +64,12 @@ export function MobileNav() {
             onClick={(e) => e.stopPropagation()}
           >
             <div class="flex h-14 items-center justify-between px-4 border-b border-base-300">
-              <span class="font-display font-bold">Menu</span>
+              <span class="font-display font-bold">{t("mobileNav.menu")}</span>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm h-10 w-10 min-h-0 rounded-xl p-0"
                 onClick={() => setIsOpen(false)}
-                aria-label="Fermer"
+                aria-label={t("common.close")}
               >
                 <X size={20} />
               </button>
@@ -92,6 +94,10 @@ export function MobileNav() {
                   </a>
                 );
               })}
+            </div>
+            <div class="mx-3 flex items-center justify-between gap-3 border-t border-base-300 px-4 pt-4 text-sm text-base-content/60">
+              <span>{t("layout.language")}</span>
+              <LangSwitch />
             </div>
           </nav>
         </div>

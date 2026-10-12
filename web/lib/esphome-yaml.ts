@@ -7,6 +7,7 @@ import { componentById } from "./esp-components";
 import type { BoardKind } from "./esp-wiring";
 import { markerLine } from "./yaml-templates";
 import { LD2451_MAX_TARGETS, ld2451ControlItems, targetDirectionLines, targetSensorLines } from "./ld2451-yaml";
+import { t } from "../i18n";
 
 /** Secrets fournis par le serveur dans secrets.yaml. */
 /** Dépôt qui publie les composants externes (components/ld2451). */
@@ -124,7 +125,7 @@ export function pinSlots(componentIds: string[], board: BoardKind): PinSlot[] {
   const slots: PinSlot[] = [];
   const ids = new Set(componentIds);
   if ([...ids].some((id) => ONEWIRE_COMPONENTS.has(id))) {
-    slots.push({ key: "onewire.data", label: "OneWire · DATA", hint: "Pull-up 4,7 kΩ", defaultGpio: wireGpio("onewire_bus", "data", board) ?? 4 });
+    slots.push({ key: "onewire.data", label: "OneWire · DATA", hint: t("esphomeYaml.4_7_k_pull_up"), defaultGpio: wireGpio("onewire_bus", "data", board) ?? 4 });
   }
   if ([...ids].some((id) => I2C_COMPONENTS.has(id))) {
     slots.push({ key: "i2c.sda", label: "I²C · SDA", defaultGpio: wireGpio("i2c_bus", "sda", board) ?? (board === "ESP8266" ? 4 : 21) });
@@ -135,8 +136,8 @@ export function pinSlots(componentIds: string[], board: BoardKind): PinSlot[] {
     // Fil « tx » du module → RX de l'ESP ; fil « rx » du module → TX de l'ESP.
     const rx = id === "uart_bus" ? wireGpio(id, "rx", board) : wireGpio(id, "tx", board);
     const tx = id === "uart_bus" ? wireGpio(id, "tx", board) : wireGpio(id, "rx", board);
-    slots.push({ key: `${id}.rx`, label: `${name} · RX ESP`, hint: "Reçoit le TX du module", defaultGpio: rx ?? 16 });
-    slots.push({ key: `${id}.tx`, label: `${name} · TX ESP`, hint: "Va vers le RX du module", defaultGpio: tx ?? 17 });
+    slots.push({ key: `${id}.rx`, label: `${name} · RX ESP`, hint: t("esphomeYaml.receives_module_tx"), defaultGpio: rx ?? 16 });
+    slots.push({ key: `${id}.tx`, label: `${name} · TX ESP`, hint: t("esphomeYaml.goes_module_rx"), defaultGpio: tx ?? 17 });
   }
   for (const [id, role] of Object.entries(SINGLE_PIN)) {
     if (!ids.has(id)) continue;
@@ -610,31 +611,31 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
 /** Validation légère côté navigateur (la vraie validation est faite par ESPHome à la compilation). */
 export function validateEsphomeYaml(content: string): string[] {
   const errors: string[] = [];
-  if (!content.trim()) return ["Le YAML ne peut pas être vide"];
+  if (!content.trim()) return [t("esphomeYaml.yaml_can_t_empty")];
   const lines = content.split("\n");
   const rootKeys = new Map<string, number>();
   lines.forEach((line, index) => {
-    if (/^\t/.test(line) || /^ *\t/.test(line)) errors.push(`Ligne ${index + 1} : utilisez des espaces, pas des tabulations`);
+    if (/^\t/.test(line) || /^ *\t/.test(line)) errors.push(t("esphomeYaml.line_use_spaces_not_tabs", { p0: index + 1 }));
     const root = line.match(/^([A-Za-z0-9_]+):/);
     if (root) {
-      if (rootKeys.has(root[1])) errors.push(`Clé dupliquée au niveau racine : ${root[1]} (lignes ${rootKeys.get(root[1])} et ${index + 1})`);
+      if (rootKeys.has(root[1])) errors.push(t("esphomeYaml.duplicate_root_level_key_lines", { p0: root[1], p1: rootKeys.get(root[1]), p2: index + 1 }));
       else rootKeys.set(root[1], index + 1);
     }
     const code = line.replace(/(^|\s)#.*$/, "");
     const secret = code.match(/!secret\s+([A-Za-z0-9_]+)/);
     if (secret && !SERVER_SECRETS.includes(secret[1])) {
-      errors.push(`Ligne ${index + 1} : secret inconnu « ${secret[1]} » (disponibles : ${SERVER_SECRETS.join(", ")})`);
+      errors.push(t("esphomeYaml.line_unknown_secret_available", { p0: index + 1, p1: secret[1], p2: SERVER_SECRETS.join(", ") }));
     }
   });
   if (!rootKeys.has("esphome")) errors.push("Section obligatoire manquante : esphome:");
   if (!["esp32", "esp8266", "rp2040", "bk72xx", "libretiny"].some((k) => rootKeys.has(k))) {
-    errors.push("Section de plateforme manquante : esp32: ou esp8266:");
+    errors.push(t("esphomeYaml.missing_platform_section_esp32_esp8266"));
   }
   if (!rootKeys.has("wifi")) errors.push("Section obligatoire manquante : wifi:");
   const nameBlock = content.match(/^esphome:\s*\n((?:[ ]+.*\n?)*)/m);
   const name = nameBlock?.[1].match(/^[ ]+name:\s*["']?([^"'\s#]+)/m)?.[1];
-  if (!name) errors.push("esphome → name: est obligatoire");
-  else if (!/^[a-z0-9-]{1,31}$/.test(name)) errors.push("esphome → name : minuscules, chiffres et tirets uniquement (31 max)");
+  if (!name) errors.push(t("esphomeYaml.esphome_name_required"));
+  else if (!/^[a-z0-9-]{1,31}$/.test(name)) errors.push(t("esphomeYaml.esphome_name_lowercase_letters_digits"));
   return errors;
 }
 

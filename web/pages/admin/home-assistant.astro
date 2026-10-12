@@ -3,10 +3,6 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import { HomeAssistantPanel } from "../../islands/HomeAssistant";
 ---
 
-<BaseLayout
-  title="Home Assistant"
-  kicker="Intégration"
-  lede="Relie DevForgeESP à Home Assistant avec l’URL de l’instance et un jeton longue durée."
->
+<BaseLayout titleKey="pages.homeAssistant.title" kickerKey="pages.homeAssistant.kicker" ledeKey="pages.homeAssistant.lede">
   <HomeAssistantPanel client:load />
 </BaseLayout>

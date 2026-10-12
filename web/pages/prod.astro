@@ -3,10 +3,6 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 import { StageDevices } from "../islands/StageDevices";
 ---
 
-<BaseLayout
-  title="Production"
-  kicker="Installations"
-  lede="Appareils en service. Les essais restent au lab."
->
+<BaseLayout titleKey="pages.prod.title" kickerKey="pages.prod.kicker" ledeKey="pages.prod.lede">
   <StageDevices stage="production" client:load />
 </BaseLayout>

@@ -5,6 +5,7 @@ import type { BoardVariantId } from "../lib/esp-boards";
 import { resolveVariant } from "../lib/esp-boards";
 import { getComponentShape, genericComponentShape } from "../lib/component-shapes";
 import { isInfraId, shortBoardTitle } from "../lib/setup-cards";
+import { t } from "../i18n";
 
 interface ConfigurationCardsProps {
   deviceName?: string;
@@ -70,7 +71,7 @@ export function ConfigurationCards({
                 </svg>
               </div>
               <div class="config-card__label">
-                <div class="config-card__title">Choisir une carte</div>
+                <div class="config-card__title">{t("configurationCards.choose_board")}</div>
               </div>
             </div>
           )}
@@ -96,7 +97,7 @@ export function ConfigurationCards({
                 </div>
                 <div class="config-card__label">
                   <div class="config-card__title">{component.name}</div>
-                  <div class="config-card__subtitle">{pinCount} broche{pinCount > 1 ? "s" : ""}</div>
+                  <div class="config-card__subtitle">{pinCount} {t("configurationCards.pin")}{pinCount > 1 ? "s" : ""}</div>
                   {componentNotes[component.id] ? <div class="config-card__bus">{componentNotes[component.id]}</div> : null}
                 </div>
                 {onComponentRemove && (
@@ -128,7 +129,7 @@ export function ConfigurationCards({
                 <Plus class="h-8 w-8" />
               </div>
               <div class="config-card__label">
-                <div class="config-card__title">Ajouter</div>
+                <div class="config-card__title">{t("common.add")}</div>
               </div>
             </div>
           </div>

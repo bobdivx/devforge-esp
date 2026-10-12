@@ -10,6 +10,7 @@ import {
   detectConflicts,
   type PinoutSuggestion,
 } from "../../lib/esp-pinout-engine";
+import { t } from "../../i18n";
 
 interface Props {
   onBack: () => void;
@@ -18,8 +19,8 @@ interface Props {
 type BoardType = "esp32" | "esp8266";
 
 const BOARDS = [
-  { id: "esp32" as const, name: "ESP32", desc: "38 broches, WiFi+BT, puissant", icon: "🚀" },
-  { id: "esp8266" as const, name: "ESP8266", desc: "NodeMCU, WiFi, économique", icon: "💡" },
+  { id: "esp32" as const, name: "ESP32", desc: t("wizardByBoard.38_pins_wifi_bt_powerful"), icon: "🚀" },
+  { id: "esp8266" as const, name: "ESP8266", desc: t("wizardByBoard.nodemcu_wifi_budget_friendly"), icon: "💡" },
 ];
 
 export function WizardByBoard({ onBack }: Props) {
@@ -48,11 +49,11 @@ export function WizardByBoard({ onBack }: Props) {
             class="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-6 transition"
           >
             <ArrowLeft class="w-5 h-5" />
-            Retour
+            {t("common.back")}
           </button>
 
           <h2 class="text-3xl font-bold text-gray-900 mb-8">
-            1️⃣ Choisissez votre carte ESP
+            {t("wizardByBoard.1_choose_your_esp_board")}
           </h2>
 
           <div class="grid md:grid-cols-2 gap-6">
@@ -96,16 +97,16 @@ export function WizardByBoard({ onBack }: Props) {
             class="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-6 transition"
           >
             <ArrowLeft class="w-5 h-5" />
-            Retour
+            {t("common.back")}
           </button>
 
           <div class="flex items-center justify-between mb-8">
             <div>
               <h2 class="text-3xl font-bold text-gray-900">
-                2️⃣ Ajoutez des composants
+                {t("wizardByBoard.2_add_components")}
               </h2>
               <p class="text-gray-600 mt-2">
-                Carte sélectionnée : <strong>{selectedBoard?.toUpperCase()}</strong>
+                {t("wizardByBoard.selected_board")} <strong>{selectedBoard?.toUpperCase()}</strong>
               </p>
             </div>
             
@@ -115,7 +116,7 @@ export function WizardByBoard({ onBack }: Props) {
                 class="flex items-center gap-2 bg-indigo-600 text-white px-6 py-3 rounded-lg hover:bg-indigo-700 transition font-semibold"
               >
                 <Check class="w-5 h-5" />
-                Valider ({selectedComponents.length})
+                {t("wizardByBoard.confirm", { length: selectedComponents.length })}
               </button>
             )}
           </div>
@@ -125,7 +126,7 @@ export function WizardByBoard({ onBack }: Props) {
             <div class="bg-white rounded-xl p-6 shadow-md mb-6">
               <h3 class="font-bold text-gray-900 mb-4 flex items-center gap-2">
                 <Zap class="w-5 h-5 text-yellow-500" />
-                Sélection ({selectedComponents.length})
+                {t("common.selection", { length: selectedComponents.length })}
               </h3>
               <div class="flex flex-wrap gap-2">
                 {selectedComponents.map((id) => {
@@ -199,7 +200,7 @@ export function WizardByBoard({ onBack }: Props) {
                         {isSelected && (
                           <div class="mt-2 flex items-center gap-1 text-indigo-600 text-xs font-semibold">
                             <Check class="w-4 h-4" />
-                            Ajouté
+                            {t("wizardByBoard.added")}
                           </div>
                         )}
                       </button>
@@ -223,11 +224,11 @@ export function WizardByBoard({ onBack }: Props) {
           class="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-6 transition"
         >
           <ArrowLeft class="w-5 h-5" />
-          Retour
+          {t("common.back")}
         </button>
 
         <h2 class="text-3xl font-bold text-gray-900 mb-8">
-          3️⃣ Câblage automatique
+          {t("wizardByBoard.3_automatic_wiring")}
         </h2>
 
         {pinout && (
@@ -237,7 +238,7 @@ export function WizardByBoard({ onBack }: Props) {
               <div class="bg-red-50 border-2 border-red-400 rounded-xl p-6 mb-6">
                 <div class="flex items-center gap-2 text-red-900 font-bold mb-4">
                   <AlertTriangle class="w-6 h-6" />
-                  Conflits détectés
+                  {t("wizardByBoard.conflicts_detected")}
                 </div>
                 {pinout.conflicts.map((conflict, i) => (
                   <div key={i} class="text-red-800 mb-2">
@@ -252,7 +253,7 @@ export function WizardByBoard({ onBack }: Props) {
               <div class="bg-yellow-50 border-2 border-yellow-400 rounded-xl p-6 mb-6">
                 <div class="flex items-center gap-2 text-yellow-900 font-bold mb-4">
                   <AlertTriangle class="w-6 h-6" />
-                  Avertissements
+                  {t("wizardByBoard.warnings")}
                 </div>
                 {pinout.warnings.map((warning, i) => (
                   <div key={i} class="text-yellow-800 mb-2">
@@ -267,7 +268,7 @@ export function WizardByBoard({ onBack }: Props) {
               <div class="bg-green-50 border-2 border-green-400 rounded-xl p-6 mb-6">
                 <div class="flex items-center gap-2 text-green-900 font-bold mb-4">
                   <Check class="w-6 h-6" />
-                  Câblage valide
+                  {t("wizardByBoard.wiring_valid")}
                 </div>
                 {pinout.assignments.map((assignment) => (
                   <div
@@ -295,10 +296,10 @@ export function WizardByBoard({ onBack }: Props) {
             {/* Actions */}
             <div class="flex gap-4">
               <button class="flex-1 bg-indigo-600 text-white py-4 rounded-lg hover:bg-indigo-700 transition font-bold text-lg">
-                Générer le YAML
+                {t("common.generate_yaml")}
               </button>
               <button class="flex-1 bg-purple-600 text-white py-4 rounded-lg hover:bg-purple-700 transition font-bold text-lg">
-                Télécharger le firmware
+                {t("common.download_firmware")}
               </button>
             </div>
           </>

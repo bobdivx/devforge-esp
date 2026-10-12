@@ -6,23 +6,24 @@ import {
   COMPONENTS_CATALOG,
 } from "../../lib/esp-components-catalog";
 import { suggestBoard, autoAllocatePins } from "../../lib/esp-pinout-engine";
+import { t } from "../../i18n";
 
 interface Props {
   onBack: () => void;
 }
 
 const FUNCTIONS = [
-  { id: "mesurer_temperature", name: "Mesurer la température", icon: "🌡️", desc: "DHT22, DS18B20, BME280..." },
-  { id: "mesurer_humidite", name: "Mesurer l'humidité", icon: "💧", desc: "DHT22, BME280, SCD40..." },
-  { id: "mesurer_co2", name: "Mesurer le CO2", icon: "💨", desc: "SCD40, MH-Z19..." },
-  { id: "detecter_presence", name: "Détecter une présence", icon: "👁️", desc: "Radar LD2450, PIR HC-SR501..." },
-  { id: "detecter_mouvement", name: "Détecter un mouvement", icon: "🏃", desc: "Capteur PIR infrarouge" },
-  { id: "piloter_relais", name: "Piloter un relais", icon: "🔌", desc: "Contrôle ON/OFF haute puissance" },
-  { id: "controler_lumiere", name: "Contrôler des lumières", icon: "💡", desc: "Relais, LED RGB, dimmer..." },
-  { id: "afficher_info", name: "Afficher des infos", icon: "📺", desc: "Écran OLED, LCD..." },
-  { id: "lire_carte_rfid", name: "Lire des cartes RFID", icon: "💳", desc: "Module RC522" },
-  { id: "peser", name: "Peser / Balance", icon: "⚖️", desc: "Capteur HX711 + cellule de charge" },
-  { id: "positionner_servo", name: "Contrôler un servo", icon: "⚙️", desc: "Servo SG90, MG996..." },
+  { id: "mesurer_temperature", name: t("common.measure_temperature"), icon: "🌡️", desc: "DHT22, DS18B20, BME280..." },
+  { id: "mesurer_humidite", name: t("wizardByFunction.measure_humidity"), icon: "💧", desc: "DHT22, BME280, SCD40..." },
+  { id: "mesurer_co2", name: t("wizardByFunction.measure_co2"), icon: "💨", desc: "SCD40, MH-Z19..." },
+  { id: "detecter_presence", name: t("wizardByFunction.detect_presence"), icon: "👁️", desc: t("wizardByFunction.ld2450_radar_pir_hc_sr501") },
+  { id: "detecter_mouvement", name: t("wizardByFunction.detect_motion"), icon: "🏃", desc: t("wizardByFunction.passive_infrared_sensor") },
+  { id: "piloter_relais", name: t("wizardByFunction.drive_relay"), icon: "🔌", desc: t("wizardByFunction.high_power_off_control") },
+  { id: "controler_lumiere", name: t("wizardByFunction.control_lights"), icon: "💡", desc: t("wizardByFunction.relay_rgb_led_dimmer") },
+  { id: "afficher_info", name: t("wizardByFunction.show_information"), icon: "📺", desc: t("wizardByFunction.oled_screen_lcd") },
+  { id: "lire_carte_rfid", name: t("wizardByFunction.read_rfid_cards"), icon: "💳", desc: t("wizardByFunction.rc522_module") },
+  { id: "peser", name: t("wizardByFunction.weigh_scale"), icon: "⚖️", desc: t("wizardByFunction.hx711_sensor_load_cell") },
+  { id: "positionner_servo", name: t("wizardByFunction.control_servo"), icon: "⚙️", desc: "Servo SG90, MG996..." },
 ];
 
 export function WizardByFunction({ onBack }: Props) {
@@ -53,19 +54,19 @@ export function WizardByFunction({ onBack }: Props) {
             class="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-6 transition"
           >
             <ArrowLeft class="w-5 h-5" />
-            Retour
+            {t("common.back")}
           </button>
 
           <div class="text-center mb-12">
             <div class="inline-flex items-center gap-3 mb-4">
               <Sparkles class="w-8 h-8 text-purple-600 animate-pulse" />
               <h2 class="text-3xl font-bold text-gray-900">
-                Que voulez-vous faire ?
+                {t("wizardByFunction.what_do_you_want_do")}
               </h2>
               <Sparkles class="w-8 h-8 text-purple-600 animate-pulse" />
             </div>
             <p class="text-gray-600">
-              Sélectionnez une ou plusieurs fonctions, l'assistant fera le reste
+              {t("wizardByFunction.pick_one_more_functions_wizard")}
             </p>
           </div>
 
@@ -89,7 +90,7 @@ export function WizardByFunction({ onBack }: Props) {
                   {isSelected && (
                     <div class="mt-3 flex items-center gap-1 text-purple-600 font-semibold">
                       <Check class="w-5 h-5" />
-                      Sélectionné
+                      {t("common.selected")}
                     </div>
                   )}
                 </button>
@@ -105,7 +106,7 @@ export function WizardByFunction({ onBack }: Props) {
                 class="flex items-center gap-2 bg-purple-600 text-white px-8 py-4 rounded-xl hover:bg-purple-700 transition font-bold text-lg shadow-lg hover:shadow-xl"
               >
                 <Sparkles class="w-6 h-6" />
-                Générer mon projet ({selectedFunctions.length})
+                {t("wizardByFunction.generate_my_project", { length: selectedFunctions.length })}
               </button>
             </div>
           )}
@@ -134,20 +135,20 @@ export function WizardByFunction({ onBack }: Props) {
           class="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-6 transition"
         >
           <ArrowLeft class="w-5 h-5" />
-          Retour
+          {t("common.back")}
         </button>
 
         <div class="bg-white rounded-2xl shadow-xl p-8 mb-8">
           <div class="flex items-center gap-3 mb-6">
             <Sparkles class="w-8 h-8 text-purple-600" />
             <h2 class="text-3xl font-bold text-gray-900">
-              Votre projet est prêt !
+              {t("wizardByFunction.your_project_ready")}
             </h2>
           </div>
 
           {/* Fonctions sélectionnées */}
           <div class="mb-6">
-            <h3 class="font-bold text-gray-900 mb-3">Fonctions :</h3>
+            <h3 class="font-bold text-gray-900 mb-3">{t("wizardByFunction.functions")}</h3>
             <div class="flex flex-wrap gap-2">
               {selectedFunctions.map((fid) => {
                 const func = FUNCTIONS.find((f) => f.id === fid);
@@ -165,7 +166,7 @@ export function WizardByFunction({ onBack }: Props) {
 
           {/* Carte suggérée */}
           <div class="mb-6">
-            <h3 class="font-bold text-gray-900 mb-3">Carte recommandée :</h3>
+            <h3 class="font-bold text-gray-900 mb-3">{t("common.recommended_board")}</h3>
             <div class="bg-indigo-100 text-indigo-900 px-6 py-4 rounded-lg font-bold text-xl">
               {suggestedBoard === "esp32" ? "🚀 ESP32" : "💡 ESP8266"}
             </div>
@@ -173,7 +174,7 @@ export function WizardByFunction({ onBack }: Props) {
 
           {/* Composants */}
           <div class="mb-6">
-            <h3 class="font-bold text-gray-900 mb-3">Composants nécessaires :</h3>
+            <h3 class="font-bold text-gray-900 mb-3">{t("wizardByFunction.required_components")}</h3>
             <div class="grid md:grid-cols-2 gap-3">
               {componentIds.map((cid) => {
                 const comp = COMPONENTS_CATALOG.find((c) => c.id === cid);
@@ -196,7 +197,7 @@ export function WizardByFunction({ onBack }: Props) {
           {/* Câblage */}
           {pinout.valid && (
             <div class="mb-6">
-              <h3 class="font-bold text-gray-900 mb-3">Câblage automatique :</h3>
+              <h3 class="font-bold text-gray-900 mb-3">{t("wizardByFunction.automatic_wiring")}</h3>
               {pinout.assignments.map((assignment) => (
                 <div
                   key={assignment.componentId}
@@ -223,7 +224,7 @@ export function WizardByFunction({ onBack }: Props) {
           {/* Warnings */}
           {pinout.warnings.length > 0 && (
             <div class="mb-6 bg-yellow-50 border-2 border-yellow-400 rounded-lg p-4">
-              <h4 class="font-bold text-yellow-900 mb-2">⚠️ Avertissements</h4>
+              <h4 class="font-bold text-yellow-900 mb-2">{t("wizardByFunction.warnings")}</h4>
               {pinout.warnings.map((warning, i) => (
                 <div key={i} class="text-yellow-800 text-sm">
                   • {warning}
@@ -235,10 +236,10 @@ export function WizardByFunction({ onBack }: Props) {
           {/* Actions */}
           <div class="flex gap-4">
             <button class="flex-1 bg-purple-600 text-white py-4 rounded-lg hover:bg-purple-700 transition font-bold">
-              Générer le YAML
+              {t("common.generate_yaml")}
             </button>
             <button class="flex-1 bg-pink-600 text-white py-4 rounded-lg hover:bg-pink-700 transition font-bold">
-              Commander les pièces
+              {t("wizardByFunction.order_parts")}
             </button>
           </div>
         </div>

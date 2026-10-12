@@ -2,13 +2,10 @@
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { EsphomeCatalog } from "../../islands/EsphomeCatalog";
 
-const title = "Catalogue ESPHome";
-const description = "786+ appareils compatibles ESPHome";
-
 // Détail device via query param ?d=slug (client-side)
 ---
 
-<BaseLayout title={title} description={description}>
+<BaseLayout titleKey="pages.catalog.title" descriptionKey="pages.catalog.description">
   <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
     <EsphomeCatalog client:load />
   </main>

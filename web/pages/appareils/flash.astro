@@ -3,10 +3,6 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import { EspCreateWizard } from "../../islands/EspCreateWizard";
 ---
 
-<BaseLayout
-  title="Nouvel ESP"
-  kicker="Appareils"
-  lede="Wizard guidé : nom → carte → usage → câblage → Wi‑Fi → YAML → compilation et flash."
->
+<BaseLayout titleKey="pages.flash.title" kickerKey="pages.devices.kicker" ledeKey="pages.flash.lede">
   <EspCreateWizard client:load />
 </BaseLayout>

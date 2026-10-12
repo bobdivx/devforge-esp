@@ -8,6 +8,7 @@
  * Espressif ; l’ordre physique vient des nomenclatures de cartes courantes.
  */
 import type { BoardKind } from "./esp-wiring";
+import { t } from "../i18n";
 
 export type RailKind = "3v3" | "5v" | "gnd" | "gpio";
 
@@ -176,26 +177,26 @@ export const BOARD_VARIANTS: BoardVariant[] = [
   {
     id: "esp32-devkit-v1-30",
     family: "ESP32",
-    title: "DevKit V1 · 30 broches",
-    subtitle: "DOIT / NodeMCU-32S · ESP32-WROOM-32 / 32B. GPIO0 non sorti.",
+    title: t("espBoards.devkit_v1_30_pins"),
+    subtitle: t("espBoards.doit_nodemcu_32s_esp32_wroom"),
     modules: ["ESP32-WROOM-32", "ESP32-WROOM-32B", "ESP32-WROOM-32D"],
-    source: "Silkscreen WROOM-32B (EN, VP, D34… RX2/TX2, RX0/TX0)",
+    source: t("espBoards.wroom_32b_silkscreen_en_vp"),
     pads: ESP32_DEVKIT_V1_30,
   },
   {
     id: "esp32-devkitc-38",
     family: "ESP32",
-    title: "DevKitC · 38 broches",
-    subtitle: "Espressif DevKitC et clones 38 pins. GPIO0 sorti.",
+    title: t("espBoards.devkitc_38_pins"),
+    subtitle: t("espBoards.espressif_devkitc_38_pin_clones"),
     modules: ["ESP32-WROOM-32", "ESP32-WROOM-32E", "ESP32-WROVER"],
-    source: "Nomenclature DevKitC (3V3/EN à gauche, VIN à droite, USB bas)",
+    source: t("espBoards.devkitc_naming_3v3_en_left"),
     pads: ESP32_DEVKITC_38,
   },
   {
     id: "esp8266-nodemcu",
     family: "ESP8266",
     title: "NodeMCU",
-    subtitle: "Carte large, sérigraphie D0–D8.",
+    subtitle: t("espBoards.wide_board_d0_d8_silkscreen"),
     modules: ["ESP-12E", "ESP-12F"],
     source: "NodeMCU v2/v3",
     pads: ESP8266_NODEMCU,

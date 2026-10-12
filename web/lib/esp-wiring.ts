@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 export type BoardKind = "ESP32" | "ESP8266";
 
 /** Profils matériels DevForgeESP (pas de HACCP). */
@@ -24,14 +25,14 @@ export interface ProfileOption {
 }
 
 export const DEVICE_PROFILES: ProfileOption[] = [
-  { id: "generic", title: "Générique", hint: "Carte ESP sans capteur dédié" },
-  { id: "temperature", title: "Température", hint: "Sonde Dallas DS18B20 (OneWire)" },
-  { id: "actuator", title: "Actionneur", hint: "Relais, LED, sortie GPIO" },
-  { id: "multi_sensor", title: "Multi-capteurs", hint: "Plusieurs sondes OneWire" },
-  { id: "gateway", title: "Passerelle", hint: "Pont Wi‑Fi / MQTT" },
-  { id: "radar", title: "Radar LD2451", hint: "Cibles mobiles : distance, angle, vitesse" },
-  { id: "radar2450", title: "Radar LD2450", hint: "Présence et trajectoires (3 cibles)" },
-  { id: "custom", title: "Personnalisé", hint: "Réglages libres" },
+  { id: "generic", title: t("espWiring.generic"), hint: t("espWiring.esp_board_no_dedicated_sensor") },
+  { id: "temperature", title: t("common.temperature"), hint: t("espWiring.dallas_ds18b20_probe_onewire") },
+  { id: "actuator", title: t("espWiring.actuator"), hint: t("espWiring.relay_led_gpio_output") },
+  { id: "multi_sensor", title: t("espWiring.multi_sensor"), hint: t("espWiring.several_onewire_probes") },
+  { id: "gateway", title: t("espWiring.gateway"), hint: t("espWiring.wi_fi_mqtt_bridge") },
+  { id: "radar", title: t("espWiring.ld2451_radar"), hint: t("espWiring.moving_targets_distance_angle_speed") },
+  { id: "radar2450", title: t("espWiring.ld2450_radar"), hint: t("espWiring.presence_trajectories_3_targets") },
+  { id: "custom", title: t("espWiring.custom"), hint: t("espWiring.free_settings") },
 ];
 
 /** Dallas optionnel : utile pour température et multi-capteurs. */
@@ -47,16 +48,16 @@ export function profileBlurb(profile: DeviceProfile): string {
 export function pinOptions(board: BoardKind): PinOption[] {
   if (board === "ESP8266") {
     return [
-      { gpio: 4, label: "D2 · GPIO 4", hint: "Recommandée (OneWire)" },
-      { gpio: 5, label: "D1 · GPIO 5", hint: "Alternative courante" },
+      { gpio: 4, label: "D2 · GPIO 4", hint: t("espWiring.recommended_onewire") },
+      { gpio: 5, label: "D1 · GPIO 5", hint: t("espWiring.common_alternative") },
       { gpio: 12, label: "D6 · GPIO 12", hint: "" },
       { gpio: 13, label: "D7 · GPIO 13", hint: "" },
       { gpio: 14, label: "D5 · GPIO 14", hint: "" },
-      { gpio: 2, label: "D4 · GPIO 2", hint: "LED intégrée — à éviter si possible" },
+      { gpio: 2, label: "D4 · GPIO 2", hint: t("espWiring.built_led_avoid_if_possible") },
     ];
   }
   return [
-    { gpio: 4, label: "GPIO 4", hint: "Recommandée" },
+    { gpio: 4, label: "GPIO 4", hint: t("espWiring.recommended") },
     { gpio: 5, label: "GPIO 5", hint: "" },
     { gpio: 13, label: "GPIO 13", hint: "" },
     { gpio: 14, label: "GPIO 14", hint: "" },
@@ -85,19 +86,19 @@ export function pinLabel(board: BoardKind, gpio: number): string {
 
 export function boardBlurb(board: BoardKind): string {
   if (board === "ESP8266") {
-    return "NodeMCU / Wemos : broche data en D2 par défaut, MQTT en clair (1883).";
+    return t("espWiring.nodemcu_wemos_data_pin_d2");
   }
-  return "ESP32 DevKit : broche data en GPIO 4 par défaut, courtier en WebSocket.";
+  return t("espWiring.esp32_devkit_data_pin_gpio");
 }
 
 export const WIZARD_STEPS = [
   { id: "drivers", title: "USB" },
-  { id: "board", title: "Carte" },
-  { id: "components", title: "Composants" },
-  { id: "wiring", title: "Câblage" },
-  { id: "config", title: "Réglages" },
+  { id: "board", title: t("common.board") },
+  { id: "components", title: t("common.components") },
+  { id: "wiring", title: t("common.wiring_2") },
+  { id: "config", title: t("common.settings") },
   { id: "flash", title: "Flash" },
-  { id: "done", title: "Prêt" },
+  { id: "done", title: t("common.ready") },
 ] as const;
 
 export type WizardStepId = (typeof WIZARD_STEPS)[number]["id"];

@@ -2,17 +2,14 @@
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { ComponentsCatalog } from "../../islands/ComponentGuide";
 import { EsphomeComponentPicker } from "../../islands/EsphomeComponentPicker";
+import { t } from "../../i18n";
 ---
 
-<BaseLayout
-  title="Composants"
-  kicker="Appareils"
-  lede="Parcourez les modules guidés (familles ESPHome), visualisez le câblage, puis flashez."
->
+<BaseLayout titleKey="pages.components.title" kickerKey="pages.devices.kicker" ledeKey="pages.components.lede">
   <ComponentsCatalog client:load />
   <section class="surface mt-6 p-5 sm:p-6">
-    <h2 class="font-display text-2xl font-bold">Tous les composants ESPHome</h2>
-    <p class="mt-1 mb-4 text-sm text-base-content/65">Référentiel officiel (bus, broches, documentation). Les modules ★ ont une fiche guidée ci-dessus.</p>
-    <EsphomeComponentPicker client:visible browse title="Référentiel ESPHome" />
+    <h2 class="font-display text-2xl font-bold" data-i18n="pages.components.all_heading">{t("pages.components.all_heading")}</h2>
+    <p class="mt-1 mb-4 text-sm text-base-content/65" data-i18n="pages.components.all_lede">{t("pages.components.all_lede")}</p>
+    <EsphomeComponentPicker client:visible browse title={t("pages.components.picker_title")} />
   </section>
 </BaseLayout>

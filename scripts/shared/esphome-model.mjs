@@ -9,6 +9,7 @@
  *   broches d'extenseur ({ pcf8574: hub, number: 3 }).
  */
 import { parseDocument } from "yaml";
+import { t } from "./i18n/index.mjs";
 /** Domaines « liste de plateformes » d'ESPHome. */
 export const ENTITY_DOMAINS = [
     "sensor", "binary_sensor", "switch", "light", "output", "fan", "cover", "climate", "number", "select", "button",
@@ -233,7 +234,7 @@ export function parseEsphomeYaml(text) {
     }
     if (!root || typeof root !== "object" || Array.isArray(root)) {
         if (!model.errors.length)
-            model.errors.push("Le YAML n'est pas un dictionnaire de configuration.");
+            model.errors.push(t("esphomeModel.yaml_isn_t_configuration_dictionary"));
         return model;
     }
     const subs = {};

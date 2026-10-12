@@ -5,6 +5,7 @@
 import { SERIAL_FILTERS } from "./esp-drivers";
 import { md5Hex } from "./md5";
 import { manifestUrl, runEsphomeOta } from "./use-esphome-build";
+import { t, formatFixed } from "../i18n";
 
 export type FlashPhaseId = "connect" | "erase" | "write" | "verify" | "reboot" | "online" | "done";
 
@@ -27,20 +28,20 @@ const quietTerminal = { clean() {}, writeLine() {}, write() {} };
 /** Flash USB depuis le manifest du job (mêmes fichiers et offsets que esp-web-tools). */
 export async function flashUsbFromJob(jobId: string, report: Report, options: { eraseAll?: boolean } = {}): Promise<{ chip: string }> {
   const nav = navigator as Navigator & { serial?: { requestPort(o: unknown): Promise<SerialPortLike> } };
-  if (!nav.serial) throw new Error("Le flash USB fonctionne dans Chrome ou Edge, sur ordinateur.");
-  report({ phase: "connect", phaseProgress: null, detail: "Choisissez le port USB de la carte" });
+  if (!nav.serial) throw new Error(t("esphomeFlash.usb_flashing_works_chrome_edge"));
+  report({ phase: "connect", phaseProgress: null, detail: t("esphomeFlash.choose_board_usb_port") });
   const port = await nav.serial.requestPort({ filters: SERIAL_FILTERS });
 
-  report({ phase: "connect", phaseProgress: 0.3, detail: "Lecture du firmware compilé" });
+  report({ phase: "connect", phaseProgress: 0.3, detail: t("esphomeFlash.reading_built_firmware") });
   const manifest = (await (await fetch(manifestUrl(jobId), { credentials: "include" })).json()) as {
     builds?: { chipFamily: string; parts: { path: string; offset: number }[] }[];
   };
   const build = manifest.builds?.[0];
-  if (!build?.parts?.length) throw new Error("Manifest de flash vide : recompilez.");
+  if (!build?.parts?.length) throw new Error(t("esphomeFlash.empty_flash_manifest_rebuild"));
   const fileArray: { data: Uint8Array; address: number }[] = [];
   for (const part of build.parts) {
     const response = await fetch(part.path, { credentials: "include" });
-    if (!response.ok) throw new Error("Firmware introuvable sur le serveur.");
+    if (!response.ok) throw new Error(t("esphomeFlash.firmware_not_found_server"));
     fileArray.push({ data: new Uint8Array(await response.arrayBuffer()), address: part.offset });
   }
 
@@ -48,20 +49,20 @@ export async function flashUsbFromJob(jobId: string, report: Report, options: { 
   const transport = new Transport(port as never, false);
   const loader = new ESPLoader({ transport, baudrate: 115200, romBaudrate: 115200, terminal: quietTerminal } as never);
   try {
-    report({ phase: "connect", phaseProgress: 0.6, detail: "Connexion à la puce (maintenez BOOT si rien ne se passe)" });
+    report({ phase: "connect", phaseProgress: 0.6, detail: t("esphomeFlash.connecting_chip_hold_boot_if") });
     await loader.main("default_reset");
     const chip = String(loader.chip?.CHIP_NAME || build.chipFamily);
     const family = /8266/.test(chip) ? "ESP8266" : "ESP32";
     if (family !== (build.chipFamily === "ESP8266" ? "ESP8266" : "ESP32")) {
-      throw new Error(`Carte ${chip} branchée, firmware compilé pour ${build.chipFamily}.`);
+      throw new Error(t("esphomeFlash.board_plugged_firmware_built", { chip, chipFamily: build.chipFamily }));
     }
-    report({ phase: "connect", phaseProgress: 1, detail: `Carte ${chip} détectée` });
+    report({ phase: "connect", phaseProgress: 1, detail: t("esphomeFlash.board_detected", { chip }) });
 
     if (options.eraseAll) {
-      report({ phase: "erase", phaseProgress: null, detail: "Effacement complet de la flash (10 à 30 s)" });
+      report({ phase: "erase", phaseProgress: null, detail: t("esphomeFlash.full_flash_erase_10_30") });
       await loader.eraseFlash();
     } else {
-      report({ phase: "erase", phaseProgress: null, detail: "Effacement des zones à écrire" });
+      report({ phase: "erase", phaseProgress: null, detail: t("esphomeFlash.erasing_areas_write") });
     }
 
     const totalBytes = fileArray.reduce((s, f) => s + f.data.length, 0);
@@ -79,14 +80,14 @@ export async function flashUsbFromJob(jobId: string, report: Report, options: { 
         const ratio = Math.min(1, (before + (total > 0 ? (written / total) * fileArray[fileIndex].data.length : 0)) / totalBytes);
         if (ratio >= 1 && fileIndex === fileArray.length - 1) {
           verifying = true;
-          report({ phase: "verify", phaseProgress: null, detail: "Vérification MD5 de la flash" });
+          report({ phase: "verify", phaseProgress: null, detail: t("esphomeFlash.flash_md5_check") });
         } else if (!verifying) {
-          report({ phase: "write", phaseProgress: ratio, detail: `Écriture ${Math.round(ratio * 100)} % · ${(totalBytes / 1024).toFixed(0)} Ko` });
+          report({ phase: "write", phaseProgress: ratio, detail: t("esphomeFlash.writing_kb", { p0: Math.round(ratio * 100), p1: formatFixed(totalBytes / 1024, 0) }) });
         }
       },
     } as never);
-    report({ phase: "verify", phaseProgress: 1, detail: "Firmware vérifié" });
-    report({ phase: "reboot", phaseProgress: null, detail: "Redémarrage de la carte" });
+    report({ phase: "verify", phaseProgress: 1, detail: t("esphomeFlash.firmware_verified") });
+    report({ phase: "reboot", phaseProgress: null, detail: t("esphomeFlash.rebooting_board") });
     await loader.after("hard_reset");
     return { chip };
   } finally {
@@ -96,14 +97,14 @@ export async function flashUsbFromJob(jobId: string, report: Report, options: { 
 
 /** OTA via le serveur, traduit en phases. */
 export async function flashOtaFromJob(jobId: string, ip: string, report: Report): Promise<void> {
-  report({ phase: "connect", phaseProgress: null, detail: `Connexion à ${ip}` });
+  report({ phase: "connect", phaseProgress: null, detail: t("esphomeFlash.connecting", { ip }) });
   await runEsphomeOta(jobId, ip, (progress, message) => {
-    if (progress < 5) report({ phase: "connect", phaseProgress: progress / 5, detail: message || `Connexion à ${ip}` });
-    else if (progress <= 5 && /auth/i.test(message)) report({ phase: "erase", phaseProgress: null, detail: "Authentification et préparation de la flash" });
-    else if (progress < 99) report({ phase: "write", phaseProgress: progress / 100, detail: `Envoi du firmware ${Math.round(progress)} %` });
-    else report({ phase: "verify", phaseProgress: null, detail: "Vérification par la carte" });
+    if (progress < 5) report({ phase: "connect", phaseProgress: progress / 5, detail: message || t("esphomeFlash.connecting", { ip }) });
+    else if (progress <= 5 && /auth/i.test(message)) report({ phase: "erase", phaseProgress: null, detail: t("esphomeFlash.authenticating_preparing_flash") });
+    else if (progress < 99) report({ phase: "write", phaseProgress: progress / 100, detail: t("esphomeFlash.sending_firmware", { p0: Math.round(progress) }) });
+    else report({ phase: "verify", phaseProgress: null, detail: t("esphomeFlash.board_verifying") });
   });
-  report({ phase: "reboot", phaseProgress: null, detail: "La carte redémarre sur le nouveau firmware" });
+  report({ phase: "reboot", phaseProgress: null, detail: t("esphomeFlash.board_rebooting_new_firmware") });
 }
 
 /**

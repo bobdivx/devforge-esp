@@ -2,6 +2,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { apiJson, type SessionPayload } from "../lib/spaces";
 import { Banner, Field } from "./Spaces";
+import { t } from "../i18n";
 
 function goNext(fallback: string) {
   const next = new URLSearchParams(location.search).get("next");
@@ -57,7 +58,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       }
       goNext("/accueil");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Action impossible.");
+      setError(err instanceof Error ? err.message : t("authForm.couldn_t_do_that"));
       setPending(false);
     }
   }
@@ -67,7 +68,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       <Banner message={error} />
       <form onSubmit={submit} class="flex flex-col gap-3.5">
         {mode === "signup" ? (
-          <Field label="Nom">
+          <Field label={t("common.name")}>
             <input
               class="input input-bordered min-h-12 w-full rounded-2xl bg-base-100"
               required
@@ -83,12 +84,12 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             type="email"
             autoComplete="username"
             required
-            placeholder="vous@exemple.fr"
+            placeholder={t("common.email_placeholder")}
             value={email}
             onInput={(e) => setEmail((e.currentTarget as HTMLInputElement).value)}
           />
         </Field>
-        <Field label="Mot de passe">
+        <Field label={t("common.password")}>
           <input
             class="input input-bordered min-h-12 w-full rounded-2xl bg-base-100"
             type="password"
@@ -100,21 +101,21 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           />
         </Field>
         <button class="btn btn-primary min-h-12 w-full rounded-2xl text-base" type="submit" disabled={pending}>
-          {pending ? "…" : mode === "login" ? "Se connecter" : "Créer le compte"}
+          {pending ? "…" : mode === "login" ? t("common.sign") : t("common.create_account")}
         </button>
       </form>
       {mode === "login" ? (
         <p class="border-t border-base-300/80 pt-4 text-center text-sm text-base-content/65">
-          Pas encore de compte ?{" "}
+          {t("authForm.no_account_yet")}{" "}
           <a class="font-medium text-primary underline-offset-2 hover:underline" href="/inscription">
-            S’inscrire
+            {t("authForm.sign_up")}
           </a>
         </p>
       ) : (
         <p class="text-center text-sm text-base-content/65">
-          Déjà un compte ?{" "}
+          {t("authForm.already_have_account")}{" "}
           <a class="font-medium text-primary underline-offset-2 hover:underline" href="/connexion">
-            Se connecter
+            {t("common.sign")}
           </a>
         </p>
       )}

@@ -3,10 +3,6 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import { MqttAdmin } from "../../islands/MqttAdmin";
 ---
 
-<BaseLayout
-  title="MQTT"
-  kicker="Administration"
-  lede="Adresse du courtier, test de connexion et topics DFESP."
->
+<BaseLayout titleKey="pages.mqtt.title" kickerKey="pages.admin.kicker" ledeKey="pages.mqtt.lede">
   <MqttAdmin client:load />
 </BaseLayout>

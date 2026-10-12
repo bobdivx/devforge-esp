@@ -1,14 +1,8 @@
 // Généré par scripts/build-shared.mjs depuis web/lib/yaml-templates.ts — ne pas modifier à la main.
-/**
- * Versions des blocs YAML générés par DevForge (composants maison, heartbeat…).
- * Chaque bloc généré porte un marqueur `# devforge: <id> v<N>` juste au-dessus de sa clé racine ;
- * un YAML sans marqueur mais contenant le bloc est en v1. web/lib/yaml-updates.ts compare ces
- * versions au modèle courant et propose la mise à jour (fusion sans écraser les réglages).
- * Sans dépendance : importé par le générateur (esphome-yaml.ts) côté navigateur et serveur.
- */
+import { t } from "./i18n/index.mjs";
 export const TEMPLATES = {
-    ld2451: { id: "ld2451", anchor: "ld2451", version: 3, label: "LD2451", summary: "présence maintenue, 5 cibles et réglages en direct depuis Home Assistant" },
-    heartbeat: { id: "heartbeat", anchor: "http_request", version: 2, label: "Heartbeat DevForge", summary: "requête HTTPS plus courte et espacée (boucle moins bloquée)" },
+    ld2451: { id: "ld2451", anchor: "ld2451", version: 3, label: "LD2451", summary: t("yamlTemplates.presence_held_5_targets_live") },
+    heartbeat: { id: "heartbeat", anchor: "http_request", version: 2, label: t("yamlTemplates.devforge_heartbeat"), summary: t("yamlTemplates.shorter_less_frequent_https_request") },
 };
 export function markerLine(id, version = TEMPLATES[id]?.version ?? 1) {
     return `# devforge: ${id} v${version}`;

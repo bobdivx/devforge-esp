@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 /**
  * Versions des blocs YAML générés par DevForge (composants maison, heartbeat…).
  * Chaque bloc généré porte un marqueur `# devforge: <id> v<N>` juste au-dessus de sa clé racine ;
@@ -17,8 +18,8 @@ export interface TemplateInfo {
 }
 
 export const TEMPLATES: Record<string, TemplateInfo> = {
-  ld2451: { id: "ld2451", anchor: "ld2451", version: 3, label: "LD2451", summary: "présence maintenue, 5 cibles et réglages en direct depuis Home Assistant" },
-  heartbeat: { id: "heartbeat", anchor: "http_request", version: 2, label: "Heartbeat DevForge", summary: "requête HTTPS plus courte et espacée (boucle moins bloquée)" },
+  ld2451: { id: "ld2451", anchor: "ld2451", version: 3, label: "LD2451", summary: t("yamlTemplates.presence_held_5_targets_live") },
+  heartbeat: { id: "heartbeat", anchor: "http_request", version: 2, label: t("yamlTemplates.devforge_heartbeat"), summary: t("yamlTemplates.shorter_less_frequent_https_request") },
 };
 
 export function markerLine(id: string, version = TEMPLATES[id]?.version ?? 1): string {

@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 /**
  * Web Serial Flasher pour ESP32
  * Permet de flasher l'ESP32 directement depuis le navigateur via USB
@@ -34,7 +35,7 @@ export async function flashESP32(
   const { baudRate = 115200, onProgress, onLog } = options;
 
   if (!isWebSerialSupported()) {
-    throw new Error("Web Serial API non supportée dans ce navigateur");
+    throw new Error(t("webSerialFlasher.web_serial_api_not_supported_2"));
   }
 
   const log = (msg: string) => {
@@ -48,8 +49,8 @@ export async function flashESP32(
 
   try {
     // Demander au user de sélectionner le port série
-    log("Demande d'accès au port série...");
-    progress("connecting", 0, "Connexion au port série...");
+    log(t("webSerialFlasher.requesting_serial_port_access"));
+    progress("connecting", 0, t("webSerialFlasher.connecting_serial_port"));
 
     const port = await navigator.serial.requestPort({
       filters: [
@@ -59,14 +60,14 @@ export async function flashESP32(
       ],
     });
 
-    log("Port série ouvert");
+    log(t("webSerialFlasher.serial_port_open"));
 
     // Ouvrir le port
     await port.open({ baudRate });
-    log(`Port configuré à ${baudRate} bauds`);
+    log(t("webSerialFlasher.port_set_baud", { baudRate }));
 
     // Importer esptool-js dynamiquement
-    log("Chargement d'esptool-js...");
+    log(t("webSerialFlasher.loading_esptool_js"));
     const { ESPLoader, Transport } = await import("esptool-js");
 
     // Créer le transport
@@ -82,17 +83,17 @@ export async function flashESP32(
     });
 
     // Se connecter à l'ESP32
-    progress("connecting", 10, "Connexion à l'ESP32...");
+    progress("connecting", 10, t("webSerialFlasher.connecting_esp32"));
     const chip = await loader.main();
-    log(`Détecté : ${chip}`);
+    log(t("webSerialFlasher.detected", { chip }));
 
     // Effacer la flash
-    progress("erasing", 20, "Effacement de la flash...");
+    progress("erasing", 20, t("webSerialFlasher.erasing_flash"));
     await loader.eraseFlash();
-    log("Flash effacée");
+    log(t("webSerialFlasher.flash_erased"));
 
     // Écrire le firmware à l'adresse 0x1000 (bootloader + app)
-    progress("writing", 40, "Écriture du firmware...");
+    progress("writing", 40, t("webSerialFlasher.writing_firmware"));
 
     const fileArray = [
       {
@@ -108,27 +109,27 @@ export async function flashESP32(
       compress: true,
       reportProgress: (fileIndex: number, written: number, total: number) => {
         const percent = 40 + Math.round((written / total) * 40);
-        progress("writing", percent, `Écriture : ${written} / ${total} octets`);
+        progress("writing", percent, t("webSerialFlasher.writing_bytes", { written, total }));
       },
     });
 
-    log("Firmware écrit avec succès");
+    log(t("webSerialFlasher.firmware_written_successfully"));
 
     // Hard reset
-    progress("done", 100, "Flash terminé ! Redémarrage de l'ESP32...");
+    progress("done", 100, t("webSerialFlasher.flash_done_rebooting_esp32"));
     await loader.hardReset();
 
-    log("ESP32 redémarré");
+    log(t("webSerialFlasher.esp32_rebooted"));
 
     // Fermer le port
     await port.close();
-    log("Port série fermé");
+    log(t("webSerialFlasher.serial_port_closed"));
 
-    progress("done", 100, "Flash réussi !");
+    progress("done", 100, t("webSerialFlasher.flash_succeeded"));
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
-    log(`Erreur : ${msg}`);
-    progress("error", 0, `Erreur : ${msg}`);
+    log(t("webSerialFlasher.error", { msg }));
+    progress("error", 0, t("webSerialFlasher.error", { msg }));
     throw error;
   }
 }
@@ -141,7 +142,7 @@ export async function openSerialMonitor(
   baudRate = 115200,
 ): Promise<() => void> {
   if (!isWebSerialSupported()) {
-    throw new Error("Web Serial API non supportée");
+    throw new Error(t("webSerialFlasher.web_serial_api_not_supported"));
   }
 
   const port = await navigator.serial.requestPort();

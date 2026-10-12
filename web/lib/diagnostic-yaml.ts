@@ -20,6 +20,7 @@ import { appendListItem, ensureLoggerDebug, ensureRoot, removeComponent, rootSec
 import { parseEsphomeYaml, usedGpios, type Bus, type EsphomeModel, type ModelComponent } from "./esphome-model";
 import { chipOf } from "./pin-engine";
 import { appendToItem, itemValue, sectionItems, type TextItem } from "./yaml-updates";
+import { t as tr } from "../i18n";
 
 export const DIAG_MARK = "# DevForge : YAML de DIAGNOSTIC temporaire";
 export const UART_TEST_BAUDS = [9600, 115200, 256000];
@@ -295,16 +296,16 @@ export function generateDiagnosticYaml(normal: string, options: DiagnosticOption
       "          return out;",
     );
     notes.push(
-      `UART ${bus.id ?? ""} : ${platforms.join(", ") || "périphérique"} retiré le temps du diagnostic ; réception seule sur GPIO${rxG} et GPIO${txG}, débits ${bauds.join(" / ")}.`,
+      tr("diagnosticYaml.uart_removed_during_diagnostic_receive", { p0: bus.id ?? "", p1: platforms.join(", ") || tr("common.peripheral"), rxG, txG, p4: bauds.join(" / ") }),
     );
     if (esp8266 && bauds.includes(256000)) notes.push("ESP8266 : UART logicielle, 256000 bauds peu fiable.");
   } else if (picked && options.uartBus !== null) {
     notes.push(
       !pickedConsumers.length
-        ? `UART ${picked.bus.id ?? ""} : aucun périphérique déclaré, débogage et compteurs d'octets seulement.`
+        ? tr("diagnosticYaml.uart_no_peripheral_declared_debug", { p0: picked.bus.id ?? "" })
         : !streaming
-          ? `UART ${picked.bus.id ?? ""} : ${[...new Set(pickedConsumers.map((c) => c.platform))].join(", ")} ne parle qu'en réponse à une requête, pas d'auto-détection (débogage et compteurs seulement).`
-          : "UART sans broches RX et TX numérotées : pas d'auto-détection.",
+          ? tr("diagnosticYaml.uart_only_talks_response_request", { p0: picked.bus.id ?? "", p1: [...new Set(pickedConsumers.map((c) => c.platform))].join(", ") })
+          : tr("diagnosticYaml.uart_without_numbered_rx_tx_2"),
     );
   }
 
@@ -468,7 +469,7 @@ export function setUartSettings(text: string, busId: string | null, settings: { 
 /** Inverse rx_pin et tx_pin d'un UART. */
 export function swapUartPins(text: string, busId: string | null): string {
   const bus = pickUart(parseEsphomeYaml(text), busId)?.bus;
-  if (!bus?.rx || !bus.tx || bus.rx.gpio == null || bus.tx.gpio == null) throw new Error("UART sans broches RX et TX numérotées.");
+  if (!bus?.rx || !bus.tx || bus.rx.gpio == null || bus.tx.gpio == null) throw new Error(tr("diagnosticYaml.uart_without_numbered_rx_tx"));
   return setUartSettings(text, bus.id, { rx: bus.tx.gpio, tx: bus.rx.gpio });
 }
 

@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { parseEsphomeYaml } from "./esphome-model";
 import { runEsphomeOta, useEsphomeBuild } from "./use-esphome-build";
+import { t } from "../i18n";
 
 export interface OtaDevice {
   id: string;
@@ -31,11 +32,11 @@ export function useCompileAndOta(device: OtaDevice) {
     after.current = onDone || null;
     if (!device.ip) {
       setPhase("failed");
-      setError("Adresse IP de la carte inconnue : ouvrez l'onglet Live pour la détecter, puis réessayez.");
+      setError(t("useCompileOta.board_ip_address_unknown_open"));
       return;
     }
     setPhase("compiling");
-    setMessage("Compilation sur le serveur…");
+    setMessage(t("useCompileOta.building_server"));
     waiting.current = true;
     const id = await build.start({
       yamlContent: yaml,
@@ -52,25 +53,25 @@ export function useCompileAndOta(device: OtaDevice) {
     if (build.status === "failed") {
       waiting.current = false;
       setPhase("failed");
-      setError(build.error || "Compilation échouée.");
+      setError(build.error || t("useCompileOta.build_failed"));
       return;
     }
     if (build.status !== "success" || !build.jobId) return;
     waiting.current = false;
     setPhase("ota");
-    setMessage(`Envoi OTA vers ${device.ip}…`);
+    setMessage(t("useCompileOta.sending_ota", { ip: device.ip }));
     runEsphomeOta(build.jobId, device.ip, (p, msg) => {
       setOtaProgress(p);
       if (msg) setMessage(msg);
     })
       .then(() => {
         setPhase("done");
-        setMessage("Carte mise à jour : elle redémarre (environ 20 s).");
+        setMessage(t("useCompileOta.board_updated_rebooting_about_20"));
         after.current?.();
       })
       .catch((err) => {
         setPhase("failed");
-        setError(err instanceof Error ? err.message : "OTA échoué.");
+        setError(err instanceof Error ? err.message : t("common.ota_failed"));
       });
   }, [build.status, build.jobId]);
 

@@ -551,3 +551,28 @@
   .jobs-gauge.is-active svg { animation: none; }
   .jobs-gauge__arc, .jobs-row__bar > span { transition: none; }
 }
+
+@layer components {
+/* Sélecteur de langue FR / EN (header bureau et menu mobile) : discret, même vocabulaire que la nav.
+   En couche components pour que les utilitaires (hidden md:inline-flex) gardent la main. */
+.lang-switch {
+  display: inline-flex; align-items: center; gap: 0.125rem; padding: 0.125rem;
+  border-radius: 0.65rem; border: 1px solid color-mix(in oklab, var(--color-base-300) 80%, transparent);
+  background: color-mix(in oklab, var(--color-base-100) 70%, transparent);
+}
+.lang-switch__btn {
+  min-width: 2rem; height: 1.75rem; padding: 0 0.4rem; border-radius: 0.5rem;
+  font-size: 0.7rem; font-weight: 650; letter-spacing: 0.06em; line-height: 1;
+  color: color-mix(in oklab, var(--color-base-content) 55%, transparent);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.lang-switch__btn:hover { color: var(--color-primary); }
+.lang-switch__btn.is-active { background: var(--color-teal-soft); color: var(--color-teal); cursor: default; }
+.lang-switch__btn:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .lang-switch__btn { transition: none; } }
+}
+
+/* Anglais : le HTML des islands est rendu en français au build ; on le masque jusqu'au rendu
+   client (web/i18n/index.ts le remplace au moment de l'hydratation), sans décaler la mise en page. */
+html:not([lang="fr"]) astro-island[ssr]:not([client="only"]) { visibility: hidden; }
+html.i18n-pending [data-i18n] { visibility: hidden; }

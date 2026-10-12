@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Activity, Power, RefreshCw, ToggleLeft } from "lucide-preact";
 import { apiJson } from "../lib/spaces";
 import { RadarScope } from "./RadarScope";
+import { t, intlLocale, formatFixed, formatNumber } from "../i18n";
 
 export interface NativeEntity {
   key: number;
@@ -86,19 +87,19 @@ export function useEsphomeStream(deviceId: string, enabled: boolean) {
 
 export function formatValue(e: NativeEntity, v: Value | undefined): string {
   if (v == null) return "—";
-  if (typeof v === "number") return `${e.decimals != null ? v.toFixed(Math.max(0, Math.min(4, e.decimals))) : Math.round(v * 100) / 100}${e.unit ? ` ${e.unit}` : ""}`;
-  if (typeof v === "boolean") return e.domain === "binary_sensor" ? (v ? "Détecté" : "Rien") : v ? "Allumé" : "Éteint";
-  if (typeof v === "object") return v.on ? `Allumée${v.brightness != null ? ` · ${Math.round(v.brightness * 100)} %` : ""}` : "Éteinte";
+  if (typeof v === "number") return `${e.decimals != null ? formatFixed(v, Math.max(0, Math.min(4, e.decimals))) : formatNumber(Math.round(v * 100) / 100)}${e.unit ? ` ${e.unit}` : ""}`;
+  if (typeof v === "boolean") return e.domain === "binary_sensor" ? (v ? t("esphomeNative.detected") : t("esphomeNative.nothing")) : v ? t("common.on") : t("common.off");
+  if (typeof v === "object") return v.on ? t("esphomeNative.on_brightness", { p0: v.brightness != null ? ` · ${Math.round(v.brightness * 100)} %` : "" }) : t("esphomeNative.off");
   return String(v);
 }
 
 const STATUS_FR: Record<string, string> = {
-  connexion: "Connexion à la carte…",
-  connecté: "Connecté, lecture des entités…",
-  prêt: "En direct",
-  déconnecté: "Carte déconnectée, nouvelle tentative…",
-  reconnexion: "Flux interrompu, reconnexion…",
-  "sans-adresse": "Adresse inconnue",
+  connexion: t("common.connecting_board"),
+  connecté: t("esphomeNative.connected_reading_entities"),
+  prêt: t("esphomeNative.live"),
+  déconnecté: t("esphomeNative.board_disconnected_retrying"),
+  reconnexion: t("esphomeNative.stream_interrupted_reconnecting"),
+  "sans-adresse": t("esphomeNative.unknown_address"),
 };
 
 export function NativeStatus({ state, onRetry, onDetect }: { state: NativeState; onRetry: () => void; onDetect?: () => void }) {
@@ -107,7 +108,7 @@ export function NativeStatus({ state, onRetry, onDetect }: { state: NativeState;
     <div class="surface flex flex-wrap items-center justify-between gap-2 p-3" data-testid="native-status">
       <p class="flex items-center gap-2 text-sm">
         <span class={`h-2.5 w-2.5 rounded-full ${live ? "animate-pulse bg-success" : state.status === "sans-adresse" ? "bg-error" : "bg-warning"}`} />
-        <span class="font-semibold">API native ESPHome · {STATUS_FR[state.status] || state.status}</span>
+        <span class="font-semibold">{t("esphomeNative.esphome_native_api")} {STATUS_FR[state.status] || state.status}</span>
         {state.ip ? <span class="text-base-content/55">{state.ip}:6053</span> : null}
         {state.info ? <span class="text-base-content/55">· {state.info.friendlyName || state.info.name} · ESPHome {state.info.esphomeVersion}</span> : null}
       </p>
@@ -116,11 +117,11 @@ export function NativeStatus({ state, onRetry, onDetect }: { state: NativeState;
         <div class="flex gap-2">
           {state.status === "sans-adresse" && onDetect ? (
             <button class="btn btn-primary btn-sm rounded-xl" type="button" onClick={onDetect}>
-              Détecter automatiquement
+              {t("common.detect_automatically")}
             </button>
           ) : null}
           <button class="btn btn-ghost btn-sm rounded-xl" type="button" onClick={onRetry}>
-            <RefreshCw size={14} aria-hidden="true" /> Réessayer
+            <RefreshCw size={14} aria-hidden="true" /> {t("common.try_again")}
           </button>
         </div>
       ) : null}
@@ -151,7 +152,7 @@ function Control({ e, v, command }: { e: NativeEntity; v: Value | undefined; com
     try {
       await command(e.key, value, brightness);
     } catch (x) {
-      setErr(x instanceof Error ? x.message : "Commande refusée.");
+      setErr(x instanceof Error ? x.message : t("common.command_refused"));
     } finally {
       setBusy(false);
     }
@@ -163,7 +164,7 @@ function Control({ e, v, command }: { e: NativeEntity; v: Value | undefined; com
       <div class="flex flex-col gap-2">
         <label class="flex cursor-pointer items-center gap-2 text-sm">
           <input type="checkbox" class="toggle toggle-primary" checked={on} disabled={busy} onChange={() => void run(!on)} aria-label={e.name} />
-          {on ? "Allumé" : "Éteint"}
+          {on ? t("common.on") : t("common.off")}
         </label>
         {e.domain === "light" && typeof v === "object" && v && v.brightness != null ? (
           <input
@@ -172,7 +173,7 @@ function Control({ e, v, command }: { e: NativeEntity; v: Value | undefined; com
             min="0"
             max="100"
             value={Math.round(v.brightness * 100)}
-            aria-label={`Luminosité ${e.name}`}
+            aria-label={t("esphomeNative.brightness", { name: e.name })}
             onChange={(ev) => void run(true, Number((ev.currentTarget as HTMLInputElement).value) / 100)}
           />
         ) : null}
@@ -209,7 +210,7 @@ function Control({ e, v, command }: { e: NativeEntity; v: Value | undefined; com
   } else if (e.domain === "button") {
     ctl = (
       <button class="btn btn-primary btn-sm w-fit rounded-xl" type="button" disabled={busy} onClick={() => void run()}>
-        <Power size={14} aria-hidden="true" /> {busy ? "…" : "Appuyer"}
+        <Power size={14} aria-hidden="true" /> {busy ? "…" : t("esphomeNative.press")}
       </button>
     );
   }
@@ -223,14 +224,14 @@ function Control({ e, v, command }: { e: NativeEntity; v: Value | undefined; com
 
 const CONTROL = new Set(["switch", "light", "number", "select", "button"]);
 const DOMAIN_FR: Record<string, string> = {
-  sensor: "Capteur",
-  binary_sensor: "Capteur binaire",
-  text_sensor: "Texte",
-  switch: "Interrupteur",
-  light: "Lumière",
-  number: "Nombre",
-  select: "Choix",
-  button: "Bouton",
+  sensor: t("esphomeNative.sensor"),
+  binary_sensor: t("esphomeNative.binary_sensor"),
+  text_sensor: t("esphomeNative.text_2"),
+  switch: t("esphomeNative.switch"),
+  light: t("common.light"),
+  number: t("esphomeNative.number"),
+  select: t("esphomeNative.select"),
+  button: t("common.button"),
 };
 
 function EntityTile({ e, state, command }: { e: NativeEntity; state: NativeState; command: (key: number, value?: unknown, brightness?: number) => Promise<void> }) {
@@ -261,7 +262,7 @@ export function EsphomeLive({ state, command }: { state: NativeState; command: (
           <EntityTile key={e.key} e={e} state={state} command={command} />
         ))}
       </div>
-      {!main.length && state.status === "prêt" ? <p class="text-sm text-base-content/60">La carte n’expose aucune entité.</p> : null}
+      {!main.length && state.status === "prêt" ? <p class="text-sm text-base-content/60">{t("esphomeNative.board_exposes_no_entities")}</p> : null}
     </div>
   );
 }
@@ -282,8 +283,7 @@ function SensorChart({ e, points }: { e: NativeEntity; points: [number, number][
   return (
     <section class="surface p-4">
       <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/45">
-        {e.name}
-        {e.unit ? ` (${e.unit})` : ""} · {points.length} points, dernière heure au plus
+        {t("esphomeNative.points_last_hour_at_most", { name: e.name, p1: e.unit ? ` (${e.unit})` : "", length: points.length })}
       </p>
       <div class="h-[220px] md:h-[280px]">
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" class="h-full w-full" role="img" aria-label={`Graphe ${e.name}`}>
@@ -294,7 +294,7 @@ function SensorChart({ e, points }: { e: NativeEntity; points: [number, number][
       </div>
       <p class="mt-1 flex justify-between text-xs text-base-content/55">
         <span>min {vals.length ? fmt(min) : "—"}</span>
-        <span>dernière {vals.length ? fmt(vals[vals.length - 1]) : "—"}</span>
+        <span>{t("esphomeNative.latest")} {vals.length ? fmt(vals[vals.length - 1]) : "—"}</span>
         <span>max {vals.length ? fmt(max) : "—"}</span>
       </p>
     </section>
@@ -308,7 +308,7 @@ export function EsphomeData({ state }: { state: NativeState }) {
       {sensors.map((e) => (
         <SensorChart key={e.key} e={e} points={state.history[e.key] || []} />
       ))}
-      {!sensors.length ? <p class="text-sm text-base-content/60">Aucun capteur numérique sur cette carte.</p> : null}
+      {!sensors.length ? <p class="text-sm text-base-content/60">{t("esphomeNative.no_numeric_sensor_board")}</p> : null}
     </div>
   );
 }
@@ -324,15 +324,15 @@ export function EsphomeLogs({ state }: { state: NativeState }) {
   return (
     <div class="surface flex flex-col gap-2 p-3">
       <label class="flex items-center gap-2 text-sm">
-        <input type="checkbox" class="toggle toggle-sm" checked={follow} onChange={() => setFollow(!follow)} /> Suivre les nouveaux logs
+        <input type="checkbox" class="toggle toggle-sm" checked={follow} onChange={() => setFollow(!follow)} /> {t("esphomeNative.follow_new_logs")}
       </label>
       <div ref={box} class="h-[420px] overflow-y-auto rounded-xl bg-[#0f172a] p-3 font-mono text-xs leading-relaxed text-slate-100" data-testid="native-logs">
         {state.logs.map((l, i) => (
           <div key={i}>
-            <span class="text-slate-400">{new Date(l.at).toLocaleTimeString("fr-FR")}</span> <span class={LEVEL_CLASS[l.level] || ""}>{l.message}</span>
+            <span class="text-slate-400">{new Date(l.at).toLocaleTimeString(intlLocale())}</span> <span class={LEVEL_CLASS[l.level] || ""}>{l.message}</span>
           </div>
         ))}
-        {!state.logs.length ? <p class="text-slate-400">En attente des logs de la carte…</p> : null}
+        {!state.logs.length ? <p class="text-slate-400">{t("esphomeNative.waiting_logs_from_board")}</p> : null}
       </div>
     </div>
   );
@@ -344,20 +344,20 @@ export function EsphomeSettings({ state, command }: { state: NativeState; comman
   const diag = state.entities.filter((e) => e.category === "diagnostic");
   return (
     <section class="flex flex-col gap-3">
-      <p class="page-kicker">Réglages de la carte (API native)</p>
+      <p class="page-kicker">{t("esphomeNative.board_settings_native_api")}</p>
       <div class="grid gap-3 sm:grid-cols-2" data-testid="native-settings">
         {list.map((e) => (
           <EntityTile key={e.key} e={e} state={state} command={command} />
         ))}
       </div>
-      {!list.length ? <p class="text-sm text-base-content/60">Aucun réglage exposé par la carte (number, select, switch ou button de configuration).</p> : null}
+      {!list.length ? <p class="text-sm text-base-content/60">{t("esphomeNative.no_settings_exposed_by_board")}</p> : null}
       {diag.length || state.info ? (
         <div class="surface p-4 text-sm">
-          <p class="mb-2 font-semibold">Diagnostic</p>
+          <p class="mb-2 font-semibold">{t("esphomeNative.diagnostics")}</p>
           <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
             {state.info ? (
               <>
-                <dt class="text-base-content/55">Modèle</dt>
+                <dt class="text-base-content/55">{t("esphomeNative.model")}</dt>
                 <dd>{state.info.model}</dd>
                 <dt class="text-base-content/55">MAC</dt>
                 <dd class="font-mono">{state.info.mac}</dd>

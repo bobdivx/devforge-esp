@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 /**
  * Client API Native ESPHome-style
  * Communication directe HTTP/WebSocket avec les ESP
@@ -286,8 +287,8 @@ export function formatUptime(ms: number): string {
  */
 export function formatSignalQuality(rssi: number): { label: string; percent: number; color: string } {
   if (rssi >= -50) return { label: "Excellent", percent: 100, color: "success" };
-  if (rssi >= -60) return { label: "Très bon", percent: 80, color: "success" };
-  if (rssi >= -70) return { label: "Bon", percent: 60, color: "warning" };
-  if (rssi >= -80) return { label: "Faible", percent: 40, color: "warning" };
-  return { label: "Très faible", percent: 20, color: "error" };
+  if (rssi >= -60) return { label: t("espNativeApi.very_good"), percent: 80, color: "success" };
+  if (rssi >= -70) return { label: t("espNativeApi.good"), percent: 60, color: "warning" };
+  if (rssi >= -80) return { label: t("espNativeApi.weak"), percent: 40, color: "warning" };
+  return { label: t("espNativeApi.very_weak"), percent: 20, color: "error" };
 }

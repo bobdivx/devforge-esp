@@ -3,42 +3,43 @@ import { Settings2, Users, Radio, Wifi, Home, Cpu, Unlock } from "lucide-preact"
 import { useEffect, useState } from "preact/hooks";
 import { LiveTile } from "../components/LiveTile";
 import { Loading, Locked, useGuard } from "./Spaces";
+import { t } from "../i18n";
 
 const ADMIN_SECTIONS = [
   {
     href: "/admin/comptes",
-    title: "Comptes",
-    description: "Gérer les utilisateurs",
+    title: t("common.accounts"),
+    description: t("adminHomeModern.manage_users"),
     icon: <Users size={28} />,
   },
   {
     href: "/admin/mqtt",
-    title: "Courtier MQTT",
-    description: "Test et configuration",
+    title: t("common.mqtt_broker"),
+    description: t("adminHomeModern.test_configuration"),
     icon: <Radio size={28} />,
   },
   {
     href: "/admin/wifi",
-    title: "Wi-Fi par défaut",
-    description: "Secrets chiffrés",
+    title: t("common.default_wi_fi"),
+    description: t("common.encrypted_secrets"),
     icon: <Wifi size={28} />,
   },
   {
     href: "/admin/home-assistant",
     title: "Home Assistant",
-    description: "Jeton et intégration",
+    description: t("adminHomeModern.token_integration"),
     icon: <Home size={28} />,
   },
   {
     href: "/admin/reglages",
-    title: "Réglages",
-    description: "Défauts firmware",
+    title: t("common.settings"),
+    description: t("common.firmware_defaults"),
     icon: <Settings2 size={28} />,
   },
   {
     href: "/admin/firmwares",
     title: "Firmwares",
-    description: "Artefacts OTA",
+    description: t("common.ota_artifacts"),
     icon: <Cpu size={28} />,
   },
 ];
@@ -63,12 +64,12 @@ function UnlockCompilations() {
   }, []);
 
   async function unlock() {
-    if (!confirm("Libérer le verrou de compilation et annuler les compilations orphelines ?")) return;
+    if (!confirm(t("adminHomeModern.release_build_lock_cancel_orphaned"))) return;
     setBusy(true);
     try {
       const res = await fetch("/api/admin/esphome/unlock", { method: "POST", credentials: "include" });
       const data = (await res.json()) as { lockReleased?: boolean; cancelled?: number; error?: string };
-      setMsg(res.ok ? `${data.lockReleased ? "Verrou libéré" : "Aucun verrou"} · ${data.cancelled || 0} compilation(s) orpheline(s) annulée(s).` : data.error || "Échec.");
+      setMsg(res.ok ? t("adminHomeModern.orphaned_cancelled", { p0: data.lockReleased ? t("adminHomeModern.lock_released") : t("adminHomeModern.no_lock_2"), p1: data.cancelled || 0 }) : data.error || t("adminHomeModern.failed"));
       await load();
     } finally {
       setBusy(false);
@@ -78,23 +79,23 @@ function UnlockCompilations() {
   const lock = status?.lock;
   return (
     <LiveTile
-      title="Débloquer les compilations"
+      title={t("adminHomeModern.unblock_builds")}
       icon={<Unlock size={28} />}
       variant="compact"
       status={lock?.held ? (lock.stale ? "warning" : "online") : "idle"}
     >
       <p class="text-sm text-base-content/65">
         {!status
-          ? "Lecture du verrou…"
+          ? t("adminHomeModern.reading_lock")
           : lock?.held
-            ? `Verrou tenu par ${lock.jobId || "?"} (${lock.instance}), depuis ${lock.sinceSec ?? "?"} s${lock.stale ? ` — abandonné : ${lock.stale}` : ""}.`
-            : "Aucun verrou."}{" "}
-        {status ? `${status.queue.length} compilation(s) en cours ou en attente.` : ""}
+            ? t("adminHomeModern.lock_held_by", { p0: lock.jobId || "?", instance: lock.instance, p2: lock.sinceSec ?? "?", p3: lock.stale ? t("adminHomeModern.stale", { stale: lock.stale }) : "" })
+            : t("adminHomeModern.no_lock")}{" "}
+        {status ? t("adminHomeModern.running_queued", { length: status.queue.length }) : ""}
       </p>
       {msg ? <p class="text-sm text-success">{msg}</p> : null}
       <button class="btn btn-sm btn-warning mt-2 rounded-xl" type="button" disabled={busy} onClick={() => void unlock()}>
         {busy ? <span class="loading loading-spinner loading-xs" /> : null}
-        Débloquer les compilations
+        {t("adminHomeModern.unblock_builds")}
       </button>
     </LiveTile>
   );
@@ -103,13 +104,13 @@ function UnlockCompilations() {
 export function AdminHomeModern() {
   const guard = useGuard("admin");
 
-  if (guard.loading) return <Loading label="Ouverture de l'administration…" />;
+  if (guard.loading) return <Loading label={t("adminHomeModern.opening_admin_area")} />;
   if (guard.denied) return <Locked space="admin" />;
 
   return (
     <div class="flex flex-col gap-6">
       <div>
-        <h2 class="mb-4 text-lg font-semibold">Administration</h2>
+        <h2 class="mb-4 text-lg font-semibold">{t("common.administration")}</h2>
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {ADMIN_SECTIONS.map((section) => (
             <LiveTile

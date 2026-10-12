@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { choices, loadReference, searchChoices, type RefChoice, type Reference } from "../lib/esphome-components";
+import { t, tServer } from "../i18n";
 
 const BUS_FILTERS: { id: string; label: string }[] = [
-  { id: "", label: "Tous" },
+  { id: "", label: t("common.all") },
   { id: "i2c", label: "I²C" },
   { id: "uart", label: "UART" },
   { id: "spi", label: "SPI" },
@@ -11,30 +12,30 @@ const BUS_FILTERS: { id: string; label: string }[] = [
 ];
 
 const DOMAIN_LABEL: Record<string, string> = {
-  sensor: "Capteur",
-  binary_sensor: "Capteur binaire",
-  switch: "Interrupteur",
-  light: "Lumière",
-  output: "Sortie",
-  fan: "Ventilateur",
-  cover: "Volet",
-  climate: "Climat",
-  display: "Écran",
-  number: "Nombre",
-  select: "Choix",
-  button: "Bouton",
-  text_sensor: "Texte",
-  lock: "Serrure",
-  touchscreen: "Écran tactile",
-  speaker: "Haut-parleur",
-  microphone: "Micro",
-  media_player: "Lecteur",
-  stepper: "Moteur pas à pas",
+  sensor: t("esphomeComponentPicker.sensor"),
+  binary_sensor: t("esphomeComponentPicker.binary_sensor"),
+  switch: t("esphomeComponentPicker.switch"),
+  light: t("common.light"),
+  output: t("esphomeComponentPicker.output"),
+  fan: t("esphomeComponentPicker.fan"),
+  cover: t("esphomeComponentPicker.cover"),
+  climate: t("esphomeComponentPicker.climate"),
+  display: t("esphomeComponentPicker.display"),
+  number: t("esphomeComponentPicker.number"),
+  select: t("esphomeComponentPicker.select"),
+  button: t("common.button"),
+  text_sensor: t("esphomeComponentPicker.text"),
+  lock: t("esphomeComponentPicker.lock"),
+  touchscreen: t("esphomeComponentPicker.touchscreen"),
+  speaker: t("esphomeComponentPicker.speaker"),
+  microphone: t("esphomeComponentPicker.microphone"),
+  media_player: t("esphomeComponentPicker.media_player"),
+  stepper: t("esphomeComponentPicker.stepper_motor"),
   one_wire: "Bus 1-Wire",
 };
 
 export function domainLabel(domain: string | null) {
-  if (!domain) return "Composant";
+  if (!domain) return t("esphomeComponentPicker.component");
   return DOMAIN_LABEL[domain] || domain;
 }
 
@@ -61,7 +62,7 @@ export function ChoiceBadges({ choice }: { choice: Pick<RefChoice, "bus" | "pinK
 export function EsphomeComponentPicker({
   onPick,
   selected,
-  title = "Composants ESPHome",
+  title = t("pages.catalogComponents.title"),
   pageSize = 24,
   browse = false,
 }: {
@@ -82,7 +83,7 @@ export function EsphomeComponentPicker({
   useEffect(() => {
     loadReference()
       .then(setRef)
-      .catch((err) => setError(err instanceof Error ? err.message : "Référentiel indisponible."));
+      .catch((err) => setError(err instanceof Error ? err.message : t("esphomeComponentPicker.reference_unavailable")));
   }, []);
 
   const all = useMemo(() => (ref ? choices(ref) : []), [ref]);
@@ -92,16 +93,16 @@ export function EsphomeComponentPicker({
   useEffect(() => setLimit(pageSize), [q, bus, domain, pageSize]);
 
   if (error) return <p class="rounded-2xl border border-error/40 bg-error/10 px-3 py-2 text-sm">{error}</p>;
-  if (!ref) return <p class="text-sm opacity-70">Chargement du référentiel ESPHome…</p>;
+  if (!ref) return <p class="text-sm opacity-70">{t("esphomeComponentPicker.loading_esphome_reference")}</p>;
 
   return (
     <div class="flex flex-col gap-3" data-testid="esphome-picker">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <p class="text-sm font-semibold">{title}</p>
+        <p class="text-sm font-semibold">{tServer(title)}</p>
         <p class="text-xs opacity-60">
-          {all.length} choix · ESPHome {ref.esphomeVersion} ·{" "}
+          {t("esphomeComponentPicker.options_esphome", { length: all.length, esphomeVersion: ref.esphomeVersion })}{" "}
           <a class="link" href="https://github.com/esphome/esphome" target="_blank" rel="noreferrer">
-            source officielle (MIT)
+            {t("esphomeComponentPicker.official_source_mit")}
           </a>
         </p>
       </div>
@@ -109,13 +110,13 @@ export function EsphomeComponentPicker({
         <input
           class="input input-bordered min-h-11 flex-1 rounded-2xl"
           type="search"
-          placeholder="Rechercher : bme280, relais, ld2450…"
+          placeholder={t("esphomeComponentPicker.search_bme280_relay_ld2450")}
           value={q}
           onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)}
-          aria-label="Rechercher un composant ESPHome"
+          aria-label={t("esphomeComponentPicker.search_esphome_component")}
         />
-        <select class="select select-bordered min-h-11 rounded-2xl" value={domain} onChange={(e) => setDomain((e.currentTarget as HTMLSelectElement).value)} aria-label="Domaine">
-          <option value="">Tous les domaines</option>
+        <select class="select select-bordered min-h-11 rounded-2xl" value={domain} onChange={(e) => setDomain((e.currentTarget as HTMLSelectElement).value)} aria-label={t("esphomeComponentPicker.domain")}>
+          <option value="">{t("esphomeComponentPicker.all_domains")}</option>
           {domains.map((d) => (
             <option key={d} value={d}>
               {domainLabel(d)}
@@ -149,7 +150,7 @@ export function EsphomeComponentPicker({
               </div>
               <ChoiceBadges choice={c} />
               {c.overlay ? <p class="mt-1 text-xs opacity-70">{c.overlay.summary}</p> : null}
-              {c.component.external ? <p class="mt-1 text-xs opacity-70">Composant externe DevForge</p> : null}
+              {c.component.external ? <p class="mt-1 text-xs opacity-70">{t("esphomeComponentPicker.devforge_external_component")}</p> : null}
             </div>
           );
           if (browse) {
@@ -168,10 +169,10 @@ export function EsphomeComponentPicker({
       </div>
       {found.length > limit ? (
         <button type="button" class="btn btn-ghost rounded-2xl" onClick={() => setLimit(limit + pageSize * 2)}>
-          Afficher plus ({found.length - limit} restants)
+          {t("esphomeComponentPicker.show_more_left", { p0: found.length - limit })}
         </button>
       ) : null}
-      {!found.length ? <p class="text-sm opacity-70">Aucun composant ne correspond.</p> : null}
+      {!found.length ? <p class="text-sm opacity-70">{t("esphomeComponentPicker.no_component_matches")}</p> : null}
     </div>
   );
 }

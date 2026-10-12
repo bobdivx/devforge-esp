@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { formatSignalQuality, formatUptime, type EspSensor, type EspStatus } from "../lib/esp-native-api";
 import { detectDevice, nativeCall, VIA_LABEL, type DetectAttempt } from "../lib/device-native";
 import { apiJson } from "../lib/spaces";
+import { t, formatFixed } from "../i18n";
 
 interface LiveDeskProps {
   deviceId: string;
@@ -63,7 +64,7 @@ export function LiveDesk({ deviceId, deviceKey, localUrl, localUrlAuto, onAddres
       if (alive.current && list?.sensors) setSensors(list.sensors);
     } catch (err) {
       if (!alive.current) return;
-      setError(err instanceof Error ? err.message : "Carte injoignable.");
+      setError(err instanceof Error ? err.message : t("common.board_unreachable"));
       setPhase("unreachable");
     }
   }
@@ -93,30 +94,30 @@ export function LiveDesk({ deviceId, deviceKey, localUrl, localUrlAuto, onAddres
       if (!alive.current) return;
       setTried(result.tried || []);
       if (result.ok && result.ip) {
-        setMsg(`Carte trouvée à ${result.ip} (${VIA_LABEL[result.via || ""] || result.via}). Adresse enregistrée.`);
+        setMsg(t("liveDesk.board_found_at_address_saved", { ip: result.ip, p1: VIA_LABEL[result.via || ""] || result.via }));
         setManual("");
         onAddress?.();
         if (result.localUrl === localUrl) void connect();
       } else {
-        setMsg("Carte introuvable sur le réseau local du serveur.");
+        setMsg(t("liveDesk.board_not_found_server_local"));
       }
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : "Détection impossible.");
+      setMsg(err instanceof Error ? err.message : t("common.detection_failed"));
     } finally {
       setBusy("");
     }
   }
 
   async function mqttCmd(cmd: string, label: string) {
-    if (cmd === "reboot" && !confirm("Redémarrer l’ESP ? Il sera hors ligne quelques secondes.")) return;
+    if (cmd === "reboot" && !confirm(t("liveDesk.reboot_esp_ll_offline_few"))) return;
     setBusy(cmd);
     setMsg(null);
     try {
       await apiJson(`/api/devices/${encodeURIComponent(deviceId)}/cmd`, { method: "POST", body: JSON.stringify({ cmd }) });
-      setMsg(`${label} envoyé par MQTT.`);
+      setMsg(t("liveDesk.sent_over_mqtt", { label }));
       if (cmd === "read") window.setTimeout(() => void connect(), 1500);
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : `${label} refusé.`);
+      setMsg(err instanceof Error ? err.message : t("liveDesk.refused", { label }));
     } finally {
       setBusy("");
     }
@@ -126,7 +127,7 @@ export function LiveDesk({ deviceId, deviceKey, localUrl, localUrlAuto, onAddres
     return (
       <div class="surface flex items-center gap-3 p-6">
         <span class="loading loading-spinner loading-md" />
-        <p class="text-sm">Connexion à la carte ({hostOf(localUrl)}) via le serveur…</p>
+        <p class="text-sm">{t("liveDesk.connecting_board_through_server", { p0: hostOf(localUrl) })}</p>
       </div>
     );
   }
@@ -137,22 +138,22 @@ export function LiveDesk({ deviceId, deviceKey, localUrl, localUrlAuto, onAddres
       <div class="surface flex flex-col gap-3 p-4">
         <div class={`flex items-center gap-2 ${missing ? "text-base-content" : "text-error"}`}>
           <AlertCircle size={20} aria-hidden="true" />
-          <h3 class="font-semibold">{missing ? "Adresse de la carte encore inconnue" : `Carte injoignable à ${hostOf(localUrl)}`}</h3>
+          <h3 class="font-semibold">{missing ? t("liveDesk.board_address_still_unknown") : t("liveDesk.board_unreachable_at", { p0: hostOf(localUrl) })}</h3>
         </div>
         <p class="text-sm text-base-content/70">
           {missing
-            ? "Le firmware DevForge 2.3+ remonte son IP tout seul (MQTT et heartbeat). Pour une carte plus ancienne, lancez la détection : le serveur essaie l’IP connue puis "
-            : `${error || "Pas de réponse."} Le serveur relaie l’API locale de la carte (IP privées uniquement). La détection réessaie l’IP remontée puis `}
+            ? t("liveDesk.devforge_firmware_2_3_reports")
+            : t("liveDesk.server_relays_board_local_api", { p0: error || t("liveDesk.no_response") })}
           <code class="rounded bg-base-200 px-1">{deviceKey}.local</code> (mDNS).
         </p>
         <div class="flex flex-wrap gap-2">
           <button class="btn btn-primary min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void detect()}>
             {busy === "detect" ? <span class="loading loading-spinner loading-sm" /> : <Search size={16} aria-hidden="true" />}
-            Détecter automatiquement
+            {t("common.detect_automatically")}
           </button>
           {!missing ? (
             <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void connect()}>
-              <RefreshCw size={16} aria-hidden="true" /> Réessayer
+              <RefreshCw size={16} aria-hidden="true" /> {t("common.try_again")}
             </button>
           ) : null}
         </div>
@@ -168,7 +169,7 @@ export function LiveDesk({ deviceId, deviceKey, localUrl, localUrlAuto, onAddres
           </ul>
         ) : null}
         <details class="text-sm">
-          <summary class="cursor-pointer text-base-content/60">Je connais l’IP de la carte</summary>
+          <summary class="cursor-pointer text-base-content/60">{t("liveDesk.i_know_board_ip")}</summary>
           <form
             class="mt-2 flex flex-wrap gap-2"
             onSubmit={(e) => {
@@ -181,14 +182,14 @@ export function LiveDesk({ deviceId, deviceKey, localUrl, localUrlAuto, onAddres
               placeholder="10.1.0.60"
               value={manual}
               onInput={(e) => setManual((e.currentTarget as HTMLInputElement).value)}
-              aria-label="Adresse IP de la carte"
+              aria-label={t("liveDesk.board_ip_address")}
             />
             <button class="btn btn-ghost min-h-11 rounded-2xl" type="submit" disabled={busy !== "" || !manual.trim()}>
-              Vérifier et enregistrer
+              {t("liveDesk.check_save")}
             </button>
           </form>
         </details>
-        {!missing && localUrlAuto ? <p class="text-xs text-base-content/50">Adresse renseignée automatiquement depuis l’IP remontée par la carte.</p> : null}
+        {!missing && localUrlAuto ? <p class="text-xs text-base-content/50">{t("liveDesk.address_filled_automatically_from_ip")}</p> : null}
       </div>
     );
   }
@@ -199,8 +200,8 @@ export function LiveDesk({ deviceId, deviceKey, localUrl, localUrlAuto, onAddres
       {status ? (
         <div class="surface p-4">
           <div class="mb-3 flex items-center justify-between">
-            <h3 class="font-display text-lg font-bold">État de l’ESP</h3>
-            <button class="btn btn-ghost btn-sm" type="button" aria-label="Rafraîchir" onClick={() => void connect()}>
+            <h3 class="font-display text-lg font-bold">{t("liveDesk.esp_status")}</h3>
+            <button class="btn btn-ghost btn-sm" type="button" aria-label={t("liveDesk.refresh")} onClick={() => void connect()}>
               <RefreshCw size={16} aria-hidden="true" />
             </button>
           </div>
@@ -231,23 +232,23 @@ export function LiveDesk({ deviceId, deviceKey, localUrl, localUrlAuto, onAddres
             </div>
           </div>
           <div class="mt-3 flex flex-wrap gap-2">
-            <span class="status-pill status-pill-ok">API native ✓</span>
+            <span class="status-pill status-pill-ok">{t("liveDesk.native_api")}</span>
             <span class={`status-pill ${status.mqtt_connected ? "status-pill-ok" : "status-pill-neutral"}`}>
               MQTT {status.mqtt_connected ? "✓" : "○"}
             </span>
-            <span class="status-pill status-pill-neutral">RAM {Math.floor(status.free_heap / 1024)} Ko</span>
+            <span class="status-pill status-pill-neutral">{t("liveDesk.ram_kb", { p0: Math.floor(status.free_heap / 1024) })}</span>
           </div>
         </div>
       ) : null}
 
       <div class="surface p-4">
-        <h3 class="mb-3 font-display text-lg font-bold">Commandes</h3>
+        <h3 class="mb-3 font-display text-lg font-bold">{t("liveDesk.commands")}</h3>
         <div class="grid grid-cols-3 gap-2">
           <button class="btn btn-primary min-h-12" type="button" disabled={busy !== ""} onClick={() => void mqttCmd("ping", "Ping")}>
             <Radio size={16} aria-hidden="true" /> {busy === "ping" ? "…" : "Ping"}
           </button>
-          <button class="btn btn-ghost min-h-12" type="button" disabled={busy !== ""} onClick={() => void mqttCmd("read", "Lecture")}>
-            <RefreshCw size={16} aria-hidden="true" /> {busy === "read" ? "…" : "Lire"}
+          <button class="btn btn-ghost min-h-12" type="button" disabled={busy !== ""} onClick={() => void mqttCmd("read", t("liveDesk.reading"))}>
+            <RefreshCw size={16} aria-hidden="true" /> {busy === "read" ? "…" : t("liveDesk.read")}
           </button>
           <button class="btn btn-ghost min-h-12" type="button" disabled={busy !== ""} onClick={() => void mqttCmd("reboot", "Reboot")}>
             <Power size={16} aria-hidden="true" /> {busy === "reboot" ? "…" : "Reboot"}
@@ -258,7 +259,7 @@ export function LiveDesk({ deviceId, deviceKey, localUrl, localUrlAuto, onAddres
 
       <div class="surface p-4">
         <div class="mb-3 flex items-center justify-between">
-          <h3 class="font-display text-lg font-bold">Capteurs</h3>
+          <h3 class="font-display text-lg font-bold">{t("liveDesk.sensors")}</h3>
           <label class="flex cursor-pointer items-center gap-2">
             <input
               type="checkbox"
@@ -266,11 +267,11 @@ export function LiveDesk({ deviceId, deviceKey, localUrl, localUrlAuto, onAddres
               checked={polling}
               onChange={(e) => setPolling((e.currentTarget as HTMLInputElement).checked)}
             />
-            <span class="text-xs">Actualiser toutes les 3 s</span>
+            <span class="text-xs">{t("liveDesk.refresh_every_3")}</span>
           </label>
         </div>
         {sensors.length === 0 ? (
-          <p class="text-sm text-base-content/55">Aucun capteur exposé par l’API native (le radar publie ses cibles en MQTT : voir Données et Banc).</p>
+          <p class="text-sm text-base-content/55">{t("liveDesk.no_sensors_exposed_by_native")}</p>
         ) : (
           <div class="grid gap-2 sm:grid-cols-2">
             {sensors.map((sensor) => (
@@ -282,7 +283,7 @@ export function LiveDesk({ deviceId, deviceKey, localUrl, localUrlAuto, onAddres
                   </p>
                 </div>
                 <p class="font-display text-lg font-bold">
-                  {Number.isFinite(Number(sensor.value)) ? Number(sensor.value).toFixed(2) : "—"} {sensor.unit}
+                  {Number.isFinite(Number(sensor.value)) ? formatFixed(Number(sensor.value), 2) : "—"} {sensor.unit}
                 </p>
               </div>
             ))}

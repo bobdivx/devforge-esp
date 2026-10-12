@@ -3,6 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { ESP32_DEFAULTS } from "../lib/esp32-sketch";
 import { apiJson } from "../lib/spaces";
 import { Banner, Field, Loading, Locked, useGuard } from "./Spaces";
+import { t } from "../i18n";
 
 interface Settings {
   mqttHost: string;
@@ -43,7 +44,7 @@ export function DefaultsAdmin() {
         setMqttHost(settings.mqttHost);
         setMqttPort(String(settings.mqttPort));
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Lecture impossible."))
+      .catch((err) => setError(err instanceof Error ? err.message : t("common.couldn_t_load")))
       .finally(() => setReady(true));
   }, [guard.loading, guard.denied]);
 
@@ -76,21 +77,21 @@ export function DefaultsAdmin() {
       setMqttPort(String(next.mqttPort));
       setSaved(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Enregistrement impossible.");
+      setError(err instanceof Error ? err.message : t("common.couldn_t_save"));
     } finally {
       setBusy(false);
     }
   }
 
-  if (guard.loading || (!ready && !guard.denied)) return <Loading label="Lecture des réglages…" />;
+  if (guard.loading || (!ready && !guard.denied)) return <Loading label={t("defaultsAdmin.loading_settings")} />;
   if (guard.denied) return <Locked space="admin" />;
 
   return (
     <div class="flex max-w-4xl flex-col gap-4">
       <Banner message={error} />
       <section class="surface flex flex-col gap-4 p-4">
-        <h2 class="font-display text-2xl font-medium">Carte</h2>
-        <p class="text-sm text-base-content/65">Ces valeurs partent avec chaque flash.</p>
+        <h2 class="font-display text-2xl font-medium">{t("common.board")}</h2>
+        <p class="text-sm text-base-content/65">{t("defaultsAdmin.these_values_ship_every_flash")}</p>
         <div class="grid gap-3 sm:grid-cols-2">
           <Field label="GPIO">
             <input
@@ -104,7 +105,7 @@ export function DefaultsAdmin() {
               }}
             />
           </Field>
-          <Field label="Période (secondes)">
+          <Field label={t("defaultsAdmin.period_seconds")}>
             <input
               class="input input-bordered min-h-11 w-full rounded-2xl bg-base-100"
               inputMode="numeric"
@@ -128,14 +129,14 @@ export function DefaultsAdmin() {
               setBench((event.currentTarget as HTMLInputElement).checked);
             }}
           />
-          Banc d’essai (sans capteur)
+          {t("defaultsAdmin.test_bench_no_sensor")}
         </label>
       </section>
 
       <section class="surface flex flex-col gap-4 p-4">
-        <h2 class="font-display text-2xl font-medium">MQTT par défaut</h2>
+        <h2 class="font-display text-2xl font-medium">{t("defaultsAdmin.default_mqtt")}</h2>
         <div class="grid gap-3 sm:grid-cols-2">
-          <Field label="Hôte">
+          <Field label={t("defaultsAdmin.host")}>
             <input
               class="input input-bordered min-h-11 w-full rounded-2xl bg-base-100"
               value={mqttHost}
@@ -160,14 +161,14 @@ export function DefaultsAdmin() {
           </Field>
         </div>
         <button class="btn btn-primary min-h-11 self-start rounded-2xl" type="button" disabled={busy} onClick={() => void save()}>
-          {saved ? "Enregistré" : "Enregistrer"}
+          {saved ? t("common.saved") : t("common.save")}
         </button>
       </section>
 
       <section class="surface flex flex-col gap-4 p-4">
-        <h2 class="font-display text-2xl font-medium">Wi‑Fi (navigateur)</h2>
+        <h2 class="font-display text-2xl font-medium">{t("defaultsAdmin.wi_fi_browser")}</h2>
         <div class="grid gap-3 sm:grid-cols-2">
-          <Field label="Réseau">
+          <Field label={t("common.network")}>
             <input
               class="input input-bordered min-h-11 w-full rounded-2xl bg-base-100"
               value={ssid}
@@ -175,7 +176,7 @@ export function DefaultsAdmin() {
               onInput={(event) => rememberWifi((event.currentTarget as HTMLInputElement).value, wifiPassword)}
             />
           </Field>
-          <Field label="Mot de passe">
+          <Field label={t("common.password")}>
             <input
               class="input input-bordered min-h-11 w-full rounded-2xl bg-base-100"
               type="password"
@@ -186,7 +187,7 @@ export function DefaultsAdmin() {
           </Field>
         </div>
         <p class="text-sm text-base-content/65">
-          Conservé dans ce navigateur uniquement, pour préremplir le wizard de flash.
+          {t("defaultsAdmin.kept_browser_only_prefill_flash")}
         </p>
       </section>
     </div>

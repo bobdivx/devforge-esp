@@ -6,6 +6,7 @@
 import { componentById, type EspComponent } from "./esp-components";
 import { parseEsphomeYaml, usedGpios, type EsphomeModel, type ModelComponent } from "./esphome-model";
 import { chipOf, pinWarnings, roleOfPinKey, suggestPins, type PinRole } from "./pin-engine";
+import { t } from "../i18n";
 
 export type RefBus = "uart" | "i2c" | "spi" | "one_wire" | "i2s_audio" | "modbus" | "canbus" | "remote_receiver" | "remote_transmitter";
 
@@ -112,7 +113,7 @@ let cache: Promise<Reference> | null = null;
 export function loadReference(fetcher: (url: string) => Promise<Response> = (u) => fetch(u, { credentials: "same-origin" })): Promise<Reference> {
   cache ??= fetcher("/api/esphome/reference")
     .then((r) => {
-      if (!r.ok) throw new Error(`Référentiel ESPHome indisponible (${r.status}).`);
+      if (!r.ok) throw new Error(t("esphomeComponents.esphome_reference_unavailable", { status: r.status }));
       return r.json() as Promise<Reference>;
     })
     .then((ref) => withExternal(ref))
@@ -232,15 +233,18 @@ export function ensureLoggerDebug(text: string): string {
 function ld2451Entities(domain: string, name: string): string[] {
   const n = (label: string) => JSON.stringify(`${name} ${label}`);
   if (domain === "sensor") {
+    // i18n-ignore — nom d'entité écrit dans le YAML du firmware (Home Assistant), pas l'interface.
     return [
       "    target_count:", `      name: ${n("cibles")}`,
-      "    target_1:", "      distance:", `        name: ${n("cible 1 distance")}`, "      speed:", `        name: ${n("cible 1 vitesse")}`, "      angle:", `        name: ${n("cible 1 angle")}`,
-      "    bytes_received:", `      name: ${n("octets reçus")}`,
+      "    target_1:", "      distance:", `        name: ${n("cible 1 distance")}`, "      speed:", `        name: ${n("cible 1 vitesse")}`, "      angle:", `        name: ${n("cible 1 angle")}`, // i18n-ignore
+      "    bytes_received:", `      name: ${n("octets reçus")}`, // i18n-ignore
       "    frames_valid:", `      name: ${n("trames valides")}`,
-      "    frames_invalid:", `      name: ${n("trames invalides")}`,
+      "    frames_invalid:", `      name: ${n("trames invalides")}`, // i18n-ignore
     ];
   }
+  // i18n-ignore — nom d'entité écrit dans le YAML du firmware (Home Assistant), pas l'interface.
   if (domain === "binary_sensor") return ["    has_target:", `      name: ${n("présence")}`, "    has_approaching_target:", `      name: ${n("cible qui approche")}`];
+  // i18n-ignore — nom d'entité écrit dans le YAML du firmware (Home Assistant), pas l'interface.
   if (domain === "text_sensor") return ["    last_bytes:", `      name: ${n("derniers octets")}`, "    radar_config:", `      name: ${n("réglage radar")}`];
   return [];
 }
@@ -311,7 +315,7 @@ export function insertComponent(text: string, choice: RefChoice, label?: string)
   const take = (role: PinRole, key: string) => {
     const [g] = suggestPins(chip, role, taken);
     if (g == null) {
-      notes.push(`Plus de broche libre pour ${key}.`);
+      notes.push(t("esphomeComponents.no_free_pin_left", { key }));
       return null;
     }
     taken.add(g);
@@ -332,7 +336,7 @@ export function insertComponent(text: string, choice: RefChoice, label?: string)
       const sda = take("sda", "sda");
       const scl = take("scl", "scl");
       yaml = ensureRoot(yaml, "i2c", [`  sda: ${gpioText(model, sda ?? 21)}`, `  scl: ${gpioText(model, scl ?? 22)}`, "  scan: true"]);
-      notes.push("Bus I²C ajouté (SDA/SCL partagés par tous les modules I²C).");
+      notes.push(t("esphomeComponents.i_c_bus_added_sda"));
     } else if (existing.id) busLines.push(`    i2c_id: ${existing.id}`);
   }
   let uartId: string | null = null;
@@ -345,12 +349,12 @@ export function insertComponent(text: string, choice: RefChoice, label?: string)
     // LD2451 : tampon large (la boucle peut être occupée ~2 s par une requête HTTPS).
     if (c.name === "ld2451") uartLines.push("    rx_buffer_size: 1024");
     yaml = appendListItem(yaml, "uart", uartLines);
-    notes.push(`UART ${uartId} : vérifiez le débit (${baud} bauds) et croisez TX→RX au câblage.`);
+    notes.push(t("esphomeComponents.uart_check_baud_rate_baud", { uartId, baud }));
   }
   if (bus.includes("one_wire") && !model.buses.some((b) => b.kind === "one_wire")) {
     const g = take("onewire", "one_wire.pin");
     yaml = appendListItem(yaml, "one_wire", ["  - platform: gpio", `    pin: ${gpioText(model, g ?? 4)}`]);
-    notes.push("Bus 1-Wire ajouté : résistance de tirage 4,7 kΩ entre DATA et 3,3 V.");
+    notes.push(t("esphomeComponents.1_wire_bus_added_4"));
   }
   if (bus.includes("spi") && !model.buses.some((b) => b.kind === "spi")) {
     const clk = take("spi_clk", "clk_pin");
@@ -389,6 +393,7 @@ export function insertComponent(text: string, choice: RefChoice, label?: string)
       const g = take(roleOfPinKey(pk.key), pk.key);
       if (g != null) item.push(`    ${pk.key}: ${gpioText(model, g)}`);
     }
+    // i18n-ignore — nom d'entité écrit dans le YAML du firmware (Home Assistant), pas l'interface.
     for (const p of c.params.filter((x) => x.required && x.default === undefined)) item.push(`    # ${p.key}: à compléter`);
     yaml = appendListItem(yaml, c.name, item);
     return { yaml, pins, notes };
@@ -416,6 +421,7 @@ export function insertComponent(text: string, choice: RefChoice, label?: string)
     } else g = take(role, pk.key);
     if (g != null) item.push(`    ${pk.key}: ${gpioText(model, g)}`);
   }
+  // i18n-ignore — nom d'entité écrit dans le YAML du firmware (Home Assistant), pas l'interface.
   for (const p of (platform?.params || []).filter((x) => x.required && x.default === undefined)) item.push(`    # ${p.key}: à compléter (voir la doc)`);
   const address = platform?.params.find((p) => p.key === "address" && p.default !== undefined);
   if (address && bus.includes("i2c")) item.push(`    address: ${address.default}`);

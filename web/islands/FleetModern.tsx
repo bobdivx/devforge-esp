@@ -7,6 +7,7 @@ import { EmptyState } from "../components/EmptyState";
 import { apiJson } from "../lib/spaces";
 import { DEVICE_PROFILES } from "../lib/esp-wiring";
 import { fleetStats, normalizeDeviceList, presenceLabel, presenceOf, type FleetDevice } from "../lib/fleet";
+import { t } from "../i18n";
 
 type Device = FleetDevice & { chip: string; profile: string; lastSeenAt: string | null };
 
@@ -23,10 +24,10 @@ function profileLabel(id: string): string {
 }
 
 function relativeSeen(value: string | null): string {
-  if (!value) return "Jamais vu";
+  if (!value) return t("fleetModern.never_seen");
   const ms = Date.now() - Date.parse(value);
-  if (!Number.isFinite(ms) || ms < 0) return "À l'instant";
-  if (ms < 60_000) return "À l'instant";
+  if (!Number.isFinite(ms) || ms < 0) return t("fleetModern.just_now");
+  if (ms < 60_000) return t("fleetModern.just_now");
   if (ms < 3_600_000) return `${Math.floor(ms / 60_000)} min`;
   if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)} h`;
   return `${Math.floor(ms / 86_400_000)} j`;
@@ -48,7 +49,7 @@ export function FleetModern() {
       setStats(fleetStats(list));
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Lecture des appareils impossible.");
+      setError(err instanceof Error ? err.message : t("common.couldn_t_load_devices"));
     } finally {
       setLoading(false);
     }
@@ -98,13 +99,13 @@ export function FleetModern() {
         </div>
         <div class="stats shadow">
           <div class="stat">
-            <div class="stat-title">En ligne</div>
+            <div class="stat-title">{t("common.online")}</div>
             <div class="stat-value text-success">{stats.online}</div>
           </div>
         </div>
         <div class="stats shadow">
           <div class="stat">
-            <div class="stat-title">Hors ligne</div>
+            <div class="stat-title">{t("fleetModern.offline")}</div>
             <div class="stat-value text-base-300">{stats.offline}</div>
           </div>
         </div>
@@ -117,7 +118,7 @@ export function FleetModern() {
           <input
             type="text"
             class="grow"
-            placeholder="Rechercher..."
+            placeholder={t("fleetModern.search")}
             value={search}
             onInput={(e) => setSearch((e.currentTarget as HTMLInputElement).value)}
           />
@@ -127,19 +128,19 @@ export function FleetModern() {
             class={`btn join-item ${filter === "all" ? "btn-active" : ""}`}
             onClick={() => setFilter("all")}
           >
-            Tous
+            {t("common.all")}
           </button>
           <button
             class={`btn join-item ${filter === "online" ? "btn-active" : ""}`}
             onClick={() => setFilter("online")}
           >
-            En ligne
+            {t("common.online")}
           </button>
           <button
             class={`btn join-item ${filter === "offline" ? "btn-active" : ""}`}
             onClick={() => setFilter("offline")}
           >
-            Hors ligne
+            {t("fleetModern.offline")}
           </button>
         </div>
       </div>
@@ -148,14 +149,14 @@ export function FleetModern() {
       {filtered.length === 0 && devices.length > 0 ? (
         <EmptyState
           icon={<Search size={64} />}
-          title="Aucun appareil trouvé"
-          description="Essayez une autre recherche ou modifiez vos filtres"
+          title={t("common.no_devices_found")}
+          description={t("fleetModern.try_another_search_change_your")}
         />
       ) : (
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {/* Tuile + */}
           <LiveTile
-            title="Ajouter un appareil"
+            title={t("common.add_device")}
             icon={<Plus size={32} />}
             variant="add"
             href="/appareils/flash"
@@ -172,7 +173,7 @@ export function FleetModern() {
                 href={`/appareils/fiche?id=${encodeURIComponent(device.id)}`}
                 icon={presence ? <Wifi size={24} /> : <Activity size={24} />}
                 status={presence ? "online" : "offline"}
-                badge={device.alerting ? "Alerte" : undefined}
+                badge={device.alerting ? t("fleetModern.alert") : undefined}
                 meta={{
                   value: profileLabel(device.profile),
                   lastSeen: seen ? new Date(seen) : undefined,
@@ -184,7 +185,7 @@ export function FleetModern() {
                     {device.ip ? ` · ${device.ip}` : ""}
                   </div>
                   <div>
-                    {presence ? presenceLabel(presence) : "Hors ligne"} · {relativeSeen(seen)}
+                    {presence ? presenceLabel(presence) : t("fleetModern.offline")} · {relativeSeen(seen)}
                   </div>
                 </div>
               </LiveTile>,

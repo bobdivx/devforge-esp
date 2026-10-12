@@ -3,6 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { ESP32_DEFAULTS } from "../lib/esp32-sketch";
 import { apiJson } from "../lib/spaces";
 import { Banner, Field, Loading, Locked, useGuard } from "./Spaces";
+import { t } from "../i18n";
 
 interface Settings {
   mqttHost: string;
@@ -24,21 +25,21 @@ function verdict(state: string, transport?: string): { label: string; detail: st
   if (state === "up") {
     const detail =
       transport === "tcp"
-        ? "Le courtier local a accepté la connexion directe."
-        : "Le courtier a accepté la connexion WebSocket.";
-    return { label: "En ligne", detail, ok: true };
+        ? t("mqttAdmin.local_broker_accepted_direct_connection")
+        : t("mqttAdmin.broker_accepted_websocket_connection");
+    return { label: t("common.online"), detail, ok: true };
   }
   if (state === "down") {
-    return { label: "Arrêté", detail: "Le courtier a répondu, puis a refusé la connexion.", ok: false };
+    return { label: t("mqttAdmin.stopped"), detail: t("mqttAdmin.broker_answered_then_refused_connection"), ok: false };
   }
   if (state === "unreachable") {
     return {
-      label: "Injoignable",
-      detail: "Aucune réponse. Vérifiez l’adresse, le port, et que le courtier est démarré.",
+      label: t("common.unreachable"),
+      detail: t("mqttAdmin.no_response_check_address_port"),
       ok: false,
     };
   }
-  return { label: "Lecture…", detail: "DevForgeESP interroge le courtier enregistré.", ok: false };
+  return { label: t("common.loading_2"), detail: t("mqttAdmin.devforgeesp_querying_saved_broker"), ok: false };
 }
 
 export function MqttAdmin() {
@@ -81,11 +82,11 @@ export function MqttAdmin() {
           const result = await runTest(settings.mqttHost, String(settings.mqttPort));
           if (!stopped) setProbe(result);
         } catch (err) {
-          if (!stopped) setError(err instanceof Error ? err.message : "Test impossible.");
+          if (!stopped) setError(err instanceof Error ? err.message : t("common.test_failed"));
         }
       })
       .catch((err) => {
-        if (!stopped) setError(err instanceof Error ? err.message : "Lecture impossible.");
+        if (!stopped) setError(err instanceof Error ? err.message : t("common.couldn_t_load"));
       })
       .finally(() => {
         if (!stopped) setReady(true);
@@ -108,7 +109,7 @@ export function MqttAdmin() {
       setSaved(true);
       await runTest(next.mqttHost, String(next.mqttPort));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Enregistrement impossible.");
+      setError(err instanceof Error ? err.message : t("common.couldn_t_save"));
     } finally {
       setBusy("");
     }
@@ -120,13 +121,13 @@ export function MqttAdmin() {
     try {
       await runTest(host, port);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Test impossible.");
+      setError(err instanceof Error ? err.message : t("common.test_failed"));
     } finally {
       setBusy("");
     }
   }
 
-  if (guard.loading || (!ready && !guard.denied)) return <Loading label="Lecture du courtier…" />;
+  if (guard.loading || (!ready && !guard.denied)) return <Loading label={t("mqttAdmin.loading_broker")} />;
   if (guard.denied) return <Locked space="admin" />;
 
   const shown = verdict(probe?.mqttState ?? "", probe?.transport);
@@ -139,25 +140,23 @@ export function MqttAdmin() {
         <div class="flex items-center gap-3">
           <span class={`h-3 w-3 shrink-0 rounded-full ${shown.ok ? "bg-success" : "bg-error"}`} aria-hidden="true" />
           <div class="min-w-0">
-            <p class="font-medium">{busy ? "Test en cours…" : shown.label}</p>
+            <p class="font-medium">{busy ? t("common.testing") : shown.label}</p>
             <p class="truncate text-sm text-base-content/65">
               {probe ? `${probe.host}:${probe.port}` : `${storedHost}:${storedPort}`}
             </p>
           </div>
         </div>
-        <p class="mt-3 text-sm text-base-content/75">{busy ? "Connexion MQTT en cours." : shown.detail}</p>
+        <p class="mt-3 text-sm text-base-content/75">{busy ? t("mqttAdmin.mqtt_connection_progress") : shown.detail}</p>
       </section>
 
       <section class="surface flex flex-col gap-4 p-4">
-        <h2 class="font-display text-2xl font-medium">Courtier</h2>
+        <h2 class="font-display text-2xl font-medium">{t("mqttAdmin.broker")}</h2>
         <p class="text-sm text-base-content/65">
-          Le test ouvre une vraie connexion, sans rien publier. Local (127.0.0.1) = MQTT TCP. Distant =
-          WebSocket (<code class="rounded bg-base-200 px-1">wss://</code> sur 443/1883, ou{" "}
-          <code class="rounded bg-base-200 px-1">ws://…/mqtt</code> en lab). ESP32 utilise WSS ; ESP8266
-          reste en TCP 1883.
+          {t("mqttAdmin.test_opens_real_connection_without")}<code class="rounded bg-base-200 px-1">wss://</code> {t("mqttAdmin.443_1883")}{" "}
+          <code class="rounded bg-base-200 px-1">ws://…/mqtt</code> {t("mqttAdmin.lab_esp32_uses_wss_esp8266")}
         </p>
         <div class="grid gap-3 sm:grid-cols-2">
-          <Field label="Adresse">
+          <Field label={t("mqttAdmin.address")}>
             <input
               class="input input-bordered min-h-11 w-full rounded-2xl bg-base-100"
               value={host}
@@ -184,14 +183,14 @@ export function MqttAdmin() {
           </Field>
         </div>
         {dirty ? (
-          <p class="text-sm text-base-content/65">Modifié, pas encore enregistré. Le test utilise les champs affichés.</p>
+          <p class="text-sm text-base-content/65">{t("mqttAdmin.changed_not_saved_yet_test")}</p>
         ) : null}
         <div class="flex flex-wrap gap-2">
           <button class="btn btn-primary min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void save()}>
-            {saved && !dirty ? "Enregistré" : "Enregistrer"}
+            {saved && !dirty ? t("common.saved") : t("common.save")}
           </button>
           <button class="btn btn-outline min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void test()}>
-            Tester la connexion
+            {t("mqttAdmin.test_connection")}
           </button>
         </div>
       </section>
@@ -199,12 +198,12 @@ export function MqttAdmin() {
       <section class="surface flex flex-col gap-3 p-4">
         <h2 class="font-display text-2xl font-medium">Topics</h2>
         <p class="text-sm text-base-content/65">
-          Chaque appareil publie et écoute sous son identifiant <code class="rounded bg-base-200 px-1">deviceKey</code>.
+          {t("mqttAdmin.each_device_publishes_listens_under")} <code class="rounded bg-base-200 px-1">deviceKey</code>.
         </p>
         <ul class="flex flex-col gap-2 font-mono text-sm">
           <li class="rounded-xl bg-base-200/80 px-3 py-2">dfesp/device/{"{id}"}/telemetry</li>
           <li class="rounded-xl bg-base-200/80 px-3 py-2">dfesp/device/{"{id}"}/cmd</li>
-          <li class="rounded-xl bg-base-200/80 px-3 py-2">WS MQTT · / ou /mqtt (protocole mqtt)</li>
+          <li class="rounded-xl bg-base-200/80 px-3 py-2">{t("mqttAdmin.mqtt_over_ws_mqtt_mqtt")}</li>
         </ul>
       </section>
     </div>

@@ -1,8 +1,5 @@
 // Généré par scripts/build-shared.mjs depuis web/lib/activity.ts — ne pas modifier à la main.
-/**
- * Activité en cours affichée dans le header (toutes les pages) : compilations côté serveur
- * (GET /api/esphome/compile/status) et flash USB / OTA lancés depuis cet onglet (événement local).
- */
+import { t } from "./i18n/index.mjs";
 export const ACTIVITY_EVENT = "dfesp:activity";
 /** Publie l'état d'un flash USB / OTA (EsphomeBuildPanel) pour l'indicateur du header. */
 export function publishActivity(activity) {
@@ -35,12 +32,12 @@ export function finishedSince(previous, jobs) {
 }
 export function statusLabel(status) {
     if (status === "pending")
-        return "En attente";
+        return t("activity.pending");
     if (status === "compiling" || status === "running")
-        return "En cours";
+        return t("common.progress");
     if (status === "success")
-        return "Terminé";
-    return "Échec";
+        return t("common.done");
+    return t("common.failed");
 }
 /**
  * Au retour sur l'appareil : reprendre l'affichage du job en cours (la compilation continue

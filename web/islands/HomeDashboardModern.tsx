@@ -4,6 +4,7 @@ import { Activity, Radio, Home, FlaskConical, AlertTriangle, TrendingUp, Wifi } 
 import { LiveTile } from "../components/LiveTile";
 import { EmptyState } from "../components/EmptyState";
 import { apiJson } from "../lib/spaces";
+import { t } from "../i18n";
 
 interface SpaceStats {
   online: number;
@@ -64,9 +65,9 @@ export function HomeDashboardModern() {
     return (
       <EmptyState
         icon={<AlertTriangle size={64} />}
-        title="Erreur de chargement"
-        description="Impossible de charger le tableau de bord"
-        action={{ label: "Réessayer", onClick: load }}
+        title={t("homeDashboardModern.loading_error")}
+        description={t("homeDashboardModern.couldn_t_load_dashboard")}
+        action={{ label: t("common.try_again"), onClick: load }}
       />
     );
   }
@@ -77,7 +78,7 @@ export function HomeDashboardModern() {
     <div class="flex flex-col gap-6">
       {/* Vue d'ensemble */}
       <div>
-        <h2 class="mb-4 text-lg font-semibold">Vue d'ensemble</h2>
+        <h2 class="mb-4 text-lg font-semibold">{t("homeDashboardModern.overview")}</h2>
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <LiveTile
             title="Production"
@@ -88,7 +89,7 @@ export function HomeDashboardModern() {
             href="/prod"
           >
             <div class="text-xs text-base-content/60">
-              {production.online} en ligne · {production.offline} hors ligne
+              {t("homeDashboardModern.online_offline", { online: production.online, offline: production.offline })}
             </div>
           </LiveTile>
 
@@ -100,15 +101,15 @@ export function HomeDashboardModern() {
             href="/lab"
           >
             <div class="text-xs text-base-content/60">
-              {lab.online} en ligne · {lab.offline} hors ligne
+              {t("homeDashboardModern.online_offline", { online: lab.online, offline: lab.offline })}
             </div>
           </LiveTile>
 
           <LiveTile
-            title="Courtier MQTT"
+            title={t("common.mqtt_broker")}
             icon={<Radio size={28} />}
             status={mqttStatus(mqtt.state)}
-            meta={{ value: mqtt.state === "up" ? "En ligne" : "Hors ligne" }}
+            meta={{ value: mqtt.state === "up" ? t("common.online") : t("homeDashboardModern.offline") }}
           >
             <div class="text-xs text-base-content/60">
               {mqtt.host}
@@ -121,10 +122,10 @@ export function HomeDashboardModern() {
             status={haStatus(homeAssistant)}
             meta={{
               value: homeAssistant.ok
-                ? "Connecté"
+                ? t("common.connected")
                 : !homeAssistant.configured
-                  ? "Non configuré"
-                  : "Erreur",
+                  ? t("homeDashboardModern.not_configured")
+                  : t("homeDashboardModern.error"),
             }}
             href="/admin/home-assistant"
           >
@@ -137,38 +138,38 @@ export function HomeDashboardModern() {
 
       {/* Actions rapides */}
       <div>
-        <h2 class="mb-4 text-lg font-semibold">Actions rapides</h2>
+        <h2 class="mb-4 text-lg font-semibold">{t("homeDashboardModern.quick_actions")}</h2>
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <LiveTile
-            title="Créer un appareil"
+            title={t("homeDashboardModern.create_device")}
             icon={<Activity size={28} />}
             href="/appareils/flash"
             variant="compact"
           >
             <p class="text-sm text-base-content/65">
-              Flasher ou configurer un nouveau ESP32/ESP8266
+              {t("homeDashboardModern.flash_set_up_new_esp32")}
             </p>
           </LiveTile>
 
           <LiveTile
-            title="Catalogue ESPHome"
+            title={t("common.esphome_catalog_2")}
             icon={<TrendingUp size={28} />}
             href="/catalogue"
             variant="compact"
           >
             <p class="text-sm text-base-content/65">
-              786+ appareils du commerce prêts à flasher
+              {t("homeDashboardModern.786_off_shelf_devices_ready")}
             </p>
           </LiveTile>
 
           <LiveTile
-            title="Tous les appareils"
+            title={t("homeDashboardModern.all_devices")}
             icon={<Wifi size={28} />}
             href="/appareils"
             variant="compact"
           >
             <p class="text-sm text-base-content/65">
-              Gérer tous les appareils
+              {t("homeDashboardModern.manage_all_devices")}
             </p>
           </LiveTile>
         </div>
@@ -179,10 +180,10 @@ export function HomeDashboardModern() {
         <div class="alert alert-warning">
           <AlertTriangle size={20} />
           <span>
-            <strong>{production.alerting} appareil(s)</strong> nécessitent votre attention
+            <strong>{production.alerting} {t("homeDashboardModern.device")}</strong> {t("homeDashboardModern.need_your_attention")}
           </span>
           <a href="/prod" class="btn btn-sm btn-ghost">
-            Voir
+            {t("common.show")}
           </a>
         </div>
       ) : null}

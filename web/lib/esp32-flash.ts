@@ -1,6 +1,7 @@
 import type { FlashFreqValues, FlashModeValues } from "esptool-js";
 import { SERIAL_FILTERS } from "./esp-drivers";
 import { dallasPack, heardDallas, portalName, type SketchInput } from "./esp32-sketch";
+import { t } from "../i18n";
 
 export interface FlashPart {
   url: string;
@@ -133,7 +134,7 @@ async function readManifest(url: string, missing: string): Promise<FlashManifest
   if (!response.ok) throw new Error(missing);
   const body = (await response.json()) as FlashManifest;
   if (!Array.isArray(body.parts) || body.parts.length === 0) {
-    throw new Error("Le programme à flasher est incomplet.");
+    throw new Error(t("esp32Flash.firmware_flash_incomplete"));
   }
   return body;
 }
@@ -144,7 +145,7 @@ function imageFor(chip: string): FlashImage {
     return {
       url: "/firmware/esp8266/manifest.json",
       missing:
-        "Pas de binaire ESP8266 sur le serveur. Téléchargez le programme Arduino et flashez une carte ESP8266 depuis l'IDE (broche 4, MQTT en 1883).",
+        t("esp32Flash.no_esp8266_binary_server_download"),
       flashMode: "dout",
       flashFreq: "40m",
       family,
@@ -153,14 +154,14 @@ function imageFor(chip: string): FlashImage {
   if (family === "ESP32") {
     return {
       url: "/firmware/manifest.json",
-      missing: "Le programme à flasher est introuvable.",
+      missing: t("esp32Flash.firmware_flash_can_t_found"),
       flashMode: "dio",
       flashFreq: "80m",
       family,
     };
   }
   throw new Error(
-    `Carte ${chip} détectée. Le flash USB direct couvre l'ESP32 et l'ESP8266. Pour ${chip}, téléchargez le programme Arduino et choisissez cette carte dans l'IDE.`,
+    t("esp32Flash.board_detected_direct_usb_flashing", { chip, chip2: chip }),
   );
 }
 
@@ -168,7 +169,7 @@ function imageFor(chip: string): FlashImage {
 export async function detectEspChip(): Promise<DetectedEspChip> {
   const nav = navigator as Navigator & SerialNavigator;
   if (!nav.serial) {
-    return { ok: false, message: "Utilisez Chrome ou Edge pour détecter la carte en USB." };
+    return { ok: false, message: t("esp32Flash.use_chrome_edge_detect_board") };
   }
   let port: DfespSerialPort;
   try {
@@ -176,9 +177,9 @@ export async function detectEspChip(): Promise<DetectedEspChip> {
     port = known.length === 1 ? known[0]! : await nav.serial.requestPort({ filters: SERIAL_FILTERS });
   } catch (err) {
     if (err instanceof DOMException && err.name === "NotFoundError") {
-      return { ok: false, message: "Aucun port série choisi. Vérifiez le driver USB, puis réessayez." };
+      return { ok: false, message: t("common.no_serial_port_selected_check") };
     }
-    return { ok: false, message: err instanceof Error ? err.message : "Détection impossible." };
+    return { ok: false, message: err instanceof Error ? err.message : t("common.detection_failed") };
   }
 
   const { ESPLoader, Transport } = await import("esptool-js");
@@ -196,14 +197,14 @@ export async function detectEspChip(): Promise<DetectedEspChip> {
     if (!family) {
       return {
         ok: false,
-        message: `Carte ${name} détectée, mais le flash USB couvre seulement ESP32 et ESP8266.`,
+        message: t("esp32Flash.board_detected_but_usb_flashing", { name }),
       };
     }
     return { ok: true, family, name };
   } catch (err) {
     return {
       ok: false,
-      message: err instanceof Error ? err.message : "Impossible d’identifier la carte. Maintenez BOOT si besoin, puis réessayez.",
+      message: err instanceof Error ? err.message : t("esp32Flash.couldn_t_identify_board_hold"),
     };
   } finally {
     await transport.disconnect().catch(() => undefined);
@@ -227,7 +228,7 @@ async function openSerial(port: DfespSerialPort, baudRate: number, attempts = 4)
   }
   throw lastError instanceof Error
     ? lastError
-    : new Error("Impossible de rouvrir le port USB après le flash.");
+    : new Error(t("esp32Flash.couldn_t_reopen_usb_port"));
 }
 
 /** Attend le message de boot du firmware (ou expire). */
@@ -308,9 +309,9 @@ export async function flashEsp32(
 ): Promise<string[]> {
   const nav = navigator as Navigator & SerialNavigator;
   if (!nav.serial) {
-    throw new Error("Le flash direct fonctionne dans Chrome ou Edge, avec la carte branchée en USB.");
+    throw new Error(t("esp32Flash.direct_flashing_works_chrome_edge"));
   }
-  onStatus("Choisissez le port USB de la carte.");
+  onStatus(t("esp32Flash.choose_board_usb_port"));
   // Filtres USB-UART : évite de proposer casques Bluetooth et autres ports bloqués.
   const port = await nav.serial.requestPort({ filters: SERIAL_FILTERS });
   if (prepare) await prepare();
@@ -325,27 +326,27 @@ export async function flashEsp32(
   let flashMode: FlashModeValues = "dio";
   let flashFreq: FlashFreqValues = "80m";
   try {
-    onStatus("Connexion à la carte…");
+    onStatus(t("common.connecting_board"));
     await loader.main("default_reset");
     const chip = normalizeChip(loader.chip.CHIP_NAME);
     const family = familyOf(chip);
     if (family !== expectedChip) {
       throw new Error(
-        `Vous avez choisi ${expectedChip}, la carte branchée est ${chip}. Sélectionnez le bon type, puis flashez à nouveau.`,
+        t("esp32Flash.you_picked_but_plugged_board", { expectedChip, chip }),
       );
     }
     const image = imageFor(chip);
-    onStatus(`Carte ${chip}. Lecture du programme…`);
+    onStatus(t("esp32Flash.board_reading_firmware", { chip }));
     const manifest = await readManifest(image.url, image.missing);
     flashMode = asFlashMode(manifest.flashMode, image.flashMode);
     flashFreq = asFlashFreq(manifest.flashFreq, image.flashFreq);
     const fileArray = [];
     for (const part of manifest.parts) {
       const response = await fetch(part.url);
-      if (!response.ok) throw new Error("Le programme à flasher est introuvable.");
+      if (!response.ok) throw new Error(t("esp32Flash.firmware_flash_can_t_found"));
       fileArray.push({ data: new Uint8Array(await response.arrayBuffer()), address: part.address });
     }
-    onStatus(`Écriture du programme ${image.family}…`);
+    onStatus(t("esp32Flash.writing_firmware", { family: image.family }));
     await loader.writeFlash({
       fileArray,
       flashMode,
@@ -357,10 +358,10 @@ export async function flashEsp32(
       reportProgress(fileIndex, written, total) {
         const ratio = total > 0 ? written / total : 1;
         const pct = Math.min(99, Math.round(((fileIndex + ratio) / fileArray.length) * 100));
-        onStatus(`Écriture… ${pct} %`);
+        onStatus(t("esp32Flash.writing", { pct }));
       },
     });
-    onStatus("Redémarrage de la carte…");
+    onStatus(t("esp32Flash.rebooting_board"));
     await loader.after("hard_reset");
   } finally {
     await transport.disconnect().catch(() => undefined);
@@ -372,9 +373,9 @@ export async function flashEsp32(
   const configTimeout = expectedChip === "ESP8266" ? 28000 : 16000;
   await sleep(bootWait);
   await openSerial(port, 115200);
-  onStatus("Démarrage de la carte…");
+  onStatus(t("esp32Flash.starting_board"));
   const bootLog = await waitBoot(port, bootTimeout);
-  onStatus("Envoi des réglages…");
+  onStatus(t("esp32Flash.sending_settings"));
   const line = `DFESP ${JSON.stringify({
     id: input.deviceKey,
     mqtt: input.mqttHost || "127.0.0.1",
@@ -407,25 +408,25 @@ export async function flashEsp32(
       // Flash + firmware OK : le portail Wi‑Fi tourne. La config série a pu rater (reset USB).
       onStatus(
         input.wifiSsid
-          ? "Programme OK. La carte démarre ; si elle n’a pas le Wi‑Fi, ouvrez son réseau provisoire."
-          : `Programme OK. Ouvrez le Wi‑Fi ${portalName(input.deviceKey)} pour nom, emplacement et réseau.`,
+          ? t("esp32Flash.firmware_ok_board_starting_if")
+          : t("esp32Flash.firmware_ok_open_wi_fi", { p0: portalName(input.deviceKey) }),
       );
       return heardDallas(result.text);
     }
     const hint = serialAckErr(result.text)
-      ? "La carte a reçu la commande mais a refusé les réglages."
-      : "Programme écrit. La carte n’a pas confirmé les réglages (reset USB fréquent).";
+      ? t("esp32Flash.board_got_command_but_refused")
+      : t("esp32Flash.firmware_written_board_didn_t");
     onStatus(hint);
     return heardDallas(result.text);
   }
   const heard = heardDallas(result.text);
   if (heard.length) {
-    const noun = heard.length > 1 ? "sondes trouvées" : "sonde trouvée";
-    onStatus(`${heard.length} ${noun} sur le bus.`);
+    const noun = heard.length > 1 ? t("esp32Flash.probes_found") : t("esp32Flash.probe_found");
+    onStatus(t("esp32Flash.bus", { length: heard.length, noun }));
   } else if (input.wifiSsid) {
-    onStatus("La carte rejoint le Wi-Fi indiqué. Les sondes branchées s'annoncent toutes seules.");
+    onStatus(t("esp32Flash.board_joining_given_wi_fi"));
   } else {
-    onStatus(`La carte ouvre le réseau ${portalName(input.deviceKey)}. Configurez nom, emplacement et Wi‑Fi sur le téléphone.`);
+    onStatus(t("esp32Flash.board_opens_network_set_name", { p0: portalName(input.deviceKey) }));
   }
   return heard;
 }
@@ -434,7 +435,7 @@ export async function flashEsp32(
 export async function probeUsbDevice(): Promise<string> {
   const nav = navigator as Navigator & SerialNavigator;
   if (!nav.serial) {
-    throw new Error("USB impossible ici. Chrome sur téléphone ne parle pas au port série. Ouvre le site sur un ordinateur, Chrome ou Edge.");
+    throw new Error(t("esp32Flash.usb_isn_t_possible_here"));
   }
   let port: DfespSerialPort;
   try {
@@ -442,16 +443,16 @@ export async function probeUsbDevice(): Promise<string> {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (/not allowed|permissions policy|serial/i.test(message)) {
-      throw new Error("Ce navigateur bloque l’USB. Sur téléphone c’est normal. Ouvre le site sur Chrome ou Edge, ordinateur, page seule.");
+      throw new Error(t("esp32Flash.browser_blocks_usb_that_normal"));
     }
-    throw err instanceof Error ? err : new Error("Port USB refusé.");
+    throw err instanceof Error ? err : new Error(t("esp32Flash.usb_port_refused"));
   }
   await openSerial(port, 115200);
   const encoder = new TextEncoder();
   const writer = port.writable?.getWriter();
   if (!writer) {
     await port.close().catch(() => undefined);
-    throw new Error("Port USB illisible.");
+    throw new Error(t("esp32Flash.usb_port_unreadable"));
   }
   await writer.write(encoder.encode("DFESP status\n"));
   writer.releaseLock();
@@ -460,5 +461,5 @@ export async function probeUsbDevice(): Promise<string> {
   const state = text.match(/DFESP STATE \{.*\}/);
   if (state) return state[0].replace("DFESP STATE ", "");
   if (/DFESP ready|DFESP boot|DFESP pret/i.test(text)) return text.trim().slice(-400);
-  throw new Error("La carte n’a pas répondu. Laissez-la branchée, firmware 1.3 ou plus.");
+  throw new Error(t("esp32Flash.board_didn_t_answer_keep"));
 }

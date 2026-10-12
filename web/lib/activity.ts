@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 /**
  * Activité en cours affichée dans le header (toutes les pages) : compilations côté serveur
  * (GET /api/esphome/compile/status) et flash USB / OTA lancés depuis cet onglet (événement local).
@@ -61,10 +62,10 @@ export function finishedSince(previous: Map<string, string>, jobs: ServerJob[]):
 }
 
 export function statusLabel(status: string): string {
-  if (status === "pending") return "En attente";
-  if (status === "compiling" || status === "running") return "En cours";
-  if (status === "success") return "Terminé";
-  return "Échec";
+  if (status === "pending") return t("activity.pending");
+  if (status === "compiling" || status === "running") return t("common.progress");
+  if (status === "success") return t("common.done");
+  return t("common.failed");
 }
 
 /**

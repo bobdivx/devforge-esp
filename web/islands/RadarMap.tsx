@@ -1,5 +1,6 @@
 /** @jsxImportSource preact */
 import { useEffect, useRef } from "preact/hooks";
+import { t, formatFixed } from "../i18n";
 
 export interface RadarPoint {
   id: string;
@@ -46,9 +47,9 @@ export function pointsFromTelemetry(
 function viewOf(points: RadarPoint[]): { range: number; beam: number; title: string; rings: number[] } {
   const model = points[0]?.model;
   if (model === "ld2450") {
-    return { range: 8, beam: 60, title: "Plan LD2450 — devant en haut, ±60°", rings: [2, 4, 6, 8] };
+    return { range: 8, beam: 60, title: t("radarMap.ld2450_map_front_at_top"), rings: [2, 4, 6, 8] };
   }
-  return { range: 40, beam: 15, title: "Plan LD2451 — devant en haut, ±15°", rings: [10, 20, 30, 40] };
+  return { range: 40, beam: 15, title: t("radarMap.ld2451_map_front_at_top"), rings: [10, 20, 30, 40] };
 }
 
 /** Plan : radar en bas, Y devant, X à droite. Le cône dépend du module. */
@@ -112,9 +113,9 @@ export function RadarMap({ points, legacy = false }: { points: RadarPoint[]; leg
       ctx.fill();
       ctx.fillStyle = "#e2e8f0";
       ctx.font = "12px sans-serif";
-      const dir = point.toward ? "approche" : "éloigne";
+      const dir = point.toward ? "approche" : t("radarMap.moving_away");
       ctx.fillText(
-        `${point.distance.toFixed(1)} m · ${point.speed.toFixed(1)} ${point.unit} ${dir}`,
+        `${formatFixed(point.distance, 1)} m · ${formatFixed(point.speed, 1)} ${point.unit} ${dir}`,
         px + 10,
         py - 6,
       );
@@ -122,21 +123,20 @@ export function RadarMap({ points, legacy = false }: { points: RadarPoint[]; leg
 
     ctx.fillStyle = "#e2e8f0";
     ctx.font = "12px sans-serif";
-    ctx.fillText(points.length ? `${points.length} cible(s)` : "Aucune cible", 12, 20);
+    ctx.fillText(points.length ? `${points.length} cible(s)` : t("radarMap.no_target"), 12, 20);
   }, [points, view.range, view.beam]);
 
   return (
     <div class="surface p-3">
       {legacy && points[0]?.model !== "ld2450" ? (
         <p class="mb-3 rounded-xl bg-warning/15 p-3 text-sm" role="alert" data-testid="radar-legacy-warning">
-          <span class="font-semibold">Radar LD2451 sous firmware maison : affichage non fiable.</span> Son décodage ne suit pas le protocole HLK (cibles ignorées ou
-          fantaisistes) et son profil de détection n’est jamais appliqué. Migrez vers ESPHome (onglet Flash) : le composant DevForge LD2451 est corrigé.
+          <span class="font-semibold">{t("radarMap.ld2451_radar_home_made_firmware")}</span> {t("radarMap.its_decoding_doesn_t_follow")}
         </p>
       ) : null}
       <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/45">{view.title}</p>
       <canvas ref={ref} width={640} height={420} class="w-full rounded-xl" />
       <p class="mt-2 text-xs text-base-content/55">
-        LD2450 : pièce, ±60°, environ 6 m. LD2451 : couloir véhicules, ±15°, jusqu’à 100 m. Les objets immobiles ne sont pas dessinés.
+        {t("radarMap.ld2450_room_60_about_6")}
       </p>
     </div>
   );

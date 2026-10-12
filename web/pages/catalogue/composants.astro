@@ -3,7 +3,7 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import { ComponentsCatalog } from "../../islands/ComponentsCatalog";
 ---
 
-<BaseLayout title="Composants ESPHome" description="Référentiel des composants ESPHome : bus, broches, documentation">
+<BaseLayout titleKey="pages.catalogComponents.title" descriptionKey="pages.catalogComponents.description">
   <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
     <ComponentsCatalog client:load />
   </main>

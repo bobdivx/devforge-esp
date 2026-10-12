@@ -23,6 +23,7 @@ import {
   type RadarState,
   type RadarTarget,
 } from "../lib/radar-live";
+import { t } from "../i18n";
 
 const W = 400;
 const H = 236;
@@ -126,7 +127,7 @@ function Scope({ ents, state, compact, reduced }: { ents: RadarEntities; state: 
   const rings = [0.25, 0.5, 0.75, 1];
   const now = Date.now();
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} class="h-auto w-full select-none" role="img" aria-label={`Plan radar : ${targets.length} cible(s), portée ${range} m`} data-testid="radar-scope">
+    <svg viewBox={`0 0 ${W} ${H}`} class="h-auto w-full select-none" role="img" aria-label={t("radarScope.radar_map_range_m", { length: targets.length, range })} data-testid="radar-scope">
       <defs>
         <radialGradient id="rs-bg" cx={OX} cy={OY} r={R} gradientUnits="userSpaceOnUse">
           <stop offset="0" stop-color="#0b6b60" stop-opacity="0.16" />
@@ -159,10 +160,10 @@ function Scope({ ents, state, compact, reduced }: { ents: RadarEntities; state: 
       {!compact ? (
         <>
           <text class="rs-ring" x={polar(R * 0.62, -FOV_DEG)[0] - 6} y={polar(R * 0.62, -FOV_DEG)[1]} text-anchor="end" fill="currentColor" fill-opacity="0.5">
-              gauche
+              {t("radarScope.left")}
           </text>
           <text class="rs-ring" x={polar(R * 0.62, FOV_DEG)[0] + 6} y={polar(R * 0.62, FOV_DEG)[1]} fill="currentColor" fill-opacity="0.5">
-            droite
+            {t("radarScope.right")}
           </text>
         </>
       ) : null}
@@ -205,11 +206,11 @@ function Scope({ ents, state, compact, reduced }: { ents: RadarEntities; state: 
       <circle cx={OX} cy={OY} r="5" fill="#0b6b60" />
       {!enabled ? (
         <text x={OX} y={OY - R / 2} text-anchor="middle" class="rs-label" fill="#64748b">
-          Détection coupée
+          {t("radarScope.detection_off")}
         </text>
       ) : !targets.length ? (
         <text x={OX} y={OY - R / 2} text-anchor="middle" class="rs-ring" fill="currentColor" fill-opacity="0.45">
-          Aucune cible en mouvement
+          {t("radarScope.no_moving_target")}
         </text>
       ) : null}
     </svg>
@@ -220,13 +221,13 @@ function Heat({ state, ents, range }: { state: RadarState; ents: RadarEntities; 
   const h = heatmap(state, ents, range, Date.now());
   const step = (2 * FOV_DEG) / h.angleBins;
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} class="h-auto w-full" role="img" aria-label={`Heatmap des positions sur l'heure : ${h.samples} mesures`} data-testid="radar-heatmap">
+    <svg viewBox={`0 0 ${W} ${H}`} class="h-auto w-full" role="img" aria-label={t("radarScope.heatmap_positions_over_hour_readings", { samples: h.samples })} data-testid="radar-heatmap">
       <path d={fanPath(R)} fill="#0b6b60" fill-opacity="0.04" stroke="#0b6b60" stroke-opacity="0.3" />
       {h.cells.map((row, di) =>
         row.map((c, ai) =>
           c ? (
             <path key={`${di}-${ai}`} d={cellPath((di / h.distBins) * R, ((di + 1) / h.distBins) * R, -FOV_DEG + ai * step, -FOV_DEG + (ai + 1) * step)} fill="#ea580c" fill-opacity={0.12 + 0.78 * (c / (h.max || 1))}>
-              <title>{`${c} mesure(s) · ${Math.round((di / h.distBins) * range)}–${Math.round(((di + 1) / h.distBins) * range)} m · ${Math.round(-FOV_DEG + ai * step)}° à ${Math.round(-FOV_DEG + (ai + 1) * step)}°`}</title>
+              <title>{t("radarScope.m", { c, p1: Math.round((di / h.distBins) * range), p2: Math.round(((di + 1) / h.distBins) * range), p3: Math.round(-FOV_DEG + ai * step), p4: Math.round(-FOV_DEG + (ai + 1) * step) })}</title>
             </path>
           ) : null,
         ),
@@ -239,7 +240,7 @@ function Heat({ state, ents, range }: { state: RadarState; ents: RadarEntities; 
       <circle cx={OX} cy={OY} r="4" fill="#0b6b60" />
       {!h.samples ? (
         <text x={OX} y={OY - R / 2} text-anchor="middle" class="rs-ring" fill="currentColor" fill-opacity="0.45">
-          Pas encore de mesures cette heure
+          {t("radarScope.no_readings_yet_hour")}
         </text>
       ) : null}
     </svg>
@@ -249,7 +250,7 @@ function Heat({ state, ents, range }: { state: RadarState; ents: RadarEntities; 
 function Histogram({ bins }: { bins: { label: string; count: number }[] }) {
   const max = Math.max(1, ...bins.map((b) => b.count));
   return (
-    <div class="flex h-36 items-end gap-1.5" role="img" aria-label={`Histogramme des vitesses : ${bins.map((b) => `${b.label} km/h ${b.count}`).join(", ")}`} data-testid="radar-speeds">
+    <div class="flex h-36 items-end gap-1.5" role="img" aria-label={t("radarScope.speed_histogram", { p0: bins.map((b) => `${b.label} km/h ${b.count}`).join(", ") })} data-testid="radar-speeds">
       {bins.map((b) => (
         <div key={b.label} class="flex min-w-0 flex-1 flex-col items-center gap-1">
           <span class="text-xs font-semibold tabular-nums">{b.count || ""}</span>
@@ -284,17 +285,17 @@ export function RadarScope({ state, compact = false, href }: { state: RadarState
       <section class="surface flex flex-col gap-2 p-3" data-testid="radar-tile">
         {style}
         <div class="flex items-center justify-between gap-2">
-          <p class="whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-base-content/50">Radar en direct</p>
-          <span class={`status-pill whitespace-nowrap ${presence ? "status-pill-ok" : "status-pill-neutral"}`}>{presence ? `${targets.length} cible${targets.length > 1 ? "s" : ""}` : "Rien"}</span>
+          <p class="whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-base-content/50">{t("radarScope.live_radar")}</p>
+          <span class={`status-pill whitespace-nowrap ${presence ? "status-pill-ok" : "status-pill-neutral"}`}>{presence ? t("radarScope.targets", { n: targets.length }) : t("radarScope.nothing")}</span>
         </div>
         <Scope ents={ents} state={state} compact reduced={reduced} />
         <p class="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span>
-            <span style={{ color: COLORS.approche }}>↙ {counts.approche}</span> · <span style={{ color: COLORS.eloigne }}>↗ {counts.eloigne}</span> passages sur l’heure
+            <span style={{ color: COLORS.approche }}>↙ {counts.approche}</span> · <span style={{ color: COLORS.eloigne }}>↗ {counts.eloigne}</span> {t("radarScope.passes_last_hour")}
           </span>
           {href ? (
             <a class="link link-primary text-sm" href={href}>
-              Ouvrir le Live
+              {t("common.open_live")}
             </a>
           ) : null}
         </p>
@@ -308,62 +309,62 @@ export function RadarScope({ state, compact = false, href }: { state: RadarState
       <div class="grid gap-3 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div class="surface flex flex-col gap-2 p-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <p class="font-semibold">Plan radar en direct</p>
+            <p class="font-semibold">{t("radarScope.live_radar_map")}</p>
             <div class="flex flex-wrap gap-1.5 text-xs">
-              <span class={`status-pill ${presence ? "status-pill-ok" : "status-pill-neutral"}`}>{presence ? "Présence" : "Rien"}</span>
+              <span class={`status-pill ${presence ? "status-pill-ok" : "status-pill-neutral"}`}>{presence ? t("radarScope.presence") : t("radarScope.nothing")}</span>
               <span class="status-pill status-pill-neutral">
-                {targets.length} cible(s) · portée {range} m
+                {t("radarScope.range_m", { length: targets.length, range })}
               </span>
             </div>
           </div>
           <Scope ents={ents} state={state} compact={false} reduced={reduced} />
           <p class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-base-content/65">
             <span>
-              <span class="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: COLORS.approche }} /> approche
+              <span class="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: COLORS.approche }} /> {t("radarScope.approaching_2")}
             </span>
             <span>
-              <span class="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: COLORS.eloigne }} /> s’éloigne
+              <span class="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: COLORS.eloigne }} /> {t("radarScope.moving_away_2")}
             </span>
-            <span>flèche : sens et vitesse · traînée : {TRAIL_MS / 1000} dernières secondes</span>
+            <span>{t("radarScope.arrow_direction_speed_trail_last", { p0: TRAIL_MS / 1000 })}</span>
           </p>
         </div>
         <div class="flex flex-col gap-3">
           <div class="grid grid-cols-2 gap-3">
             <div class="surface p-4" data-testid="radar-count-approach">
-              <p class="text-xs font-semibold uppercase tracking-wide text-base-content/50">Approches</p>
+              <p class="text-xs font-semibold uppercase tracking-wide text-base-content/50">{t("radarScope.approaching")}</p>
               <p class="font-display text-3xl font-bold" style={{ color: COLORS.approche }}>
                 {counts.approche}
               </p>
-              <p class="text-xs text-base-content/55">passages sur l’heure</p>
+              <p class="text-xs text-base-content/55">{t("radarScope.passes_last_hour")}</p>
             </div>
             <div class="surface p-4" data-testid="radar-count-away">
-              <p class="text-xs font-semibold uppercase tracking-wide text-base-content/50">Éloignements</p>
+              <p class="text-xs font-semibold uppercase tracking-wide text-base-content/50">{t("radarScope.moving_away")}</p>
               <p class="font-display text-3xl font-bold" style={{ color: COLORS.eloigne }}>
                 {counts.eloigne}
               </p>
-              <p class="text-xs text-base-content/55">passages sur l’heure</p>
+              <p class="text-xs text-base-content/55">{t("radarScope.passes_last_hour")}</p>
             </div>
           </div>
           <div class="surface p-4">
-            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/50">Vitesses des passages (km/h, max par passage)</p>
+            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/50">{t("radarScope.pass_speeds_km_h_max")}</p>
             <Histogram bins={speedHistogram(list)} />
-            {counts.autre ? <p class="mt-1 text-xs text-base-content/55">{counts.autre} passage(s) sans sens net (cible quasi immobile en distance).</p> : null}
+            {counts.autre ? <p class="mt-1 text-xs text-base-content/55">{counts.autre} {t("radarScope.pass_es_no_clear_direction")}</p> : null}
           </div>
         </div>
       </div>
       <div class="grid gap-3 lg:grid-cols-2">
         <div class="surface p-4">
-          <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/50">Heatmap des positions sur l’heure</p>
+          <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/50">{t("radarScope.heatmap_positions_over_hour")}</p>
           <Heat state={state} ents={ents} range={range} />
         </div>
         <details class="surface p-4" open data-testid="radar-help">
-          <summary class="cursor-pointer font-semibold">Comment lire ces données</summary>
+          <summary class="cursor-pointer font-semibold">{t("radarScope.how_read_data")}</summary>
           <ul class="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-sm text-base-content/75">
-            <li>Le LD2451 ne voit que ce qui bouge : une personne ou une voiture immobile disparaît du plan au bout du délai sans cible.</li>
-            <li>La distance est en mètres depuis le radar (en bas du plan), la vitesse en km/h.</li>
-            <li>Un angle négatif signifie que la cible est à gauche du radar, un angle positif à droite ; 0° est droit devant.</li>
-            <li>Orange : la cible approche. Bleu : elle s’éloigne. La flèche grandit avec la vitesse.</li>
-            <li>Un passage = une cible suivie sans interruption ; son sens vient de l’évolution de la distance.</li>
+            <li>{t("radarScope.ld2451_only_sees_what_moves")}</li>
+            <li>{t("radarScope.distance_meters_from_radar_bottom")}</li>
+            <li>{t("radarScope.negative_angle_means_target_left")}</li>
+            <li>{t("radarScope.orange_target_approaching_blue_moving")}</li>
+            <li>{t("radarScope.pass_one_target_tracked_without")}</li>
           </ul>
         </details>
       </div>

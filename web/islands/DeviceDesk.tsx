@@ -21,6 +21,7 @@ import { chartSeries } from "../lib/device-chart";
 import { YamlUpdateBanner } from "./YamlUpdateBanner";
 import { Troubleshoot } from "./Troubleshoot";
 import { HomeAssistantPanel } from "./HomeAssistantPanel";
+import { t, intlLocale } from "../i18n";
 
 interface DeskItem {
   at: string;
@@ -86,14 +87,14 @@ type Tab = "live" | "donnees" | "plan" | "logs" | "reglages" | "schema" | "yaml"
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "live", label: "Live" },
-  { id: "donnees", label: "Données" },
-  { id: "plan", label: "Banc" },
+  { id: "donnees", label: t("deviceDesk.data") },
+  { id: "plan", label: t("deviceDesk.bench") },
   { id: "logs", label: "Logs" },
-  { id: "reglages", label: "Réglages" },
-  { id: "schema", label: "Schéma" },
+  { id: "reglages", label: t("common.settings") },
+  { id: "schema", label: t("common.wiring") },
   { id: "yaml", label: "YAML" },
   { id: "flash", label: "Flash" },
-  { id: "depannage", label: "Dépannage" },
+  { id: "depannage", label: t("common.troubleshooting") },
 ];
 
 function profileLabel(id: string): string {
@@ -127,13 +128,13 @@ function initialTab(): Tab {
 }
 
 function relativeSeen(value: string | null): string {
-  if (!value) return "Jamais vu";
+  if (!value) return t("deviceDesk.never_seen");
   const ms = Date.now() - Date.parse(value);
-  if (!Number.isFinite(ms) || ms < 0) return "Vu récemment";
-  if (ms < 60_000) return "À l’instant";
-  if (ms < 3_600_000) return `Il y a ${Math.floor(ms / 60_000)} min`;
-  if (ms < 86_400_000) return `Il y a ${Math.floor(ms / 3_600_000)} h`;
-  return `Il y a ${Math.floor(ms / 86_400_000)} j`;
+  if (!Number.isFinite(ms) || ms < 0) return t("common.seen_recently");
+  if (ms < 60_000) return t("deviceDesk.just_now");
+  if (ms < 3_600_000) return t("deviceDesk.min_ago", { p0: Math.floor(ms / 60_000) });
+  if (ms < 86_400_000) return t("deviceDesk.h_ago", { p0: Math.floor(ms / 3_600_000) });
+  return t("deviceDesk.d_ago", { p0: Math.floor(ms / 86_400_000) });
 }
 
 type ChartLike = { data: { labels: unknown[]; datasets: { data: unknown[] }[] }; update: (mode?: string) => void; destroy: () => void };
@@ -173,14 +174,14 @@ function SparkCanvas({ points }: { points: { at: number; value: number }[] }) {
   function draw() {
     const chart = chartRef.current;
     if (!chart) return;
-    chart.data.labels = points.map((p) => new Date(p.at).toLocaleTimeString("fr-FR"));
+    chart.data.labels = points.map((p) => new Date(p.at).toLocaleTimeString(intlLocale()));
     chart.data.datasets[0].data = points.map((p) => p.value);
     chart.update("none");
   }
 
   useEffect(draw, [points]);
 
-  if (!enough) return <p class="text-sm text-base-content/55">Pas assez de mesures sur la dernière heure pour une courbe.</p>;
+  if (!enough) return <p class="text-sm text-base-content/55">{t("deviceDesk.not_enough_readings_last_hour")}</p>;
   return (
     <div class="device-chart">
       <canvas ref={canvasRef} aria-hidden="true" />
@@ -220,13 +221,13 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
   useEffect(() => {
     if (guard.loading || guard.denied) return;
     if (!id) {
-      setError("Appareil introuvable.");
+      setError(t("deviceDesk.device_not_found"));
       return;
     }
     let stopped = false;
     void load()
       .catch((err) => {
-        if (!stopped) setError(err instanceof Error ? err.message : "Appareil introuvable.");
+        if (!stopped) setError(err instanceof Error ? err.message : t("deviceDesk.device_not_found"));
       });
     void apiJson<Project[]>("/api/projects")
       .then((list) => {
@@ -283,9 +284,9 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
         method: "POST",
         body: JSON.stringify({ cmd, ...extra }),
       });
-      setMsg(`Commande ${cmd} envoyée, avec le jeton appareil.`);
+      setMsg(t("deviceDesk.command_sent_device_token", { cmd }));
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : "Commande refusée.");
+      setMsg(err instanceof Error ? err.message : t("common.command_refused"));
     } finally {
       setBusy("");
     }
@@ -297,7 +298,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
     try {
       setMsg(await probeUsbDevice());
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : "Test USB impossible.");
+      setMsg(err instanceof Error ? err.message : t("deviceDesk.usb_test_failed"));
     } finally {
       setBusy("");
     }
@@ -313,9 +314,9 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
         method: "POST",
         body: JSON.stringify({ origin: loc?.origin || "", chip: desk.chip }),
       });
-      setMsg(result.warning || (result.ok === false ? "Courtier MQTT indisponible : OTA non envoyé." : "OTA envoyé : la carte télécharge le firmware puis redémarre (1 à 2 min)."));
+      setMsg(result.warning || (result.ok === false ? t("deviceDesk.mqtt_broker_unavailable_ota_not") : t("deviceDesk.ota_sent_board_downloads_firmware")));
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : "OTA réservé à l’admin, ou carte hors ligne.");
+      setMsg(err instanceof Error ? err.message : t("deviceDesk.ota_admin_only_board_offline"));
     } finally {
       setBusy("");
     }
@@ -333,7 +334,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       setMsg(label);
       await load();
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : "Enregistrement impossible.");
+      setMsg(err instanceof Error ? err.message : t("common.couldn_t_save"));
     } finally {
       setBusy("");
     }
@@ -341,20 +342,20 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
 
   async function remove() {
     if (!desk) return;
-    if (!confirm(`Supprimer ${desk.name} ?`)) return;
+    if (!confirm(t("deviceDesk.delete", { name: desk.name }))) return;
     setBusy("delete");
     try {
       await apiJson(`/api/devices/${encodeURIComponent(desk.id)}`, { method: "DELETE" });
       browserLocation()?.assign("/appareils");
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : "Suppression impossible.");
+      setMsg(err instanceof Error ? err.message : t("common.couldn_t_delete"));
       setBusy("");
     }
   }
 
-  if (guard.loading) return <Loading label="Ouverture de l’appareil…" />;
+  if (guard.loading) return <Loading label={t("deviceDesk.opening_device")} />;
   if (guard.denied) return <Locked space="flotte" />;
-  if (!desk && !error) return <Loading label="Lecture de la fiche…" />;
+  if (!desk && !error) return <Loading label={t("deviceDesk.loading_device_page")} />;
 
   const board = boardOf(desk?.chip || "");
 
@@ -363,14 +364,14 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       <Banner message={error} />
       <div class="flex flex-wrap items-center justify-between gap-3">
         <a class="text-sm text-primary" href="/appareils">
-          ← Appareils
+          {t("deviceDesk.devices")}
         </a>
         {desk ? (
           <div class="flex flex-wrap gap-2">
             <span class={`status-pill ${desk.online || (isEsphome && native.state.status === "prêt") ? "status-pill-ok" : "status-pill-bad"}`}>
-              {desk.online || (isEsphome && native.state.status === "prêt") ? "En ligne" : "Hors ligne"}
+              {desk.online || (isEsphome && native.state.status === "prêt") ? t("common.online") : t("deviceDesk.offline")}
             </span>
-            <span class="status-pill status-pill-neutral">{isEsphome && native.state.status === "prêt" ? "API native en direct" : relativeSeen(desk.lastSeenAt)}</span>
+            <span class="status-pill status-pill-neutral">{isEsphome && native.state.status === "prêt" ? t("deviceDesk.native_api_live") : relativeSeen(desk.lastSeenAt)}</span>
           </div>
         ) : null}
       </div>
@@ -378,7 +379,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
         <div>
           <h2 class="font-display text-2xl font-bold">{desk.name}</h2>
           <p class="text-sm text-base-content/60">
-            {desk.deviceKey} · {profileLabel(desk.profile)} · firmware {desk.fwVersion || "—"}
+            {t("deviceDesk.firmware", { deviceKey: desk.deviceKey, p1: profileLabel(desk.profile), p2: desk.fwVersion || "—" })}
           </p>
         </div>
       ) : null}
@@ -421,15 +422,15 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
             onYamlChanged={() => load().catch(() => undefined)}
           />
         ) : (
-          <div class="surface p-5 text-sm text-base-content/70">Le dépannage en direct s’appuie sur l’API native ESPHome : migrez d’abord cet appareil (onglet Flash).</div>
+          <div class="surface p-5 text-sm text-base-content/70">{t("deviceDesk.live_troubleshooting_relies_esphome_nati")}</div>
         )
       ) : null}
 
       {desk && !isEsphome && ["live", "donnees", "reglages"].includes(tab) ? (
         <div class="surface flex flex-wrap items-center justify-between gap-2 p-3 text-sm" data-testid="migrate-banner">
-          <span>Firmware maison (MQTT) : ces onglets sont propres à ce firmware. Sous ESPHome, ils sont générés depuis les entités de la carte.</span>
+          <span>{t("deviceDesk.home_made_firmware_mqtt_these")}</span>
           <button class="btn btn-primary btn-sm rounded-xl" type="button" onClick={() => openTab("flash")}>
-            Migrer vers ESPHome
+            {t("common.migrate_esphome")}
           </button>
         </div>
       ) : null}
@@ -448,7 +449,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
         <div class="flex flex-col gap-3">
           <div class="surface p-4">
             <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/45">
-              {series ? `${series.key}${series.unit ? ` (${series.unit})` : ""} · dernière heure` : "Mesures"}
+              {series ? t("deviceDesk.last_hour", { key: series.key, p1: series.unit ? ` (${series.unit})` : "" }) : t("deviceDesk.readings")}
             </p>
             <SparkCanvas points={series?.points || []} />
           </div>
@@ -468,7 +469,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
                 </div>
               ))}
           </div>
-          {desk.items.length === 0 ? <p class="text-sm text-base-content/55">Aucune mesure MQTT pour l’instant.</p> : null}
+          {desk.items.length === 0 ? <p class="text-sm text-base-content/55">{t("deviceDesk.no_mqtt_readings_yet")}</p> : null}
           <div class="flex flex-wrap gap-2">
             <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("ping")}>
               <Radio size={16} aria-hidden="true" /> {busy === "ping" ? "…" : "Ping"}
@@ -477,7 +478,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
               <Power size={16} aria-hidden="true" /> {busy === "reboot" ? "…" : "Reboot"}
             </button>
             <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void testUsb()}>
-              {busy === "usb" ? "Lecture USB…" : "Tester en USB"}
+              {busy === "usb" ? t("deviceDesk.reading_usb") : t("deviceDesk.test_over_usb")}
             </button>
           </div>
         </div>
@@ -486,19 +487,19 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       {desk && !isEsphome && tab === "plan" ? (
         <div class="flex flex-col gap-3">
           <section class="surface p-4">
-            <p class="page-kicker">Banc d’essai</p>
-            <h3 class="font-display text-xl font-bold">Tester {profileLabel(desk.profile)}</h3>
+            <p class="page-kicker">{t("deviceDesk.test_bench")}</p>
+            <h3 class="font-display text-xl font-bold">{t("common.test")} {profileLabel(desk.profile)}</h3>
             <p class="mt-1 text-sm text-base-content/65">
-              Les boutons publient sur {desk.cmdTopic}. La carte n’accepte la commande que si son jeton flashé correspond.
+              {t("deviceDesk.buttons_publish_board_only_accepts", { cmdTopic: desk.cmdTopic })}
             </p>
             <div class="mt-3 flex flex-wrap gap-2">
               <button class="btn btn-primary min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("ping")}>Ping</button>
-              <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("read")}>Lire maintenant</button>
+              <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("read")}>{t("deviceDesk.read_now")}</button>
               <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("reboot")}>Reboot</button>
               {desk.profile === "actuator" ? (
                 <>
-                  <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("on")}>Sortie ON</button>
-                  <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("off")}>Sortie OFF</button>
+                  <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("on")}>{t("deviceDesk.output")}</button>
+                  <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("off")}>{t("deviceDesk.output_off")}</button>
                 </>
               ) : null}
             </div>
@@ -511,16 +512,16 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
               </div>
             ))}
           </div>
-          {desk.items.length === 0 ? <p class="text-sm text-base-content/55">Aucune mesure à afficher. Un ping ou une lecture remplira le banc.</p> : null}
+          {desk.items.length === 0 ? <p class="text-sm text-base-content/55">{t("deviceDesk.nothing_show_yet_ping_read")}</p> : null}
           {desk.profile === "radar" || desk.profile === "radar2450" ? <RadarMap points={pointsFromTelemetry(desk.items)} legacy /> : null}
           {desk.profile === "radar" ? (
             <section class="surface p-4">
-              <p class="page-kicker">Configuration LD2451</p>
-              <h3 class="font-display text-xl font-bold">Profil de détection</h3>
-              <p class="mt-1 text-sm text-base-content/65">Réappliquer le profil présence humaine (portée 10m, 2 directions, vitesse min 0).</p>
+              <p class="page-kicker">{t("deviceDesk.ld2451_configuration")}</p>
+              <h3 class="font-display text-xl font-bold">{t("deviceDesk.detection_profile")}</h3>
+              <p class="mt-1 text-sm text-base-content/65">{t("deviceDesk.reapply_human_presence_profile_10")}</p>
               <div class="mt-3">
                 <button class="btn btn-primary min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void runCmd("radarconfig", { profile: "human_presence" })}>
-                  Appliquer le profil
+                  {t("deviceDesk.apply_profile")}
                 </button>
               </div>
             </section>
@@ -533,16 +534,16 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
           <table class="w-full text-left text-sm">
             <thead class="text-xs uppercase text-base-content/45">
               <tr>
-                <th class="px-2 py-2">Quand</th>
+                <th class="px-2 py-2">{t("deviceDesk.when")}</th>
                 <th class="px-2 py-2">Type</th>
-                <th class="px-2 py-2">Clé</th>
-                <th class="px-2 py-2">Valeur</th>
+                <th class="px-2 py-2">{t("deviceDesk.key")}</th>
+                <th class="px-2 py-2">{t("deviceDesk.value")}</th>
               </tr>
             </thead>
             <tbody>
               {desk.items.map((row, index) => (
                 <tr key={`${row.at}-${index}`} class="border-t border-base-300/70">
-                  <td class="px-2 py-2 whitespace-nowrap">{new Date(row.at).toLocaleString("fr-FR")}</td>
+                  <td class="px-2 py-2 whitespace-nowrap">{new Date(row.at).toLocaleString(intlLocale())}</td>
                   <td class="px-2 py-2">{row.kind}</td>
                   <td class="px-2 py-2">{row.key}</td>
                   <td class="px-2 py-2">{row.value == null ? "—" : `${row.value}${row.unit ? ` ${row.unit}` : ""}`}</td>
@@ -550,27 +551,27 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
               ))}
             </tbody>
           </table>
-          {desk.items.length === 0 ? <p class="p-2 text-sm text-base-content/55">Journal vide.</p> : null}
+          {desk.items.length === 0 ? <p class="p-2 text-sm text-base-content/55">{t("deviceDesk.log_empty")}</p> : null}
         </div>
       ) : null}
 
       {desk && tab === "reglages" ? (
         <div class="surface flex flex-col gap-3 p-4">
           <label class="flex flex-col gap-1 text-sm">
-            Nom
+            {t("common.name")}
             <input class="input input-bordered min-h-11 rounded-2xl" value={name} onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />
           </label>
-          <button class="btn btn-primary min-h-11 w-fit rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void saveSettings({ name }, "Nom enregistré.")}>
-            Enregistrer le nom
+          <button class="btn btn-primary min-h-11 w-fit rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void saveSettings({ name }, t("deviceDesk.name_saved"))}>
+            {t("deviceDesk.save_name")}
           </button>
           <label class="flex flex-col gap-1 text-sm">
-            Espace
+            {t("common.space")}
             <select
               class="select select-bordered min-h-11 rounded-2xl"
               value={desk.projectId || ""}
-              onChange={(e) => void saveSettings({ projectId: (e.currentTarget as HTMLSelectElement).value }, "Espace mis à jour.")}
+              onChange={(e) => void saveSettings({ projectId: (e.currentTarget as HTMLSelectElement).value }, t("deviceDesk.space_updated"))}
             >
-              <option value="">Sans projet</option>
+              <option value="">{t("deviceDesk.no_project")}</option>
               {projects.map((project) => (
                 <option key={project.id} value={project.id}>
                   {project.name}
@@ -581,7 +582,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
           <section class="mt-2 flex flex-col gap-3 border-t border-base-300/70 pt-3">
             <p class="page-kicker">Communication</p>
             <label class="flex flex-col gap-1 text-sm">
-              Adresse locale (IP ou URL)
+              {t("deviceDesk.local_address_ip_url")}
               <input
                 class="input input-bordered min-h-11 rounded-2xl"
                 placeholder="http://192.168.1.42"
@@ -590,17 +591,16 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
               />
             </label>
             <div class="flex flex-wrap gap-2">
-              <button class="btn btn-primary min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void saveSettings({ localUrl }, "Adresse locale enregistrée.")}>
-                Enregistrer l’adresse
+              <button class="btn btn-primary min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void saveSettings({ localUrl }, t("deviceDesk.local_address_saved"))}>
+                {t("deviceDesk.save_address")}
               </button>
-              {localUrl ? <a class="btn btn-ghost min-h-11 rounded-2xl" href={localUrl} target="_blank" rel="noreferrer">Ouvrir</a> : null}
+              {localUrl ? <a class="btn btn-ghost min-h-11 rounded-2xl" href={localUrl} target="_blank" rel="noreferrer">{t("deviceDesk.open")}</a> : null}
             </div>
             <p class="text-sm text-base-content/65">
-              MQTT {desk.mqttHost || "défaut plateforme"} · {desk.topic}
-              {desk.wifi?.ssid ? ` · Wi‑Fi ${desk.wifi.ssid}` : ""}
+              {t("deviceDesk.mqtt", { p0: desk.mqttHost || t("deviceDesk.platform_default"), topic: desk.topic, p2: desk.wifi?.ssid ? ` · Wi‑Fi ${desk.wifi.ssid}` : "" })}
             </p>
             <label class="flex flex-col gap-1 text-sm">
-              Jeton appareil
+              {t("deviceDesk.device_token")}
               <div class="flex gap-2">
                 <input
                   class="input input-bordered min-h-11 flex-1 rounded-2xl font-mono text-xs"
@@ -613,26 +613,26 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
                   type="button"
                   onClick={() => setShowToken(!showToken)}
                 >
-                  {showToken ? "Masquer" : "Voir"}
+                  {showToken ? t("deviceDesk.hide") : t("common.show")}
                 </button>
                 <button
                   class="btn btn-ghost min-h-11 rounded-2xl"
                   type="button"
                   onClick={() => void navigator.clipboard.writeText(desk.deviceToken || "")}
                 >
-                  Copier
+                  {t("common.copy")}
                 </button>
               </div>
             </label>
             <p class="text-xs text-base-content/55">
-              Chaque commande MQTT porte ce jeton. La carte ne l’applique qu’après un flash USB qui l’embarque.
+              {t("deviceDesk.every_mqtt_command_carries_token")}
             </p>
-            <button class="btn btn-ghost min-h-11 w-fit rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void saveSettings({ rotateToken: true }, "Nouveau jeton. Reflashez la carte pour l’activer.")}>
-              Régénérer le jeton
+            <button class="btn btn-ghost min-h-11 w-fit rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void saveSettings({ rotateToken: true }, t("deviceDesk.new_token_reflash_board_activate"))}>
+              {t("deviceDesk.regenerate_token")}
             </button>
           </section>
           <button class="btn btn-ghost min-h-11 w-fit rounded-2xl text-error" type="button" disabled={busy !== ""} onClick={() => void remove()}>
-            <Trash2 size={16} aria-hidden="true" /> {busy === "delete" ? "…" : "Supprimer l’appareil"}
+            <Trash2 size={16} aria-hidden="true" /> {busy === "delete" ? "…" : t("deviceDesk.delete_device")}
           </button>
         </div>
       ) : null}
@@ -641,26 +641,26 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
         <div class="flex flex-col gap-4">
           <section class="surface p-4">
             <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h3 class="font-display text-xl font-bold">Schéma de câblage</h3>
+              <h3 class="font-display text-xl font-bold">{t("deviceDesk.wiring_diagram")}</h3>
               <a class="btn btn-ghost btn-sm rounded-xl" href={`/appareils/flash?device=${encodeURIComponent(desk.id)}`}>
-                Modifier dans l’assistant
+                {t("deviceDesk.edit_wizard")}
               </a>
             </div>
             {schemaModules > 0 ? (
               <>
                 <p class="mb-3 text-sm text-base-content/65">
-                  Dérivé du YAML ESPHome de l’appareil{desk.yamlVersion ? ` (version ${desk.yamlVersion})` : ""}. Modifiez le YAML pour changer le schéma.
+                  {t("deviceDesk.derived_from_device_esphome_yaml", { p0: desk.yamlVersion ? ` (version ${desk.yamlVersion})` : "" })}
                 </p>
                 <ComponentWiringSchema board={board} componentIds={[]} yaml={desk.esphomeYaml} />
               </>
             ) : (
               <div class="flex flex-col items-start gap-3">
                 <p class="text-sm text-base-content/65">
-                  Aucun périphérique dans le YAML de cet appareil : ajoutez-en un depuis l’onglet YAML ou l’assistant.
+                  {t("deviceDesk.no_peripherals_device_yaml_add")}
                 </p>
                 <div class="w-full max-w-xs">
                   <LiveTile
-                    title="Ajouter un composant"
+                    title={t("deviceDesk.add_component")}
                     icon={<Plus size={32} />}
                     variant="add"
                     href={`/appareils/fiche/?id=${encodeURIComponent(desk.id)}&onglet=yaml`}
@@ -672,7 +672,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
 
           {desk.bus.length > 0 ? (
             <section class="surface p-4">
-              <h3 class="font-display text-lg font-bold mb-2">Nœuds détectés</h3>
+              <h3 class="font-display text-lg font-bold mb-2">{t("deviceDesk.detected_nodes")}</h3>
               <ul class="space-y-2">
                 {desk.bus.map((node) => (
                   <li key={`${node.bus}-${node.address}`} class="rounded-xl bg-base-200/70 px-3 py-2 font-mono text-sm">
@@ -686,7 +686,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
           
           {desk.gpioMap && Object.keys(desk.gpioMap).length > 0 ? (
             <details class="surface p-4">
-              <summary class="cursor-pointer font-medium text-sm">Configuration GPIO (JSON)</summary>
+              <summary class="cursor-pointer font-medium text-sm">{t("deviceDesk.gpio_configuration_json")}</summary>
               <pre class="mt-2 overflow-x-auto rounded-xl bg-base-200 p-3 text-xs">{JSON.stringify(desk.gpioMap, null, 2)}</pre>
             </details>
           ) : null}
@@ -698,20 +698,20 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
           {!isEsphome ? (
             <div class="surface flex flex-wrap items-center justify-between gap-3 p-4">
               <div class="text-sm">
-                <p class="font-semibold">Cet appareil tourne encore sur le firmware maison DevForge.</p>
-                <p class="text-base-content/65">Le YAML ESPHome ci-dessous est sa configuration cible : migrez pour qu’il devienne le firmware réel.</p>
+                <p class="font-semibold">{t("deviceDesk.device_still_runs_devforge_home")}</p>
+                <p class="text-base-content/65">{t("deviceDesk.esphome_yaml_below_its_target")}</p>
               </div>
               <button class="btn btn-primary btn-sm rounded-xl" type="button" onClick={() => openTab("flash")}>
-                Migrer vers ESPHome
+                {t("common.migrate_esphome")}
               </button>
             </div>
           ) : null}
           {desk.esphomeYaml ? (
             <div class="flex flex-wrap items-center gap-2 text-sm">
               <a class="btn btn-ghost btn-sm rounded-xl" href={`/api/devices/${encodeURIComponent(desk.id)}/yaml/export.zip`} download>
-                Télécharger YAML + composants (.zip)
+                {t("deviceDesk.download_yaml_components_zip")}
               </a>
-              <span class="text-base-content/55">Utilisable avec ESPHome n’importe où : composants maison en local (./components), sans GitHub.</span>
+              <span class="text-base-content/55">{t("deviceDesk.works_esphome_anywhere_custom_components")}</span>
             </div>
           ) : null}
           {desk.esphomeYaml ? (
@@ -727,12 +727,12 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
               onChange={(next) => setDraftYaml(next)}
               mode="esphome"
               initialYaml={desk.esphomeYaml}
-              title={`YAML ESPHome de l’appareil${desk.yamlVersion ? ` · v${desk.yamlVersion}` : ""}`}
-              description="Source unique de l’appareil : schéma, live et réglages en sont dérivés. Chaque enregistrement crée une version ; compilez et flashez depuis l’onglet Flash."
+              title={t("deviceDesk.device_esphome_yaml", { p0: desk.yamlVersion ? ` · v${desk.yamlVersion}` : "" })}
+              description={t("deviceDesk.device_single_source_truth_wiring")}
               fileName={`${desk.deviceKey}.yaml`}
-              applyLabel="Enregistrer le YAML"
+              applyLabel={t("deviceDesk.save_yaml")}
               onApply={async (newYaml) => {
-                await saveSettings({ meta: { esphomeYaml: newYaml } }, "YAML ESPHome enregistré (nouvelle version).");
+                await saveSettings({ meta: { esphomeYaml: newYaml } }, t("deviceDesk.esphome_yaml_saved_new_version"));
                 setDraftYaml(null);
               }}
             />
@@ -740,9 +740,9 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
           {desk.yamlVersion ? <YamlHistory deviceId={desk.id} current={desk.yamlVersion} onRestored={load} /> : null}
           {!desk.esphomeYaml ? (
             <div class="surface p-5 text-sm text-base-content/70">
-              Aucun YAML ESPHome n’est encore enregistré pour cet appareil.{" "}
+              {t("deviceDesk.no_esphome_yaml_saved_device")}{" "}
               <a class="link" href={`/appareils/flash?device=${encodeURIComponent(desk.id)}&etape=yaml`}>
-                Le générer avec l’assistant
+                {t("deviceDesk.generate_wizard")}
               </a>
               .
             </div>
@@ -759,14 +759,14 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       ) : null}
       {desk && tab === "flash" && isEsphome && desk.migratedToEsphome ? (
         <p class="text-sm text-base-content/65">
-          Migré vers ESPHome le {new Date(desk.migratedToEsphome).toLocaleString("fr-FR")}.{" "}
+          {t("deviceDesk.migrated_esphome", { p0: new Date(desk.migratedToEsphome).toLocaleString(intlLocale()) })}{" "}
           <button
             class="link"
             type="button"
             disabled={busy !== ""}
-            onClick={() => void saveSettings({ meta: { firmware: "dfesp", migratedToEsphome: null } }, "Retour au chemin MQTT du firmware maison.")}
+            onClick={() => void saveSettings({ meta: { firmware: "dfesp", migratedToEsphome: null } }, t("deviceDesk.back_home_made_firmware_mqtt"))}
           >
-            La carte est restée sous le firmware maison ? Revenir au chemin MQTT
+            {t("deviceDesk.board_stayed_home_made_firmware")}
           </button>
         </p>
       ) : null}
@@ -779,13 +779,13 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
                   <Activity size={18} aria-hidden="true" />
                 </span>
                 <div class="record-tile-meta">
-                  <span class="record-tile-title">Compiler puis flasher</span>
-                  <span class="record-tile-hint">ESPHome · USB ou OTA</span>
+                  <span class="record-tile-title">{t("common.build_then_flash")}</span>
+                  <span class="record-tile-hint">{t("deviceDesk.esphome_usb_ota")}</span>
                 </div>
               </div>
-              <p class="text-sm text-base-content/70">Ouvre l’assistant sur cet appareil : YAML, compilation avec logs, puis flash.</p>
+              <p class="text-sm text-base-content/70">{t("deviceDesk.opens_wizard_device_yaml_build")}</p>
             </div>
-            <span class="quick-btn quick-btn-primary">Ouvrir</span>
+            <span class="quick-btn quick-btn-primary">{t("deviceDesk.open")}</span>
           </a>
           {isEsphome ? null : (
           <div class="record-tile">
@@ -795,14 +795,14 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
                   <RefreshCw size={18} aria-hidden="true" />
                 </span>
                 <div class="record-tile-meta">
-                  <span class="record-tile-title">Mettre à jour le firmware maison (ancien)</span>
-                  <span class="record-tile-hint">OTA par MQTT · firmware actuel {desk.fwVersion || "—"}</span>
+                  <span class="record-tile-title">{t("deviceDesk.update_home_made_firmware_legacy")}</span>
+                  <span class="record-tile-hint">{t("deviceDesk.ota_over_mqtt_current_firmware")} {desk.fwVersion || "—"}</span>
                 </div>
               </div>
-              <p class="text-sm text-base-content/70">La carte télécharge le dernier firmware maison servi par le serveur, puis redémarre (admin).</p>
+              <p class="text-sm text-base-content/70">{t("deviceDesk.board_downloads_latest_home_made")}</p>
             </div>
             <button class="quick-btn quick-btn-ghost" type="button" disabled={busy !== ""} onClick={() => void runOta()}>
-              {busy === "ota" ? "…" : "Demander un OTA"}
+              {busy === "ota" ? "…" : t("deviceDesk.request_ota")}
             </button>
           </div>
           )}

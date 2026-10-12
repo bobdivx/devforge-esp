@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 export type HostOs = "windows" | "mac" | "linux" | "android" | "ios" | "unknown";
 
 export type DriverChip = "cp210x" | "ch340" | "ftdi" | "espressif" | "prolific" | "unknown";
@@ -30,7 +31,7 @@ const VENDOR_MAP: Array<{ vendorId: number; chip: DriverChip; name: string }> = 
   { vendorId: 0x10c4, chip: "cp210x", name: "Silicon Labs CP210x" },
   { vendorId: 0x1a86, chip: "ch340", name: "WCH CH340 / CH9102" },
   { vendorId: 0x0403, chip: "ftdi", name: "FTDI" },
-  { vendorId: 0x303a, chip: "espressif", name: "Espressif USB natif" },
+  { vendorId: 0x303a, chip: "espressif", name: t("espDrivers.espressif_native_usb") },
   { vendorId: 0x067b, chip: "prolific", name: "Prolific" },
   { vendorId: 0x1b4f, chip: "unknown", name: "SparkFun" },
   { vendorId: 0x2341, chip: "unknown", name: "Arduino" },
@@ -43,18 +44,18 @@ export const DRIVER_PACKAGES: DriverPackage[] = [
   {
     chip: "cp210x",
     name: "Silicon Labs CP210x",
-    blurb: "Courant sur beaucoup d’ESP32 DevKit.",
+    blurb: t("espDrivers.common_many_esp32_devkits"),
     links: {
       windows: {
-        label: "Installer CP210x (Windows)",
+        label: t("espDrivers.install_cp210x_windows"),
         href: "https://www.silabs.com/documents/public/software/CP210x_Windows_Drivers.zip",
       },
       mac: {
-        label: "Installer CP210x (macOS)",
+        label: t("espDrivers.install_cp210x_macos"),
         href: "https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers",
       },
       linux: {
-        label: "Module noyau cp210x (souvent déjà présent)",
+        label: t("espDrivers.cp210x_kernel_module_often_already"),
         href: "https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers",
       },
     },
@@ -62,18 +63,18 @@ export const DRIVER_PACKAGES: DriverPackage[] = [
   {
     chip: "ch340",
     name: "WCH CH340 / CH9102",
-    blurb: "Très fréquent sur NodeMCU / clones économiques.",
+    blurb: t("espDrivers.very_common_nodemcu_budget_clones"),
     links: {
       windows: {
-        label: "Télécharger CH341SER (Windows)",
+        label: t("espDrivers.download_ch341ser_windows"),
         href: "https://www.wch-ic.com/downloads/CH341SER_EXE.html",
       },
       mac: {
-        label: "Télécharger CH34x (macOS)",
+        label: t("espDrivers.download_ch34x_macos"),
         href: "https://www.wch-ic.com/downloads/CH341SER_MAC_ZIP.html",
       },
       linux: {
-        label: "Module ch341 (souvent déjà présent)",
+        label: t("espDrivers.ch341_module_often_already_there"),
         href: "https://www.wch-ic.com/downloads/CH341SER_LINUX_ZIP.html",
       },
     },
@@ -81,28 +82,28 @@ export const DRIVER_PACKAGES: DriverPackage[] = [
   {
     chip: "ftdi",
     name: "FTDI VCP",
-    blurb: "Certaines cartes de développement haut de gamme.",
+    blurb: t("espDrivers.some_high_end_dev_boards"),
     links: {
-      windows: { label: "Drivers FTDI (Windows)", href: "https://ftdichip.com/drivers/vcp-drivers/" },
-      mac: { label: "Drivers FTDI (macOS)", href: "https://ftdichip.com/drivers/vcp-drivers/" },
-      linux: { label: "Module ftdi_sio", href: "https://ftdichip.com/drivers/vcp-drivers/" },
+      windows: { label: t("espDrivers.ftdi_drivers_windows"), href: "https://ftdichip.com/drivers/vcp-drivers/" },
+      mac: { label: t("espDrivers.ftdi_drivers_macos"), href: "https://ftdichip.com/drivers/vcp-drivers/" },
+      linux: { label: t("espDrivers.ftdi_sio_module"), href: "https://ftdichip.com/drivers/vcp-drivers/" },
     },
   },
   {
     chip: "espressif",
     name: "USB Espressif (S2 / S3 / C3…)",
-    blurb: "USB intégré : en général aucun driver à installer.",
+    blurb: t("espDrivers.built_usb_usually_no_driver"),
     links: {
       windows: {
-        label: "Si besoin : USB driver Espressif",
+        label: t("espDrivers.if_needed_espressif_usb_driver"),
         href: "https://dl.espressif.com/dl/idf-driver/idf-driver-esp32-usb-jtag-2021.zip",
       },
       mac: {
-        label: "Souvent rien à installer sur macOS",
+        label: t("espDrivers.usually_nothing_install_macos"),
         href: "https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/get-started/establish-serial-connection.html",
       },
       linux: {
-        label: "Règles udev Espressif",
+        label: t("espDrivers.espressif_udev_rules"),
         href: "https://docs.espressif.com/projects/esp-idf/en/latest/esp32/get-started/establish-serial-connection.html",
       },
     },
@@ -132,12 +133,12 @@ export function osLabel(os: HostOs): string {
     case "ios":
       return "iOS";
     default:
-      return "cet ordinateur";
+      return t("espDrivers.this_computer");
   }
 }
 
 export function chipFromVendor(vendorId?: number): { chip: DriverChip; name: string } {
-  if (vendorId == null) return { chip: "unknown", name: "Port série USB" };
+  if (vendorId == null) return { chip: "unknown", name: t("espDrivers.usb_serial_port") };
   const found = VENDOR_MAP.find((item) => item.vendorId === vendorId);
   return found ? { chip: found.chip, name: found.name } : { chip: "unknown", name: `USB 0x${vendorId.toString(16)}` };
 }
@@ -152,13 +153,13 @@ export function packagesForOs(os: HostOs): Array<DriverPackage & { link?: { labe
 
 export function serialSupported(): { ok: true } | SerialProbeFail {
   if (typeof window === "undefined") {
-    return { ok: false, reason: "unsupported", message: "Ouverture impossible hors navigateur." };
+    return { ok: false, reason: "unsupported", message: t("espDrivers.can_t_open_outside_browser") };
   }
   if (!window.isSecureContext) {
     return {
       ok: false,
       reason: "secure-context",
-      message: "Le flash USB demande une page sécurisée (HTTPS).",
+      message: t("espDrivers.usb_flashing_needs_secure_page"),
     };
   }
   const serial = (navigator as Navigator & { serial?: unknown }).serial;
@@ -166,7 +167,7 @@ export function serialSupported(): { ok: true } | SerialProbeFail {
     return {
       ok: false,
       reason: "unsupported",
-      message: "Utilisez Chrome ou Edge sur un ordinateur pour le flash USB.",
+      message: t("espDrivers.use_chrome_edge_computer_usb"),
     };
   }
   return { ok: true };
@@ -214,29 +215,29 @@ export async function probeSerialPort(): Promise<SerialProbeResult> {
         ok: false,
         reason: "cancelled",
         message:
-          "Aucun port série reconnu. Branchez la carte, installez le driver USB si besoin, puis réessayez.",
+          t("espDrivers.no_serial_port_recognized_plug"),
       };
     }
     return {
       ok: false,
       reason: "error",
-      message: err instanceof Error ? err.message : "Vérification du port impossible.",
+      message: err instanceof Error ? err.message : t("espDrivers.couldn_t_check_port"),
     };
   }
 }
 
 export function driverHint(chip: DriverChip, os: HostOs): string {
   if (chip === "espressif") {
-    return "USB Espressif détecté : en général rien à installer.";
+    return t("espDrivers.espressif_usb_detected_usually_nothing");
   }
   if (os === "linux") {
-    return "Sous Linux le driver est souvent déjà dans le noyau. Si le port manque, vérifiez les règles udev et le groupe dialout.";
+    return t("espDrivers.linux_driver_often_already_kernel");
   }
   if (os === "mac" && chip === "ch340") {
-    return "Sur macOS, le CH340 demande souvent l’installateur WCH, puis un redémarrage.";
+    return t("espDrivers.macos_ch340_often_needs_wch");
   }
   if (os === "windows") {
-    return "Sous Windows, installez le driver puis rebranchez l’USB avant de revérifier.";
+    return t("espDrivers.windows_install_driver_then_plug");
   }
-  return "Installez le driver correspondant, rebranchez la carte, puis revérifiez.";
+  return t("espDrivers.install_matching_driver_plug_board");
 }

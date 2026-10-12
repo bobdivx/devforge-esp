@@ -1,29 +1,20 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
+import { t } from "../i18n";
 ---
 
-<BaseLayout
-  title="Page introuvable"
-  kicker="404"
-  lede="Cette page n'existe pas ou a été déplacée."
->
+<BaseLayout titleKey="pages.notFound.title" kicker="404" ledeKey="pages.notFound.lede">
   <div class="surface flex flex-col gap-6 p-6 max-w-2xl">
     <div class="flex items-center gap-4">
       <span class="text-6xl font-display font-bold text-base-content/20">404</span>
       <div>
-        <h2 class="font-display text-2xl font-bold">Page introuvable</h2>
-        <p class="text-sm text-base-content/65 mt-1">
-          L'adresse demandée n'existe pas ou a été déplacée.
-        </p>
+        <h2 class="font-display text-2xl font-bold" data-i18n="pages.notFound.title">{t("pages.notFound.title")}</h2>
+        <p class="text-sm text-base-content/65 mt-1" data-i18n="pages.notFound.body">{t("pages.notFound.body")}</p>
       </div>
     </div>
     <div class="flex gap-3">
-      <a class="btn btn-primary min-h-11 rounded-2xl" href="/accueil">
-        Accueil
-      </a>
-      <a class="btn btn-ghost min-h-11 rounded-2xl" href="/appareils">
-        Appareils
-      </a>
+      <a class="btn btn-primary min-h-11 rounded-2xl" href="/accueil" data-i18n="nav.home">{t("nav.home")}</a>
+      <a class="btn btn-ghost min-h-11 rounded-2xl" href="/appareils" data-i18n="nav.devices">{t("nav.devices")}</a>
       <a class="btn btn-ghost min-h-11 rounded-2xl" href="/lab">
         Lab
       </a>

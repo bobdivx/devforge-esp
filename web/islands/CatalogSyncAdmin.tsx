@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import { t } from "../i18n";
 
 export default function CatalogSyncAdmin() {
   const [syncing, setSyncing] = useState(false);
@@ -17,11 +18,11 @@ export default function CatalogSyncAdmin() {
 
       if (!response.ok) {
         const data = await response.json();
-        throw new Error(data.error || "Erreur lors de la synchronisation");
+        throw new Error(data.error || t("catalogSyncAdmin.sync_error"));
       }
 
       const data = await response.json();
-      setMessage(data.message || "Synchronisation démarrée");
+      setMessage(data.message || t("catalogSyncAdmin.sync_started"));
       
       // Attendre un peu puis rafraîchir les stats
       setTimeout(() => {
@@ -37,9 +38,9 @@ export default function CatalogSyncAdmin() {
   return (
     <div class="card bg-base-100 shadow-lg">
       <div class="card-body">
-        <h2 class="card-title">📚 Catalogue ESPHome</h2>
+        <h2 class="card-title">{t("common.esphome_catalog")}</h2>
         <p class="text-sm opacity-70">
-          Synchroniser les appareils depuis github.com/esphome/esphome-devices
+          {t("catalogSyncAdmin.sync_devices_from_github_com")}
         </p>
 
         {message && (
@@ -56,7 +57,7 @@ export default function CatalogSyncAdmin() {
 
         <div class="card-actions justify-end">
           <a href="/catalogue" class="btn btn-ghost">
-            Voir le catalogue
+            {t("catalogSyncAdmin.view_catalog")}
           </a>
           <button
             class="btn btn-primary"
@@ -66,10 +67,10 @@ export default function CatalogSyncAdmin() {
             {syncing ? (
               <>
                 <span class="loading loading-spinner"></span>
-                Synchronisation...
+                {t("catalogSyncAdmin.syncing")}
               </>
             ) : (
-              <>🔄 Synchroniser</>
+              <>{t("catalogSyncAdmin.sync")}</>
             )}
           </button>
         </div>

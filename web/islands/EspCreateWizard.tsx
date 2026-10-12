@@ -54,19 +54,20 @@ import { YamlComponentsPanel } from "./YamlComponentsPanel";
 import { EsphomeComponentPicker } from "./EsphomeComponentPicker";
 import { choices, insertComponent, loadReference, type Reference } from "../lib/esphome-components";
 import { Banner, Field, Loading, Locked, useGuard } from "./Spaces";
+import { t } from "../i18n";
 
 type StepId = "name" | "board" | "purpose" | "hardware" | "wiring" | "network" | "yaml" | "flash" | "done";
 
 const STEPS: { id: StepId; title: string }[] = [
-  { id: "name", title: "Nom" },
-  { id: "board", title: "Carte" },
-  { id: "purpose", title: "Usage" },
-  { id: "hardware", title: "Matériel" },
-  { id: "wiring", title: "Câblage" },
+  { id: "name", title: t("common.name") },
+  { id: "board", title: t("common.board") },
+  { id: "purpose", title: t("espCreateWizard.use") },
+  { id: "hardware", title: t("espCreateWizard.hardware") },
+  { id: "wiring", title: t("common.wiring_2") },
   { id: "network", title: "Wi‑Fi" },
   { id: "yaml", title: "YAML" },
   { id: "flash", title: "Flash" },
-  { id: "done", title: "Prêt" },
+  { id: "done", title: t("common.ready") },
 ];
 
 const TOTAL_STEPS = STEPS.length;
@@ -190,7 +191,7 @@ export function EspCreateWizard() {
     const dups: string[] = [];
     for (const slot of slots) {
       const value = resolvedPins[slot.key];
-      if (seen.has(value)) dups.push(`GPIO${value} : ${seen.get(value)} et ${slot.label}`);
+      if (seen.has(value)) dups.push(t("espCreateWizard.gpio", { value, p1: seen.get(value), label: slot.label }));
       else seen.set(value, slot.label);
     }
     return dups;
@@ -210,7 +211,7 @@ export function EspCreateWizard() {
       });
     } catch (err) {
       setWifiError(
-        `Impossible de charger les réseaux Wi‑Fi enregistrés : ${err instanceof Error ? err.message : "erreur inconnue"}.`,
+        t("espCreateWizard.couldn_t_load_saved_wi", { p0: err instanceof Error ? err.message : t("espCreateWizard.unknown_error") }),
       );
       setWifiChoice((current) => current || "other");
     } finally {
@@ -236,7 +237,7 @@ export function EspCreateWizard() {
       .then((data) => {
         const found = normalizeDeviceList<Device>(data).find((item) => item.id === existingId);
         if (!found) {
-          setError("Appareil introuvable : un nouvel appareil sera créé.");
+          setError(t("espCreateWizard.device_not_found_new_device"));
           void loadWifiNetworks("");
           return;
         }
@@ -295,7 +296,7 @@ export function EspCreateWizard() {
           .catch(() => undefined);
       })
       .catch((err) => {
-        setError(err instanceof Error ? err.message : "Lecture de l’appareil impossible.");
+        setError(err instanceof Error ? err.message : t("espCreateWizard.couldn_t_read_device"));
         void loadWifiNetworks("");
       });
   }, [guard.loading, guard.denied]);
@@ -344,7 +345,7 @@ export function EspCreateWizard() {
   async function ensureDevice(): Promise<Device> {
     if (device) return device;
     const body = JSON.stringify({
-      name: deviceName.trim() || "Mon ESP",
+      name: deviceName.trim() || t("espCreateWizard.my_esp"),
       profile,
       chip: board === "ESP8266" ? "esp8266" : "esp32",
       // Tuile « + » de /prod ou /lab : l'appareil est créé dans ce stage.
@@ -382,7 +383,7 @@ export function EspCreateWizard() {
       });
       setDevice(saved);
     } catch (err) {
-      setError(`Enregistrement de la configuration impossible : ${err instanceof Error ? err.message : "erreur"}`);
+      setError(t("espCreateWizard.couldn_t_save_configuration", { p0: err instanceof Error ? err.message : t("espCreateWizard.error") }));
     }
   }
 
@@ -393,7 +394,7 @@ export function EspCreateWizard() {
 
   function buildYaml(target: Device | null = device): string {
     let text = generateEsphomeYaml({
-      name: deviceName.trim() || target?.name || "Mon ESP",
+      name: deviceName.trim() || target?.name || t("espCreateWizard.my_esp"),
       deviceKey: target?.deviceKey || deviceName || "devforge-esp",
       board,
       componentIds,
@@ -431,7 +432,7 @@ export function EspCreateWizard() {
       }
       go("yaml");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Création de l’appareil impossible.");
+      setError(err instanceof Error ? err.message : t("espCreateWizard.couldn_t_create_device"));
     } finally {
       setBusy(false);
     }
@@ -451,11 +452,11 @@ export function EspCreateWizard() {
   async function compileFirmware() {
     const errors = validateEsphomeYaml(yaml);
     if (errors.length) {
-      setError(`YAML invalide : ${errors[0]}`);
+      setError(t("espCreateWizard.invalid_yaml", { p0: errors[0] }));
       return;
     }
     if (wifiChoice === "other" && !manualSsid.trim()) {
-      setError("Indiquez le SSID du réseau ou choisissez un réseau enregistré.");
+      setError(t("espCreateWizard.enter_network_ssid_pick_saved"));
       return;
     }
     setError(null);
@@ -476,10 +477,10 @@ export function EspCreateWizard() {
   function finishEsphome(mode: "usb" | "ota") {
     setDoneMessage(
       mode === "ota"
-        ? "Firmware ESPHome envoyé en OTA. La carte redémarre puis réapparaît dans Appareils."
+        ? t("espCreateWizard.esphome_firmware_sent_over_ota")
         : wifiChoice === "portal"
-          ? "Firmware ESPHome flashé. Connectez-vous au Wi‑Fi « … Setup » ouvert par la carte pour choisir le réseau."
-          : "Firmware ESPHome flashé. La carte rejoint le Wi‑Fi et envoie son heartbeat à DevForge.",
+          ? t("espCreateWizard.esphome_firmware_flashed_join_setup")
+          : t("espCreateWizard.esphome_firmware_flashed_board_joins"),
     );
     // Le panneau de flash affiche lui-même la fin (succès, « en ligne », Ouvrir le Live) : on reste sur cette étape.
     setProgress(100);
@@ -504,7 +505,7 @@ export function EspCreateWizard() {
         setChipName(detected.name);
         const options = pinOptions(detected.family);
         if (!options.some((p) => p.gpio === gpio)) setGpio(options[0]?.gpio ?? 4);
-        setStatus(`${detected.name} détectée`);
+        setStatus(t("espCreateWizard.detected_2", { name: detected.name }));
       } else {
         setChipName(null);
         setError(detected.message);
@@ -518,13 +519,13 @@ export function EspCreateWizard() {
   /** Option secondaire : firmware DevForge précompilé, réglages envoyés par le port série après le flash. */
   async function runQuickFlash() {
     if (wifiChoice === "other" && !manualSsid.trim()) {
-      setError("Indiquez le SSID du réseau ou choisissez un réseau enregistré.");
+      setError(t("espCreateWizard.enter_network_ssid_pick_saved"));
       return;
     }
     setBusy(true);
     setError(null);
     setProgress(null);
-    setStatus("Préparation…");
+    setStatus(t("common.getting_ready"));
     try {
       const current = await ensureDevice();
       await persistSetup(yaml || undefined);
@@ -561,12 +562,12 @@ export function EspCreateWizard() {
       );
 
       if (heard.length) {
-        setDallas(heard.map((address, i) => ({ address, label: `Sonde ${i + 1}` })));
+        setDallas(heard.map((address, i) => ({ address, label: t("espCreateWizard.probe", { p0: i + 1 }) })));
         try {
           await apiJson(`/api/admin/devices/${encodeURIComponent(current.id)}/bus`, {
             method: "PUT",
             body: JSON.stringify({
-              nodes: heard.map((address, index) => ({ bus: "dallas", address, label: `Sonde ${index + 1}`, position: index })),
+              nodes: heard.map((address, index) => ({ bus: "dallas", address, label: t("espCreateWizard.probe", { p0: index + 1 }), position: index })),
             }),
           });
         } catch {
@@ -577,15 +578,15 @@ export function EspCreateWizard() {
       await markFirmware(current.id, "dfesp");
       setDoneMessage(
         heard.length
-          ? `${heard.length} sonde(s) détectée(s). Votre ESP est en ligne bientôt.`
+          ? t("espCreateWizard.detected_your_esp_will_online", { length: heard.length })
           : ssid
-            ? "Flash terminé. La carte rejoint le Wi‑Fi."
-            : `Flash terminé. Ouvrez le Wi‑Fi ${portalName(current.deviceKey)} pour configurer le réseau.`,
+            ? t("espCreateWizard.flash_done_board_joining_wi")
+            : t("espCreateWizard.flash_done_open_wi_fi", { p0: portalName(current.deviceKey) }),
       );
       setProgress(100);
       go("done");
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Flash impossible.";
+      const message = err instanceof Error ? err.message : t("espCreateWizard.flash_failed");
       setError(message);
       setStatus(message);
     } finally {
@@ -593,7 +594,7 @@ export function EspCreateWizard() {
     }
   }
 
-  if (guard.loading) return <Loading label="Chargement…" />;
+  if (guard.loading) return <Loading label={t("common.loading")} />;
   if (guard.denied) return <Locked space="flotte" />;
 
   const selectedComponents = peripheralIds(componentIds)
@@ -602,18 +603,18 @@ export function EspCreateWizard() {
   const selectedNetwork = wifiNetworks.find((n) => n.id === wifiChoice) || null;
   const wifiSummary =
     wifiChoice === "portal"
-      ? "Portail captif"
+      ? t("espCreateWizard.captive_portal")
       : wifiChoice === "other"
         ? manualSsid.trim()
-          ? `Autre réseau : ${manualSsid.trim()}`
-          : "Autre réseau (SSID à saisir)"
+          ? t("espCreateWizard.other_network_2", { p0: manualSsid.trim() })
+          : t("espCreateWizard.other_network_ssid_enter")
         : selectedNetwork
-          ? `${selectedNetwork.ssid} (enregistré dans Admin)`
+          ? t("espCreateWizard.saved_admin", { ssid: selectedNetwork.ssid })
           : "—";
 
   return (
     <div class="esp-wizard">
-      <nav class="flash-wizard__steps" aria-label="Étapes">
+      <nav class="flash-wizard__steps" aria-label={t("common.steps")}>
         {STEPS.map((item, index) => {
           const state = index < stepIndex ? "is-done" : index === stepIndex ? "is-active" : "";
           return (
@@ -641,13 +642,13 @@ export function EspCreateWizard() {
 
       {step === "name" ? (
         <section class="wizard-panel surface p-5 sm:p-6" key="name">
-          <p class="page-kicker">Étape {stepNumber("name")} · {TOTAL_STEPS}</p>
-          <h2 class="font-display text-2xl font-bold sm:text-3xl">Comment s’appelle cet ESP ?</h2>
-          <p class="mt-2 text-sm text-base-content/65">Un nom clair pour le retrouver dans le lab.</p>
-          <Field label="Nom">
+          <p class="page-kicker">{t("espCreateWizard.step", { p0: stepNumber("name") })} {TOTAL_STEPS}</p>
+          <h2 class="font-display text-2xl font-bold sm:text-3xl">{t("espCreateWizard.what_should_we_call_esp")}</h2>
+          <p class="mt-2 text-sm text-base-content/65">{t("espCreateWizard.clear_name_so_you_can")}</p>
+          <Field label={t("common.name")}>
             <input
               class="input input-bordered mt-4 min-h-12 w-full rounded-2xl text-base"
-              placeholder="Ex. Sonde frigo atelier"
+              placeholder={t("espCreateWizard.e_g_workshop_fridge_probe")}
               value={deviceName}
               autoFocus
               onInput={(e) => setDeviceName((e.currentTarget as HTMLInputElement).value)}
@@ -659,7 +660,7 @@ export function EspCreateWizard() {
               type="button"
               onClick={() => go("board")}
             >
-              Continuer
+              {t("common.continue")}
               <ChevronRight size={18} aria-hidden="true" />
             </button>
           </div>
@@ -668,10 +669,10 @@ export function EspCreateWizard() {
 
       {step === "board" ? (
         <section class="wizard-panel surface p-5 sm:p-6" key="board">
-          <p class="page-kicker">Étape {stepNumber("board")} · {TOTAL_STEPS}</p>
-          <h2 class="font-display text-2xl font-bold sm:text-3xl">Quelle carte utilisez-vous ?</h2>
+          <p class="page-kicker">{t("espCreateWizard.step", { p0: stepNumber("board") })} {TOTAL_STEPS}</p>
+          <h2 class="font-display text-2xl font-bold sm:text-3xl">{t("espCreateWizard.which_board_are_you_using")}</h2>
           <p class="mt-2 text-sm text-base-content/65">
-            Branchez l’USB puis détectez, ou choisissez à la main. Machine : {osLabel(hostOs)}.
+            {t("espCreateWizard.plug_usb_detect_pick_by", { p0: osLabel(hostOs) })}
           </p>
 
           {!serialOk.ok ? (
@@ -682,7 +683,7 @@ export function EspCreateWizard() {
 
           {chipName ? (
             <p class="mt-3 rounded-2xl border border-success/25 bg-success/10 px-3 py-2 text-sm text-success">
-              Détectée : {chipName}
+              {t("espCreateWizard.detected", { chipName })}
             </p>
           ) : null}
 
@@ -714,7 +715,7 @@ export function EspCreateWizard() {
           <div class="mt-5 flex flex-wrap gap-2">
             <button class="btn btn-ghost min-h-12 rounded-2xl" type="button" onClick={() => go("name")}>
               <ChevronLeft size={18} aria-hidden="true" />
-              Retour
+              {t("common.back")}
             </button>
             <button
               class="btn btn-outline min-h-12 rounded-2xl"
@@ -727,10 +728,10 @@ export function EspCreateWizard() {
               ) : (
                 <RefreshCw size={18} aria-hidden="true" />
               )}
-              {usbOk ? "Redétecter" : "Détecter via USB"}
+              {usbOk ? t("espCreateWizard.detect_again") : t("common.detect_over_usb")}
             </button>
             <button class="btn btn-primary min-h-12 rounded-2xl px-6" type="button" disabled={!boardChosen} onClick={() => go("purpose")}>
-              Continuer
+              {t("common.continue")}
               <ChevronRight size={18} aria-hidden="true" />
             </button>
           </div>
@@ -739,9 +740,9 @@ export function EspCreateWizard() {
 
       {step === "purpose" ? (
         <section class="wizard-panel surface p-5 sm:p-6" key="purpose">
-          <p class="page-kicker">Étape {stepNumber("purpose")} · {TOTAL_STEPS}</p>
-          <h2 class="font-display text-2xl font-bold sm:text-3xl">À quoi va servir cet ESP ?</h2>
-          <p class="mt-2 text-sm text-base-content/65">Choisissez un usage — on prépare le matériel et le schéma.</p>
+          <p class="page-kicker">{t("espCreateWizard.step", { p0: stepNumber("purpose") })} {TOTAL_STEPS}</p>
+          <h2 class="font-display text-2xl font-bold sm:text-3xl">{t("espCreateWizard.what_will_esp_do")}</h2>
+          <p class="mt-2 text-sm text-base-content/65">{t("espCreateWizard.pick_use_we_ll_prepare")}</p>
           <div class="mt-4 tile-grid">
             {ESP_PURPOSES.map((purpose) => {
               const active = purposeId === purpose.id;
@@ -766,7 +767,7 @@ export function EspCreateWizard() {
                     <p class="text-sm text-base-content/70">{purpose.detail}</p>
                   </div>
                   <span class={`quick-btn ${active ? "quick-btn-primary" : "quick-btn-ghost"}`}>
-                    {active ? "Sélectionné" : "Choisir"}
+                    {active ? t("common.selected") : t("espCreateWizard.choose")}
                   </span>
                 </button>
               );
@@ -775,7 +776,7 @@ export function EspCreateWizard() {
           <div class="mt-5 flex flex-wrap gap-2">
             <button class="btn btn-ghost min-h-12 rounded-2xl" type="button" onClick={() => go("board")}>
               <ChevronLeft size={18} aria-hidden="true" />
-              Retour
+              {t("common.back")}
             </button>
             <button
               class="btn btn-primary min-h-12 rounded-2xl px-6"
@@ -783,7 +784,7 @@ export function EspCreateWizard() {
               disabled={!purposeId}
               onClick={() => go(purposeId === "custom" ? "hardware" : "wiring")}
             >
-              Continuer
+              {t("common.continue")}
               <ChevronRight size={18} aria-hidden="true" />
             </button>
           </div>
@@ -792,21 +793,21 @@ export function EspCreateWizard() {
 
       {step === "hardware" ? (
         <section class="wizard-panel surface p-5 sm:p-6" key="hardware">
-          <p class="page-kicker">Étape {stepNumber("hardware")} · {TOTAL_STEPS}</p>
-          <h2 class="font-display text-2xl font-bold sm:text-3xl">Matériel à prévoir</h2>
-          <p class="mt-2 mb-4 text-sm text-base-content/65">Ajoutez ou retirez des composants.</p>
-          <p class="mb-2 text-sm font-semibold">Conseillés (fiches DevForge)</p>
+          <p class="page-kicker">{t("espCreateWizard.step", { p0: stepNumber("hardware") })} {TOTAL_STEPS}</p>
+          <h2 class="font-display text-2xl font-bold sm:text-3xl">{t("espCreateWizard.hardware_you_ll_need")}</h2>
+          <p class="mt-2 mb-4 text-sm text-base-content/65">{t("espCreateWizard.add_remove_components")}</p>
+          <p class="mb-2 text-sm font-semibold">{t("espCreateWizard.recommended_devforge_guides")}</p>
           <ComponentPicker board={board} selected={componentIds} onChange={applyComponents} compact hideInfra />
           <details class="mt-5 rounded-2xl border border-base-300 p-4" open={extras.length > 0}>
             <summary class="cursor-pointer text-sm font-semibold">
-              Tous les composants ESPHome{extras.length ? ` · ${extras.length} choisi${extras.length > 1 ? "s" : ""}` : ""}
+              {t("espCreateWizard.all_esphome_components", { p0: extras.length ? ` · ${extras.length} choisi${extras.length > 1 ? "s" : ""}` : "" })}
             </summary>
             <p class="mt-2 mb-3 text-xs text-base-content/60">
-              Chaque composant choisi ajoute son bloc au YAML, avec des broches libres suggérées (contraintes ESP32 / ESP8266).
+              {t("espCreateWizard.each_component_you_pick_adds")}
             </p>
             <EsphomeComponentPicker
               selected={extras}
-              title="Référentiel ESPHome officiel"
+              title={t("espCreateWizard.official_esphome_reference")}
               onPick={(c) => {
                 setExtras((list) => (list.includes(c.key) ? list.filter((k) => k !== c.key) : [...list, c.key]));
                 setYamlDirty(false);
@@ -816,10 +817,10 @@ export function EspCreateWizard() {
           <div class="mt-5 flex flex-wrap gap-2">
             <button class="btn btn-ghost min-h-12 rounded-2xl" type="button" onClick={() => go("purpose")}>
               <ChevronLeft size={18} aria-hidden="true" />
-              Retour
+              {t("common.back")}
             </button>
             <button class="btn btn-primary min-h-12 rounded-2xl px-6" type="button" onClick={() => go("wiring")}>
-              Voir le câblage
+              {t("common.see_wiring")}
               <ChevronRight size={18} aria-hidden="true" />
             </button>
           </div>
@@ -828,14 +829,14 @@ export function EspCreateWizard() {
 
       {step === "wiring" ? (
         <section class="wizard-panel surface p-5 sm:p-6" key="wiring">
-          <p class="page-kicker">Étape {stepNumber("wiring")} · {TOTAL_STEPS}</p>
-          <h2 class="font-display text-2xl font-bold sm:text-3xl">Branchez comme ceci</h2>
+          <p class="page-kicker">{t("espCreateWizard.step", { p0: stepNumber("wiring") })} {TOTAL_STEPS}</p>
+          <h2 class="font-display text-2xl font-bold sm:text-3xl">{t("espCreateWizard.wire_like")}</h2>
           <p class="mt-2 mb-4 text-sm text-base-content/65">
-            Suivez le schéma ({board}). Les broches restent modifiables à l’étape YAML.
+            {t("espCreateWizard.follow_diagram_pins_can_still", { board })}
           </p>
           <WiringGuide board={board} componentIds={componentIds} pins={resolvedPins} />
           {needsDallas ? (
-            <Field label="Broche DATA">
+            <Field label={t("espCreateWizard.data_pin")}>
               <select
                 class="select select-bordered mt-2 min-h-12 w-full rounded-2xl"
                 value={gpio}
@@ -861,10 +862,10 @@ export function EspCreateWizard() {
               onClick={() => go(purposeId === "custom" ? "hardware" : "purpose")}
             >
               <ChevronLeft size={18} aria-hidden="true" />
-              Retour
+              {t("common.back")}
             </button>
             <button class="btn btn-outline min-h-12 rounded-2xl" type="button" onClick={() => go("hardware")}>
-              Modifier le matériel
+              {t("espCreateWizard.change_hardware")}
             </button>
             <button
               class="btn btn-primary min-h-12 rounded-2xl px-6"
@@ -874,7 +875,7 @@ export function EspCreateWizard() {
                 go("network");
               }}
             >
-              Câblage OK
+              {t("common.wiring_done")}
               <ChevronRight size={18} aria-hidden="true" />
             </button>
           </div>
@@ -883,11 +884,10 @@ export function EspCreateWizard() {
 
       {step === "network" ? (
         <section class="wizard-panel surface p-5 sm:p-6" key="network">
-          <p class="page-kicker">Étape {stepNumber("network")} · {TOTAL_STEPS}</p>
-          <h2 class="font-display text-2xl font-bold sm:text-3xl">Quel Wi‑Fi pour cet ESP ?</h2>
+          <p class="page-kicker">{t("espCreateWizard.step", { p0: stepNumber("network") })} {TOTAL_STEPS}</p>
+          <h2 class="font-display text-2xl font-bold sm:text-3xl">{t("espCreateWizard.which_wi_fi_esp")}</h2>
           <p class="mt-2 text-sm text-base-content/65">
-            Réseaux enregistrés dans Admin → Wi‑Fi. Le mot de passe reste sur le serveur : il n’est utilisé qu’au moment de
-            compiler ou de provisionner cet appareil.
+            {t("espCreateWizard.networks_saved_admin_wi_fi")}
           </p>
 
           {wifiError ? (
@@ -895,14 +895,14 @@ export function EspCreateWizard() {
               <span class="flex-1">{wifiError}</span>
               <button class="btn btn-sm btn-outline rounded-xl" type="button" onClick={() => void loadWifiNetworks()}>
                 <RefreshCw size={14} aria-hidden="true" />
-                Réessayer
+                {t("common.try_again")}
               </button>
             </div>
           ) : null}
 
           {wifiLoading ? (
             <p class="mt-4 text-sm text-base-content/60">
-              <span class="loading loading-spinner loading-sm" /> Chargement des réseaux…
+              <span class="loading loading-spinner loading-sm" /> {t("espCreateWizard.loading_networks")}
             </p>
           ) : null}
 
@@ -925,14 +925,13 @@ export function EspCreateWizard() {
                       <div class="record-tile-meta">
                         <span class="record-tile-title">{network.ssid}</span>
                         <span class="record-tile-hint">
-                          Priorité {network.priority}
-                          {index === 0 ? " · par défaut" : ""}
+                          {t("espCreateWizard.priority", { priority: network.priority, p1: index === 0 ? t("espCreateWizard.default") : "" })}
                         </span>
                       </div>
                     </div>
-                    <p class="text-sm text-base-content/70">Mot de passe chiffré côté serveur.</p>
+                    <p class="text-sm text-base-content/70">{t("espCreateWizard.password_encrypted_server")}</p>
                   </div>
-                  <span class={`quick-btn ${active ? "quick-btn-primary" : "quick-btn-ghost"}`}>{active ? "Sélectionné" : "Choisir"}</span>
+                  <span class={`quick-btn ${active ? "quick-btn-primary" : "quick-btn-ghost"}`}>{active ? t("common.selected") : t("espCreateWizard.choose")}</span>
                 </button>
               );
             })}
@@ -949,14 +948,14 @@ export function EspCreateWizard() {
                     <Plus size={18} aria-hidden="true" />
                   </span>
                   <div class="record-tile-meta">
-                    <span class="record-tile-title">Autre réseau</span>
-                    <span class="record-tile-hint">Saisie manuelle</span>
+                    <span class="record-tile-title">{t("espCreateWizard.other_network")}</span>
+                    <span class="record-tile-hint">{t("espCreateWizard.enter_manually")}</span>
                   </div>
                 </div>
-                <p class="text-sm text-base-content/70">SSID et mot de passe utilisés pour ce flash uniquement.</p>
+                <p class="text-sm text-base-content/70">{t("espCreateWizard.ssid_password_used_flash_only")}</p>
               </div>
               <span class={`quick-btn ${wifiChoice === "other" ? "quick-btn-primary" : "quick-btn-ghost"}`}>
-                {wifiChoice === "other" ? "Sélectionné" : "Choisir"}
+                {wifiChoice === "other" ? t("common.selected") : t("espCreateWizard.choose")}
               </span>
             </button>
 
@@ -972,27 +971,27 @@ export function EspCreateWizard() {
                     <Router size={18} aria-hidden="true" />
                   </span>
                   <div class="record-tile-meta">
-                    <span class="record-tile-title">Portail captif</span>
-                    <span class="record-tile-hint">Réseau choisi sur place</span>
+                    <span class="record-tile-title">{t("espCreateWizard.captive_portal")}</span>
+                    <span class="record-tile-hint">{t("espCreateWizard.network_chosen_site")}</span>
                   </div>
                 </div>
-                <p class="text-sm text-base-content/70">La carte ouvre son propre Wi‑Fi pour qu’on lui indique le réseau.</p>
+                <p class="text-sm text-base-content/70">{t("espCreateWizard.board_opens_its_own_wi")}</p>
               </div>
               <span class={`quick-btn ${wifiChoice === "portal" ? "quick-btn-primary" : "quick-btn-ghost"}`}>
-                {wifiChoice === "portal" ? "Sélectionné" : "Choisir"}
+                {wifiChoice === "portal" ? t("common.selected") : t("espCreateWizard.choose")}
               </span>
             </button>
           </div>
 
           {!wifiLoading && !wifiError && wifiNetworks.length === 0 ? (
             <p class="mt-3 rounded-2xl border border-base-300 bg-base-200/70 px-3 py-2 text-sm text-base-content/70">
-              Aucun réseau enregistré. Ajoutez-en dans <a class="link" href="/admin/wifi">Admin → Wi‑Fi</a> ou saisissez-le ici.
+              {t("espCreateWizard.no_saved_networks_add_some")} <a class="link" href="/admin/wifi">{t("espCreateWizard.admin_wi_fi")}</a> {t("espCreateWizard.enter_one_here")}
             </p>
           ) : null}
 
           {wifiChoice === "other" ? (
             <div class="mt-4 grid gap-3 sm:grid-cols-2">
-              <Field label="SSID Wi‑Fi">
+              <Field label={t("espCreateWizard.wi_fi_ssid")}>
                 <input
                   class="input input-bordered min-h-12 w-full rounded-2xl"
                   value={manualSsid}
@@ -1000,7 +999,7 @@ export function EspCreateWizard() {
                   onInput={(e) => setManualSsid((e.currentTarget as HTMLInputElement).value)}
                 />
               </Field>
-              <Field label="Mot de passe Wi‑Fi">
+              <Field label={t("espCreateWizard.wi_fi_password")}>
                 <input
                   class="input input-bordered min-h-12 w-full rounded-2xl"
                   type="password"
@@ -1015,7 +1014,7 @@ export function EspCreateWizard() {
           <div class="mt-5 flex flex-wrap gap-2">
             <button class="btn btn-ghost min-h-12 rounded-2xl" type="button" disabled={busy} onClick={() => go("wiring")}>
               <ChevronLeft size={18} aria-hidden="true" />
-              Retour
+              {t("common.back")}
             </button>
             <button
               class="btn btn-primary min-h-12 rounded-2xl px-6"
@@ -1024,7 +1023,7 @@ export function EspCreateWizard() {
               onClick={() => void openYamlStep()}
             >
               {busy ? <span class="loading loading-spinner loading-sm" /> : <FileCode size={18} aria-hidden="true" />}
-              Préparer le YAML
+              {t("espCreateWizard.prepare_yaml")}
             </button>
           </div>
         </section>
@@ -1032,16 +1031,15 @@ export function EspCreateWizard() {
 
       {step === "yaml" ? (
         <section class="wizard-panel surface p-5 sm:p-6" key="yaml">
-          <p class="page-kicker">Étape {stepNumber("yaml")} · {TOTAL_STEPS}</p>
-          <h2 class="font-display text-2xl font-bold sm:text-3xl">Configuration YAML</h2>
+          <p class="page-kicker">{t("espCreateWizard.step", { p0: stepNumber("yaml") })} {TOTAL_STEPS}</p>
+          <h2 class="font-display text-2xl font-bold sm:text-3xl">{t("common.yaml_configuration")}</h2>
           <p class="mt-2 text-sm text-base-content/65">
-            Généré depuis la carte ({board}), les composants et les broches. Modifiez, importez ou téléchargez-le : il est
-            enregistré sur l’appareil puis compilé par le serveur. Wi‑Fi : {wifiSummary}.
+            {t("espCreateWizard.generated_from_board_components_pins", { board, wifiSummary })}
           </p>
 
           {slots.length ? (
             <div class="mt-4 rounded-2xl border border-base-300 p-4">
-              <p class="mb-3 text-sm font-semibold">Broches</p>
+              <p class="mb-3 text-sm font-semibold">{t("espCreateWizard.pins")}</p>
               <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {slots.map((slot) => (
                   <Field key={slot.key} label={slot.label}>
@@ -1062,7 +1060,7 @@ export function EspCreateWizard() {
               </div>
               {uartConsumers(componentIds).map((id) => (
                 <div key={id} class="mt-3 flex flex-wrap items-end gap-3">
-                  <Field label={`${componentById(id)?.name ?? id} · débit (bauds)`}>
+                  <Field label={t("espCreateWizard.baud_rate", { p0: componentById(id)?.name ?? id })}>
                     {RADAR_BAUDS[id] ? (
                       <select
                         class="select select-bordered min-h-11 w-40 rounded-2xl font-mono"
@@ -1089,21 +1087,21 @@ export function EspCreateWizard() {
                     )}
                   </Field>
                   <button class="btn btn-outline min-h-11 rounded-2xl" type="button" onClick={() => swapUart(id)}>
-                    Inverser RX / TX
+                    {t("espCreateWizard.swap_rx_tx")}
                   </button>
                   <span class="text-xs text-base-content/55">
-                    Par défaut {defaultBaud(id)} bauds. Montage croisé ? Inversez RX et TX.
+                    {t("espCreateWizard.default_baud_crossed_wiring_swap", { p0: defaultBaud(id) })}
                   </span>
                 </div>
               ))}
               {duplicatePins.length ? (
                 <p class="mt-3 rounded-2xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
-                  Broche utilisée deux fois : {duplicatePins.join(" ; ")}
+                  {t("common.pin_used_twice", { p0: duplicatePins.join(" ; ") })}
                 </p>
               ) : null}
               {yamlDirty ? (
                 <p class="mt-3 text-xs text-base-content/60">
-                  YAML modifié à la main : cliquez « Régénérer » pour y reporter les broches.
+                  {t("espCreateWizard.yaml_edited_by_hand_click")}
                 </p>
               ) : null}
             </div>
@@ -1111,7 +1109,7 @@ export function EspCreateWizard() {
 
           <label class="mt-4 flex items-center gap-2 text-sm">
             <input type="checkbox" class="checkbox checkbox-sm" checked={heartbeat} onChange={(e) => setHeartbeat((e.currentTarget as HTMLInputElement).checked)} />
-            Signaler la présence à DevForge (heartbeat HTTPS toutes les 20 s, jeton de l’appareil en !secret)
+            {t("espCreateWizard.report_presence_devforge_https_heartbeat")}
           </label>
 
           <div class="mt-4">
@@ -1142,16 +1140,16 @@ export function EspCreateWizard() {
               onApply={async (next) => {
                 await persistSetup(next);
               }}
-              applyLabel="Enregistrer sur l’appareil"
+              applyLabel={t("espCreateWizard.save_device")}
               fileName={`${esphomeName(device?.deviceKey || deviceName)}.yaml`}
-              title="YAML ESPHome"
+              title={t("espCreateWizard.esphome_yaml")}
             />
           </div>
 
           <div class="mt-5 flex flex-wrap gap-2">
             <button class="btn btn-ghost min-h-12 rounded-2xl" type="button" onClick={() => go("network")}>
               <ChevronLeft size={18} aria-hidden="true" />
-              Retour
+              {t("common.back")}
             </button>
             <button
               class="btn btn-primary min-h-12 rounded-2xl px-6"
@@ -1162,7 +1160,7 @@ export function EspCreateWizard() {
                 go("flash");
               }}
             >
-              Compiler et flasher
+              {t("espCreateWizard.build_flash")}
               <ChevronRight size={18} aria-hidden="true" />
             </button>
           </div>
@@ -1171,11 +1169,10 @@ export function EspCreateWizard() {
 
       {step === "flash" ? (
         <section class="wizard-panel surface p-5 sm:p-6" key="flash">
-          <p class="page-kicker">Étape {stepNumber("flash")} · {TOTAL_STEPS}</p>
-          <h2 class="font-display text-2xl font-bold sm:text-3xl">Compiler puis flasher</h2>
+          <p class="page-kicker">{t("espCreateWizard.step", { p0: stepNumber("flash") })} {TOTAL_STEPS}</p>
+          <h2 class="font-display text-2xl font-bold sm:text-3xl">{t("common.build_then_flash")}</h2>
           <p class="mt-2 mb-4 text-sm text-base-content/65">
-            Le serveur compile le YAML avec ESPHome (secrets Wi‑Fi, API et OTA propres à cet appareil), puis vous flashez
-            par USB avec le manifest du job, ou en OTA si la carte est déjà sous ESPHome.
+            {t("espCreateWizard.server_builds_yaml_esphome_wi")}
           </p>
 
           <EsphomeBuildPanel
@@ -1192,38 +1189,35 @@ export function EspCreateWizard() {
             open={showQuickFlash}
             onToggle={(e) => setShowQuickFlash((e.currentTarget as HTMLDetailsElement).open)}
           >
-            <summary class="cursor-pointer text-sm font-semibold text-base-content/70">Avancé · Firmware DevForge rapide (déconseillé)</summary>
+            <summary class="cursor-pointer text-sm font-semibold text-base-content/70">{t("espCreateWizard.advanced_quick_devforge_firmware_not")}</summary>
             <p class="mt-2 rounded-xl bg-warning/15 p-3 text-sm">
-              Déconseillé pour un nouvel appareil : le firmware maison ne connaît que quelques périphériques, ignore le YAML
-              ci-dessus, et l’appareil n’aura ni API native ESPHome, ni onglets générés depuis ses entités. Gardé pour les
-              anciens appareils ; vous pourrez migrer plus tard depuis la fiche (onglet Flash).
+              {t("espCreateWizard.not_recommended_new_device_home")}
             </p>
             <p class="mt-2 text-sm text-base-content/65">
-              Flashe le firmware précompilé (dfesp) puis envoie les réglages par le port série. Le mot de passe Wi‑Fi est
-              demandé au serveur juste avant l’envoi et n’est stocké nulle part.
+              {t("espCreateWizard.flashes_prebuilt_firmware_dfesp_then")}
             </p>
             {busy || status ? (
               <>
-                <p class="mt-3 text-sm text-base-content/70">{status || "Connexion USB…"}</p>
+                <p class="mt-3 text-sm text-base-content/70">{status || t("espCreateWizard.connecting_usb")}</p>
                 <div class="flash-progress mt-2" role="progressbar" aria-valuenow={progress ?? undefined}>
                   <div
                     class={`flash-progress__bar ${progress == null ? "is-indeterminate" : ""}`}
                     style={progress == null ? undefined : { width: `${progress}%` }}
                   />
                 </div>
-                {busy ? <p class="mt-2 text-sm text-base-content/60">Ne débranchez pas l’USB.</p> : null}
+                {busy ? <p class="mt-2 text-sm text-base-content/60">{t("espCreateWizard.don_t_unplug_usb")}</p> : null}
               </>
             ) : null}
             <button class="btn btn-outline mt-3 min-h-11 rounded-2xl" type="button" disabled={busy || !serialOk.ok} onClick={() => void runQuickFlash()}>
               <Usb size={18} aria-hidden="true" />
-              Flasher quand même le firmware maison
+              {t("espCreateWizard.flash_home_made_firmware_anyway")}
             </button>
           </details>
 
           <div class="mt-5 flex flex-wrap gap-2">
             <button class="btn btn-ghost min-h-12 rounded-2xl" type="button" disabled={busy || build.busy} onClick={() => go("yaml")}>
               <ChevronLeft size={18} aria-hidden="true" />
-              Modifier le YAML
+              {t("common.edit_yaml")}
             </button>
           </div>
         </section>
@@ -1233,17 +1227,17 @@ export function EspCreateWizard() {
         <section class="wizard-panel surface p-5 sm:p-6" key="done">
           <div class="flex items-center gap-2 text-success">
             <Check size={24} aria-hidden="true" />
-            <h2 class="font-display text-2xl font-bold text-base-content">ESP prêt</h2>
+            <h2 class="font-display text-2xl font-bold text-base-content">{t("espCreateWizard.esp_ready")}</h2>
           </div>
           <p class="mt-2 text-sm text-base-content/75">{doneMessage}</p>
           {device ? <p class="mt-2 font-mono text-sm text-base-content/60">{device.deviceKey}</p> : null}
           <div class="mt-5 flex flex-wrap gap-2">
             <a class="btn btn-primary min-h-12 rounded-2xl px-6" href="/appareils">
-              Voir les appareils
+              {t("common.see_devices")}
             </a>
             {device ? (
               <a class="btn btn-outline min-h-12 rounded-2xl" href={`/appareils/fiche?id=${encodeURIComponent(device.id)}`}>
-                Ouvrir la fiche
+                {t("espCreateWizard.open_device_page")}
               </a>
             ) : null}
             <button
@@ -1263,7 +1257,7 @@ export function EspCreateWizard() {
                 go("name");
               }}
             >
-              Ajouter un autre ESP
+              {t("espCreateWizard.add_another_esp")}
             </button>
           </div>
         </section>
