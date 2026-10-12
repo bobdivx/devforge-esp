@@ -1249,6 +1249,43 @@ async function routeTurso(req, res, next) {
       return;
     }
 
+    // Relancer un job (panneau du header) : même YAML, même appareil ; Wi-Fi choisi pour l'appareil.
+    const jobRetry = path.match(/^\/api\/esphome\/compile\/([^/]+)\/retry$/);
+    if (jobRetry && method === "POST") {
+      const session = await requireFleetSession(req);
+      const { getEsphomeJob } = await import("./turso-store.mjs");
+      const job = await getEsphomeJob(decodeURIComponent(jobRetry[1]));
+      if (!job) {
+        json(res, 404, { error: "Job introuvable" });
+        return;
+      }
+      let row = null;
+      let wifiId = null;
+      if (job.device_id) {
+        row = await findDeviceRow(String(job.device_id));
+        if (row) {
+          assertDeviceAccess(session, row);
+          try {
+            const meta = row.meta ? JSON.parse(String(row.meta)) : {};
+            wifiId = typeof meta.wifiId === "string" ? meta.wifiId : null;
+          } catch {
+            /* méta illisible : réseau prioritaire */
+          }
+        }
+      }
+      const { createCompileJob } = await import("./esphome-compiler.mjs");
+      const result = await createCompileJob({
+        yamlContent: String(job.yaml_content || ""),
+        chip: String(job.chip || "esp32"),
+        deviceId: row ? String(row.id) : null,
+        userId: session.user.id,
+        deviceName: row ? String(row.name) : "devforge-device",
+        wifiId,
+      });
+      json(res, 202, { ...result, jobId: result.id });
+      return;
+    }
+
     if (path === "/api/admin/esphome/unlock" && method === "POST") {
       await requireAdmin(req);
       const { unlockCompilations } = await import("./esphome-compiler.mjs");

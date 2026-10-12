@@ -46,6 +46,7 @@ import {
   validateEsphomeYaml,
 } from "../lib/esphome-yaml";
 import { useEsphomeBuild } from "../lib/use-esphome-build";
+import { isActiveStatus, shouldResume } from "../lib/activity";
 import { ComponentPicker, WiringGuide } from "./ComponentGuide";
 import { EsphomeBuildPanel } from "./EsphomeBuildPanel";
 import { YamlEditor } from "./YamlEditor";
@@ -282,6 +283,16 @@ export function EspCreateWizard() {
         const wanted = new URL(location.href).searchParams.get("etape") as StepId | null;
         const known = restored.componentIds.some((id) => id !== "wifi" && id !== "mqtt");
         go(wanted && known && STEPS.some((s) => s.id === wanted) && wanted !== "done" ? wanted : restored.nextStep);
+        // Compilation lancée plus tôt (la quitter ne l'annule pas) : on reprend son suivi à l'étape Flash.
+        void apiJson<{ id: string; status: string; completedAt?: string | null } | null>(
+          `/api/esphome/compile/active?deviceId=${encodeURIComponent(found.id)}`,
+        )
+          .then((job) => {
+            if (!job || !shouldResume(job)) return;
+            build.resume(job.id, { chip: nextBoard === "ESP8266" ? "esp8266" : "esp32", deviceId: found.id });
+            if (isActiveStatus(job.status) || wanted === "flash") go("flash");
+          })
+          .catch(() => undefined);
       })
       .catch((err) => {
         setError(err instanceof Error ? err.message : "Lecture de l’appareil impossible.");

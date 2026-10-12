@@ -153,6 +153,8 @@ export function useEsphomeBuild(pollMs = 1500) {
       if (!jobId) throw new Error("Réponse de compilation sans identifiant.");
       active.current = jobId;
       setState((prev) => ({ ...prev, jobId, logs: [`Compilation ${jobId} en file d’attente…`] }));
+      // Le header (toutes les pages) passe tout de suite en suivi rapide.
+      window.dispatchEvent(new CustomEvent("dfesp:compile-started", { detail: { jobId } }));
       timer.current = setTimeout(() => void poll(jobId), 800);
       return jobId;
     } catch (err) {

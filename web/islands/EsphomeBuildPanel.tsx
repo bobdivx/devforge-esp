@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { BuildProgress, type ProgressView } from "./BuildProgress";
 import { COMPILE_PHASES, FLASH_PHASES, weightedProgress } from "../lib/build-progress";
 import { flashOtaFromJob, flashUsbFromJob, waitOnline, type FlashPhaseId, type FlashStep } from "../lib/esphome-flash";
+import { publishActivity } from "../lib/activity";
 import { firmwareUrl, waitingText, type BuildState } from "../lib/use-esphome-build";
 
 interface Props {
@@ -120,6 +121,34 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
   useEffect(() => {
     if (build.status === "pending") setRun(null);
   }, [build.status]);
+
+  // Header (toutes les pages) : pastille du flash USB / OTA en cours.
+  const runKey = useRef(`flash-${Date.now()}`);
+  useEffect(() => {
+    if (!run) return;
+    publishActivity({
+      id: `${runKey.current}-${run.startedAt}`,
+      kind: run.mode,
+      deviceId: build.deviceId,
+      deviceName: deviceName || null,
+      status: run.status === "running" ? "running" : run.status === "success" ? "success" : "failed",
+      progress: run.status === "success" ? 100 : run.best,
+      phase: run.detail,
+      at: Date.now(),
+    });
+  }, [run?.status, run?.phase, Math.round(run?.best ?? 0)]);
+
+  // Le flash USB tourne dans le navigateur : quitter la page l'interromprait.
+  useEffect(() => {
+    if (!run || run.mode !== "usb" || run.status !== "running" || run.phase === "online") return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "Flash USB en cours : quitter la page l’interromprait et la carte resterait sans firmware valide.";
+      return event.returnValue;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [run?.mode, run?.status, run?.phase]);
 
   const phasesFor = FLASH_PHASES.filter((p) => withOnline || p.id !== "online");
   function step(s: FlashStep) {

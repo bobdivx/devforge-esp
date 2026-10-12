@@ -509,3 +509,45 @@
 .bp-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .bp-help { border-radius: 0.9rem; padding: 0.75rem 0.85rem; background: color-mix(in oklab, #f59e0b 10%, white); color: color-mix(in oklab, #78350f 90%, black); font-size: 0.85rem; }
 .bp-help ul { margin: 0.35rem 0 0.6rem 1.1rem; list-style: disc; display: grid; gap: 0.2rem; }
+
+/* ── Pastille d'activité du header (compilation, flash USB, OTA) ── */
+.jobs-indicator { position: relative; }
+.jobs-pill {
+  display: inline-flex; align-items: center; gap: 0.4rem; height: 2.25rem; max-width: 13rem;
+  padding: 0 0.6rem 0 0.25rem; border-radius: 999px; border: 1px solid color-mix(in oklab, currentColor 14%, transparent);
+  background: color-mix(in oklab, var(--color-base-100, #fff) 85%, transparent); font-size: 0.8rem; font-weight: 600;
+  color: inherit; cursor: pointer; transition: border-color 0.2s, box-shadow 0.2s;
+}
+.jobs-pill:not(.is-active) { padding: 0 0.6rem; color: color-mix(in oklab, currentColor 60%, transparent); }
+.jobs-pill.is-active { border-color: color-mix(in oklab, var(--color-primary, #0d9488) 45%, transparent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary, #0d9488) 12%, transparent); }
+.jobs-pill:hover { border-color: var(--color-primary, #0d9488); }
+.jobs-pill__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.jobs-pill__chip { color: var(--color-primary, #0d9488); flex-shrink: 0; }
+.jobs-pill__count { display: grid; place-items: center; min-width: 1.1rem; height: 1.1rem; border-radius: 999px; background: var(--color-primary, #0d9488); color: #fff; font-size: 0.65rem; }
+.jobs-gauge { position: relative; display: grid; place-items: center; width: 1.85rem; height: 1.85rem; flex-shrink: 0; }
+.jobs-gauge svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.jobs-gauge__track { fill: none; stroke: color-mix(in oklab, currentColor 12%, transparent); stroke-width: 3; }
+.jobs-gauge__arc { fill: none; stroke: var(--color-primary, #0d9488); stroke-width: 3; stroke-linecap: round; transition: stroke-dasharray 0.6s ease; }
+.jobs-gauge__value { font-size: 0.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.jobs-gauge.is-active svg { animation: jobs-breathe 2.4s ease-in-out infinite; }
+@keyframes jobs-breathe { 50% { filter: drop-shadow(0 0 3px color-mix(in oklab, var(--color-primary, #0d9488) 70%, transparent)); } }
+.jobs-panel {
+  position: absolute; right: 0; top: calc(100% + 0.5rem); z-index: 40; width: min(22rem, calc(100vw - 1.5rem));
+  padding: 0.85rem; border-radius: 1.1rem; box-shadow: 0 18px 40px -18px rgb(0 0 0 / 0.35);
+  background: var(--color-base-100, #fff); border: 1px solid color-mix(in oklab, currentColor 10%, transparent);
+}
+.jobs-row { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.6rem; border-radius: 0.8rem; background: color-mix(in oklab, currentColor 4%, transparent); }
+.jobs-row.is-failed { background: color-mix(in oklab, var(--color-error, #dc2626) 8%, transparent); }
+.jobs-row.is-success { background: color-mix(in oklab, var(--color-success, #16a34a) 8%, transparent); }
+.jobs-row__bar { display: block; height: 4px; margin-top: 0.3rem; border-radius: 999px; background: color-mix(in oklab, currentColor 10%, transparent); overflow: hidden; }
+.jobs-row__bar > span { display: block; height: 100%; background: var(--color-primary, #0d9488); transition: width 0.6s ease; }
+@media (max-width: 639px) {
+  /* Mobile : version compacte (jauge + puce), le nom reste dans l'infobulle et le panneau. */
+  .jobs-pill { max-width: none; padding-right: 0.35rem; }
+  .jobs-pill__name { display: none; }
+  .jobs-panel { position: fixed; left: 0.75rem; right: 0.75rem; top: 3.75rem; width: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jobs-gauge.is-active svg { animation: none; }
+  .jobs-gauge__arc, .jobs-row__bar > span { transition: none; }
+}

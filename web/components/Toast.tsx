@@ -10,6 +10,8 @@ export interface Toast {
   title: string;
   message?: string;
   duration?: number;
+  /** Action principale (« Flasher », « Voir ») : lien. */
+  action?: { label: string; href: string };
 }
 
 interface ToastProps {
@@ -60,6 +62,11 @@ function ToastItem({ toast, onDismiss }: ToastProps) {
         <h3 class="font-bold">{toast.title}</h3>
         {toast.message && <p class="text-sm">{toast.message}</p>}
       </div>
+      {toast.action ? (
+        <a class="btn btn-sm rounded-xl" href={toast.action.href}>
+          {toast.action.label}
+        </a>
+      ) : null}
       <button
         onClick={() => {
           setExiting(true);
@@ -105,7 +112,8 @@ export function showToast(
   type: ToastType,
   title: string,
   message?: string,
-  duration = 4000
+  duration = 4000,
+  action?: Toast["action"],
 ) {
   const toast: Toast = {
     id: `toast-${Date.now()}-${Math.random()}`,
@@ -113,6 +121,7 @@ export function showToast(
     title,
     message,
     duration,
+    action,
   };
 
   window.dispatchEvent(new CustomEvent("toast", { detail: toast }));
