@@ -1226,7 +1226,10 @@ async function routeTurso(req, res, next) {
         args: [String(row.id)],
       });
       const job = found.rows[0];
-      json(res, 200, job ? compileJobJson(job) : null, { "cache-control": "no-store" });
+      const { compilerHealth } = await import("./esphome-compiler.mjs");
+      const { bootAt } = await compilerHealth();
+      // Job créé avant le démarrage actuel : « ancienne version de l'app ».
+      json(res, 200, job ? { ...compileJobJson(job), oldVersion: String(job.created_at || "") < bootAt } : null, { "cache-control": "no-store" });
       return;
     }
 

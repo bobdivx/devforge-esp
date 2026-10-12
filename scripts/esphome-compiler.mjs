@@ -352,6 +352,7 @@ export async function compileStatus() {
       startedAt: r.started_at ? String(r.started_at) : null,
       completedAt: r.completed_at ? String(r.completed_at) : null,
       waiting: status === "pending" ? parseJson(r.wait_json) : null,
+      oldVersion: String(r.created_at || "") < BOOT_AT,
       local: active.has(String(r.id)),
     };
   });

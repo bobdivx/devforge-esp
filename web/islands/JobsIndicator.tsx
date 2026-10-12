@@ -199,6 +199,7 @@ export function JobsIndicator() {
                       {job.status === "compiling" ? ` · ${job.progress} %` : ""}
                       {job.status === "pending" && job.waiting ? ` · derrière ${job.waiting.holderDeviceName || "une autre compilation"}` : ""}
                       {job.status === "failed" && job.error ? ` · ${job.error}` : ""}
+                      {!isActiveStatus(job.status) && job.oldVersion ? " · ancienne version de l’app" : ""}
                     </p>
                     {job.status === "compiling" ? (
                       <span class="jobs-row__bar">

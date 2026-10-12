@@ -43,14 +43,29 @@ export function statusLabel(status) {
     return "Échec";
 }
 /**
- * Au retour sur l'appareil : reprendre l'affichage du job en cours (la compilation continue
- * côté serveur quand on quitte la page), ou d'un job terminé depuis moins de 2 h (prêt à flasher).
+ * Au retour sur l'appareil : seule une compilation en cours ou en attente est reprise
+ * automatiquement (elle continue côté serveur quand on quitte la page). Un job terminé ou en
+ * échec n'est qu'un rappel discret (lastJobLine), l'action principale reste « Compiler ».
  */
-export function shouldResume(job, now = Date.now()) {
-    if (!job)
-        return false;
-    if (isActiveStatus(job.status))
-        return true;
-    const done = Date.parse(job.completedAt || "");
-    return Number.isFinite(done) && now - done < 2 * 3600_000;
+export function shouldResume(job) {
+    return Boolean(job && isActiveStatus(job.status));
+}
+export function agoText(iso, now = Date.now()) {
+    const t = Date.parse(iso || "");
+    if (!Number.isFinite(t))
+        return "";
+    const s = Math.max(0, Math.round((now - t) / 1000));
+    if (s < 60)
+        return "il y a quelques secondes";
+    if (s < 3600)
+        return `il y a ${Math.round(s / 60)} min`;
+    if (s < 86400)
+        return `il y a ${Math.round(s / 3600)} h`;
+    return `il y a ${Math.round(s / 86400)} j`;
+}
+/** « Dernière compilation : échouée il y a 43 min (ancienne version de l'app) ». */
+export function lastJobLine(job, now = Date.now()) {
+    const state = job.status === "success" ? "réussie" : "échouée";
+    const ago = agoText(job.completedAt || job.createdAt, now);
+    return `Dernière compilation : ${state}${ago ? ` ${ago}` : ""}${job.oldVersion ? " (ancienne version de l’app)" : ""}`;
 }

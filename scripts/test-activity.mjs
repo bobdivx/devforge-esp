@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Indicateur du header : polling, notifications de fin, lien de suivi, reprise au retour sur l'appareil. */
 import assert from "node:assert/strict";
-import { finishedSince, jobLink, pollDelay, shouldResume, statusLabel } from "./shared/activity.mjs";
+import { finishedSince, jobLink, lastJobLine, pollDelay, shouldResume, statusLabel } from "./shared/activity.mjs";
 
 assert.equal(pollDelay(true, false), 3000, "3 s si un job est actif");
 assert.equal(pollDelay(false, false), 30000, "30 s sinon");
@@ -20,11 +20,16 @@ assert.deepEqual(done.map((d) => [d.job.id, d.ok]), [["a", true], ["b", false]],
 assert.equal(jobLink("dev 1"), "/appareils/flash?device=dev%201&etape=flash");
 assert.equal(jobLink(null), null);
 const now = Date.parse("2026-10-12T10:00:00Z");
-assert.equal(shouldResume({ status: "compiling" }, now), true);
-assert.equal(shouldResume({ status: "pending" }, now), true);
-assert.equal(shouldResume({ status: "success", completedAt: "2026-10-12T09:00:00Z" }, now), true);
-assert.equal(shouldResume({ status: "failed", completedAt: "2026-10-12T06:00:00Z" }, now), false);
-assert.equal(shouldResume(null, now), false);
+assert.equal(shouldResume({ status: "compiling" }), true);
+assert.equal(shouldResume({ status: "pending" }), true);
+assert.equal(shouldResume({ status: "success" }), false, "un job terminé n'est jamais repris automatiquement");
+assert.equal(shouldResume({ status: "failed" }), false, "un vieux job en échec n'est pas affiché comme un nouveau blocage");
+assert.equal(shouldResume(null), false);
+assert.equal(
+  lastJobLine({ status: "failed", completedAt: "2026-10-12T09:17:00Z", oldVersion: true }, now),
+  "Dernière compilation : échouée il y a 43 min (ancienne version de l’app)",
+);
+assert.equal(lastJobLine({ status: "success", completedAt: "2026-10-12T07:00:00Z" }, now), "Dernière compilation : réussie il y a 3 h");
 assert.equal(statusLabel("pending"), "En attente");
 assert.equal(statusLabel("failed"), "Échec");
 console.log("✅ test-activity : polling, notifications, suivi et reprise");

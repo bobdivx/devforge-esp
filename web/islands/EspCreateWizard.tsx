@@ -46,7 +46,7 @@ import {
   validateEsphomeYaml,
 } from "../lib/esphome-yaml";
 import { useEsphomeBuild } from "../lib/use-esphome-build";
-import { isActiveStatus, shouldResume } from "../lib/activity";
+import { isActiveStatus, lastJobLine, shouldResume } from "../lib/activity";
 import { ComponentPicker, WiringGuide } from "./ComponentGuide";
 import { EsphomeBuildPanel } from "./EsphomeBuildPanel";
 import { YamlEditor } from "./YamlEditor";
@@ -54,6 +54,14 @@ import { YamlComponentsPanel } from "./YamlComponentsPanel";
 import { EsphomeComponentPicker } from "./EsphomeComponentPicker";
 import { choices, insertComponent, loadReference, type Reference } from "../lib/esphome-components";
 import { Banner, Field, Loading, Locked, useGuard } from "./Spaces";
+
+interface LastJob {
+  id: string;
+  status: string;
+  createdAt?: string | null;
+  completedAt?: string | null;
+  oldVersion?: boolean;
+}
 
 type StepId = "name" | "board" | "purpose" | "hardware" | "wiring" | "network" | "yaml" | "flash" | "done";
 
@@ -169,6 +177,7 @@ export function EspCreateWizard() {
   const [reference, setReference] = useState<Reference | null>(null);
   const [showQuickFlash, setShowQuickFlash] = useState(false);
   const build = useEsphomeBuild();
+  const [lastJob, setLastJob] = useState<LastJob | null>(null);
 
   const [hostOs] = useState(() => detectHostOs());
   const [probing, setProbing] = useState(false);
@@ -284,13 +293,16 @@ export function EspCreateWizard() {
         const known = restored.componentIds.some((id) => id !== "wifi" && id !== "mqtt");
         go(wanted && known && STEPS.some((s) => s.id === wanted) && wanted !== "done" ? wanted : restored.nextStep);
         // Compilation lancée plus tôt (la quitter ne l'annule pas) : on reprend son suivi à l'étape Flash.
-        void apiJson<{ id: string; status: string; completedAt?: string | null } | null>(
-          `/api/esphome/compile/active?deviceId=${encodeURIComponent(found.id)}`,
-        )
+        void apiJson<LastJob | null>(`/api/esphome/compile/active?deviceId=${encodeURIComponent(found.id)}`)
           .then((job) => {
-            if (!job || !shouldResume(job)) return;
+            if (!job) return;
+            if (!shouldResume(job)) {
+              // Terminé ou en échec : simple rappel discret, l'action principale reste « Compiler ».
+              setLastJob(job);
+              return;
+            }
             build.resume(job.id, { chip: nextBoard === "ESP8266" ? "esp8266" : "esp32", deviceId: found.id });
-            if (isActiveStatus(job.status) || wanted === "flash") go("flash");
+            if (isActiveStatus(job.status)) go("flash");
           })
           .catch(() => undefined);
       })
@@ -1178,6 +1190,25 @@ export function EspCreateWizard() {
             par USB avec le manifest du job, ou en OTA si la carte est déjà sous ESPHome.
           </p>
 
+          {lastJob && build.status === "idle" ? (
+            <p class="text-sm text-base-content/60">
+              {lastJobLine(lastJob)} ·{" "}
+              <button
+                type="button"
+                class="link link-hover"
+                onClick={() => {
+                  build.resume(lastJob.id, { chip: board === "ESP8266" ? "esp8266" : "esp32", deviceId: device?.id || null });
+                  setLastJob(null);
+                }}
+              >
+                Voir
+              </button>{" "}
+              ·{" "}
+              <button type="button" class="link link-hover" onClick={() => void compileFirmware()}>
+                Relancer
+              </button>
+            </p>
+          ) : null}
           <EsphomeBuildPanel
             build={build}
             onCompile={() => void compileFirmware()}

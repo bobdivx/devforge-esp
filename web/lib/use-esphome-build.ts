@@ -117,7 +117,8 @@ export function useEsphomeBuild(pollMs = 1500) {
         ...prev,
         status: done ? "success" : failed ? "failed" : job.status === "compiling" ? "compiling" : "pending",
         progress: done ? 100 : Math.max(prev.progress, Number(job.progress || 0)),
-        logs: job.logs ? splitLogs(job.logs) : prev.logs,
+        // Logs du job lui-même (reprise) ; sans logs (échec avant ESPHome), la cause en clair.
+        logs: job.logs ? splitLogs(job.logs) : failed && job.error ? [job.error] : prev.logs,
         error: failed ? job.error || "Erreur de compilation." : null,
         binSize: job.binSize ?? prev.binSize,
         info: job.progressInfo ?? prev.info,
@@ -167,7 +168,7 @@ export function useEsphomeBuild(pollMs = 1500) {
   function resume(jobId: string, ctx: { chip?: string | null; deviceId?: string | null } = {}) {
     stop();
     active.current = jobId;
-    setState({ ...INITIAL, chip: ctx.chip || null, deviceId: ctx.deviceId || null, jobId, status: "pending", logs: ["Reprise du suivi de la compilation…"] });
+    setState({ ...INITIAL, chip: ctx.chip || null, deviceId: ctx.deviceId || null, jobId, status: "pending", logs: [] });
     void poll(jobId);
   }
 
