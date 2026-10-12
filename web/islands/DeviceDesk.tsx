@@ -9,7 +9,8 @@ import { Banner, Loading, Locked, useGuard } from "./Spaces";
 import { LiveDesk } from "./LiveDesk";
 import { MigrateToEsphome } from "./MigrateToEsphome";
 import { EsphomeLogs, EsphomeSettings, NativeStatus, useEsphomeStream } from "./EsphomeNative";
-import { TemplatedData, TemplatedLive } from "./DeviceTemplates";
+import { TemplatedData, TemplatedLive, type FirmwareContext } from "./DeviceTemplates";
+import { expectedEntityNames } from "../lib/device-templates";
 import { YamlEditor } from "./YamlEditor";
 import { YamlHistory } from "./YamlHistory";
 import { YamlComponentsPanel } from "./YamlComponentsPanel";
@@ -215,6 +216,11 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
     const m = parseEsphomeYaml(desk.esphomeYaml);
     return [...new Set(m.components.flatMap((c) => [c.platform, c.domain]).filter(Boolean).map((x) => String(x).toLowerCase()))];
   }, [desk?.esphomeYaml]);
+  const fw = useMemo<FirmwareContext | undefined>(() => {
+    if (!desk?.esphomeYaml) return undefined;
+    const m = parseEsphomeYaml(desk.esphomeYaml);
+    return { device: { id: desk.id, chip: desk.chip, ip: desk.ip || "", wifiId: desk.wifiId }, yaml: desk.esphomeYaml, version: desk.yamlVersion ?? null, expected: expectedEntityNames(m.components) };
+  }, [desk?.id, desk?.esphomeYaml, desk?.yamlVersion, desk?.ip]);
   const schemaModules = useMemo(() => (desk?.esphomeYaml ? schemaFromModel(parseEsphomeYaml(desk.esphomeYaml)).modules.length : 0), [desk?.esphomeYaml]);
 
   async function load() {
@@ -424,9 +430,8 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
         />
       ) : null}
 
-      {desk && isEsphome && tab === "live" ? <HomeAssistantPanel deviceId={desk.id} deviceName={desk.name} compact /> : null}
-      {desk && isEsphome && tab === "live" ? <TemplatedLive state={native.state} command={native.command} platforms={platforms} /> : null}
-      {desk && isEsphome && tab === "donnees" ? <TemplatedData state={native.state} platforms={platforms} /> : null}
+      {desk && isEsphome && tab === "live" ? <TemplatedLive state={native.state} command={native.command} platforms={platforms} fw={fw} /> : null}
+      {desk && isEsphome && tab === "donnees" ? <TemplatedData state={native.state} platforms={platforms} fw={fw} /> : null}
       {desk && isEsphome && tab === "logs" ? <EsphomeLogs state={native.state} /> : null}
       {desk && isEsphome && tab === "reglages" ? <HomeAssistantPanel deviceId={desk.id} deviceName={desk.name} /> : null}
       {desk && isEsphome && tab === "reglages" ? <EsphomeSettings state={native.state} command={native.command} /> : null}

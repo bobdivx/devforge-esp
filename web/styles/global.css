@@ -608,3 +608,8 @@ input, select, textarea { max-width: 100%; min-width: 0; }
   table.table-cards td::before { content: attr(data-label); flex-shrink: 0; text-align: left; font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: color-mix(in oklab, var(--color-base-content) 50%, transparent); }
   .table-responsive table.table-cards { min-width: 0; }
 }
+/* Ligne flex qui passe à la ligne : le texte garde au moins ~180 px, l'icône ou le bouton passe dessous. */
+.flex-wrap > .flex-1 { flex: 1 1 11.25rem; }
+@media (max-width: 639px) {
+  .flex-wrap > .min-w-0:not(.shrink-0):not(svg):not(button):not(.btn) { flex-basis: auto; }
+}

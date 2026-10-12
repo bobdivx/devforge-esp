@@ -50,7 +50,20 @@ function findOverflow() {
     // Texte qui sort de sa carte (cartes .surface et tuiles).
     if ((el.classList.contains("surface") || el.classList.contains("card")) && cs.overflowX === "visible" && el.scrollWidth > el.clientWidth + 2) out.push(`contenu plus large que la carte (${el.scrollWidth} > ${el.clientWidth}) : ${describe(el)}`);
   }
-  return [...new Set(out)].slice(0, 8);
+  // Texte « étroit et haut » : bloc de texte < 140 px de large sur plus de 4 lignes (colonne écrasée
+  // à côté d'une icône ou d'un bouton).
+  for (const el of document.body.querySelectorAll("p, span, div, a, label, dt, dd, li, h2, h3, button")) {
+    const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim().length > 2);
+    if (!own) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || cs.display === "inline") continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || r.width >= 140) continue;
+    const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3;
+    const lines = Math.round((r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / lh);
+    if (lines > 4) out.push(`texte étroit et haut (${Math.round(r.width)} px, ${lines} lignes) : ${describe(el)}`);
+  }
+  return [...new Set(out)].slice(0, 10);
 }
 
 const browser = await pw.chromium.launch({ executablePath: chrome, args: ["--no-sandbox"] });
@@ -58,6 +71,17 @@ const widths = shotsDir ? [375, 414] : [375];
 const locales = ["fr", "en"];
 let failures = 0;
 let checked = 0;
+// Garde-fou : la règle « texte étroit et haut » détecte bien une colonne écrasée à côté d'un bouton.
+{
+  const page = await (await browser.newContext({ viewport: { width: 375, height: 812 } })).newPage();
+  await page.setContent(`<div style="display:flex;gap:12px;width:351px"><span style="width:24px;height:24px;flex-shrink:0"></span><p style="min-width:0;flex:1;font-size:14px">Not in Home Assistant yet · DevForge can add it with the right key, no copy-paste needed.</p><button style="flex-shrink:0;width:200px">Add to Home Assistant</button></div>`);
+  const found = await page.evaluate(findOverflow);
+  if (!found.some((x) => x.startsWith("texte étroit"))) {
+    console.log("❌ la règle « texte étroit et haut » ne détecte pas le cas de référence", found);
+    process.exit(1);
+  }
+  await page.context().close();
+}
 try {
   for (const locale of locales) {
     for (const width of widths) {

@@ -185,9 +185,11 @@ class NativeSession {
     const value = normalizeState(e.domain, s);
     const at = Date.now();
     this.states.set(e.key, { value, at });
-    if (e.domain === "sensor" && typeof value === "number") {
+    // Historique : capteurs numériques, et binaires en 0/1 (frise de présence).
+    const point = e.domain === "sensor" && typeof value === "number" ? value : e.domain === "binary_sensor" && typeof value === "boolean" ? Number(value) : null;
+    if (point != null) {
       const h = this.history.get(e.key) || [];
-      h.push([at, value]);
+      h.push([at, point]);
       while (h.length > HISTORY_POINTS || (h.length && at - h[0][0] > HISTORY_MS)) h.shift();
       this.history.set(e.key, h);
     }

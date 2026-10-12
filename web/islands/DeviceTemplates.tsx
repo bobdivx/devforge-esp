@@ -6,9 +6,12 @@
  * sont repliées dans « Santé », celles du mode diagnostic restent dans Dépannage.
  */
 import { useMemo, useState } from "preact/hooks";
-import { ChevronDown, ChevronUp, Square } from "lucide-preact";
+import { ChevronDown, ChevronUp, Square, TriangleAlert } from "lucide-preact";
 import { t } from "../i18n";
-import { planDevice, gaugeRange, gaugeTone, type DeviceTemplate, type TemplateView } from "../lib/device-templates";
+import { planDevice, gaugeRange, gaugeTone, firmwareMismatch, type DeviceTemplate, type TemplateView } from "../lib/device-templates";
+import { useCompileAndOta, type OtaDevice } from "../lib/use-compile-ota";
+import { OtaProgress } from "./OtaRunner";
+import { EmptyState } from "../components/EmptyState";
 import { RadarScope } from "./RadarScope";
 import { Control, EntityTile, SensorChart, Spark, formatValue, type NativeEntity, type NativeState, type Value } from "./EsphomeNative";
 
@@ -229,39 +232,201 @@ function Health({ entities, state }: { entities: NativeEntity[]; state: NativeSt
   );
 }
 
-export function TemplatedLive({ state, command, platforms }: { state: NativeState; command: Command; platforms: string[] }) {
+/** Contexte firmware : YAML enregistré (version, noms d'entités attendus) et appareil pour l'OTA. */
+export interface FirmwareContext {
+  device: OtaDevice;
+  yaml: string;
+  version: number | null;
+  expected: string[];
+}
+
+/** Firmware en place ≠ YAML enregistré (ex. mode diagnostic) : état clair + installation OTA. */
+export function FirmwareMismatch({ state, fw }: { state: NativeState; fw?: FirmwareContext }) {
+  const ota = useCompileAndOta(fw?.device || { id: "", chip: "", ip: "" });
+  const kind = fw && state.status === "prêt" ? firmwareMismatch(state.entities as NativeEntity[], fw.expected) : null;
+  if (!kind || !fw) return null;
+  const v = fw.version ?? "?";
+  return (
+    <div class="surface flex flex-col gap-3 border border-warning/40 p-4" data-testid="firmware-mismatch" role="status">
+      <p class="flex items-center gap-2 font-semibold">
+        <TriangleAlert class="h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
+        {kind === "diagnostic" ? t("deviceTemplates.fw_diagnostic_title") : t("deviceTemplates.fw_outdated_title")}
+      </p>
+      <p class="text-sm text-base-content/70">{kind === "diagnostic" ? t("deviceTemplates.fw_diagnostic_detail", { v }) : t("deviceTemplates.fw_outdated_detail", { v })}</p>
+      <button class="btn btn-primary min-h-11 w-full rounded-2xl sm:w-fit" type="button" disabled={ota.busy || ota.phase === "done"} onClick={() => void ota.run(fw.yaml)} data-testid="install-saved-yaml">
+        {ota.busy ? t("yamlUpdateBanner.progress") : t("deviceTemplates.fw_install", { v })}
+      </button>
+      <OtaProgress phase={ota.phase} progress={ota.progress} message={ota.message} error={ota.error} logs={ota.logs} />
+    </div>
+  );
+}
+
+export function TemplatedLive({ state, command, platforms, fw }: { state: NativeState; command: Command; platforms: string[]; fw?: FirmwareContext }) {
   const plan = usePlan(state, platforms);
   const empty = !plan.sections.some((s) => s.entities.length);
   return (
     <div class="flex min-w-0 flex-col gap-5" data-testid="native-tiles">
+      <FirmwareMismatch state={state} fw={fw} />
       {plan.sections.map(({ template, entities }) => (
         <Section key={template.id} tpl={template}>
           {renderView(template.view, entities as NativeEntity[], state, command)}
         </Section>
       ))}
-      {empty && state.status === "prêt" ? <p class="text-sm text-base-content/60">{t("esphomeNative.board_exposes_no_entities")}</p> : null}
+      {empty && state.status === "prêt" ? <EmptyState illustration="devices" title={t("deviceTemplates.empty_title")} description={emptyCause(state, plan)} /> : null}
       <Health entities={plan.health as NativeEntity[]} state={state} />
     </div>
   );
 }
 
-export function TemplatedData({ state, platforms }: { state: NativeState; platforms: string[] }) {
+/** Phrase précise sur la cause d'un onglet vide. */
+function emptyCause(state: NativeState, plan: { health: unknown[]; troubleshoot: unknown[] }, data = false): string {
+  if (state.status !== "prêt") return t("deviceTemplates.empty_not_connected");
+  if (!state.entities.length) return t("deviceTemplates.empty_no_entities");
+  if (plan.troubleshoot.length) return t("deviceTemplates.empty_only_diag");
+  if (plan.health.length) return t("deviceTemplates.empty_only_health");
+  return data ? t("deviceTemplates.empty_no_history") : t("deviceTemplates.empty_no_entities");
+}
+
+const factor = (e: NativeEntity) => ({ mm: 0.001, cm: 0.01, "mm/s": 0.0036, "cm/s": 0.036, "m/s": 3.6 } as Record<string, number>)[(e.unit || "").trim()] ?? 1;
+const metric = (e: NativeEntity): NativeEntity => {
+  const u = (e.unit || "").trim();
+  if (u === "mm" || u === "cm") return { ...e, unit: "m", decimals: 2 };
+  if (/\/s$/.test(u)) return { ...e, unit: "km/h", decimals: 1 };
+  return e;
+};
+const scaled = (e: NativeEntity, pts: [number, number][]) => pts.map(([t, v]) => [t, v * factor(e)] as [number, number]);
+
+/** Frise de présence sur l'heure (binaire 0/1). */
+function PresenceStrip({ e, points }: { e: NativeEntity; points: [number, number][] }) {
+  const now = Date.now();
+  const t0 = now - 3600_000;
+  const segs: [number, number][] = [];
+  points.forEach(([t, v], i) => {
+    if (!v) return;
+    const end = points[i + 1]?.[0] ?? now;
+    segs.push([Math.max(t, t0), end]);
+  });
+  const x = (t: number) => ((t - t0) / 3600_000) * 100;
+  return (
+    <div class="flex min-w-0 flex-col gap-1" data-entity={e.objectId}>
+      <p class="tile-name text-sm font-semibold">{e.name}</p>
+      <svg viewBox="0 0 100 10" preserveAspectRatio="none" class="h-6 w-full rounded-lg bg-base-200" role="img" aria-label={e.name}>
+        {segs.map(([a, b], i) => (
+          <rect key={i} x={x(a)} y="0" width={Math.max(0.4, x(b) - x(a))} height="10" fill="#0b6b60" />
+        ))}
+      </svg>
+      <p class="flex justify-between text-xs text-base-content/55">
+        <span>−60 min</span>
+        <span>{t("deviceTemplates.now")}</span>
+      </p>
+    </div>
+  );
+}
+
+const TARGET_N = /\b(?:cible|target) ?(\d)\b/;
+const COLORS = ["#0b6b60", "#ea580c", "#2563eb", "#9333ea", "#ca8a04"];
+
+/** Trajectoires X/Y (m) de chaque cible sur l'heure, vues de dessus (radar en bas au centre). */
+function XYTrail({ entities, state }: { entities: NativeEntity[]; state: NativeState }) {
+  const byN = new Map<string, { x?: NativeEntity; y?: NativeEntity }>();
+  for (const e of entities) {
+    const n = TARGET_N.exec(norm(e))?.[1];
+    if (!n || e.domain !== "sensor") continue;
+    const s = norm(e);
+    const slot = byN.get(n) || {};
+    if (/\bx\b/.test(s)) slot.x = e;
+    else if (/\by\b/.test(s)) slot.y = e;
+    byN.set(n, slot);
+  }
+  const trails = [...byN].flatMap(([n, { x, y }]) => {
+    if (!x || !y) return [];
+    const xs = scaled(x, state.history[x.key] || []);
+    const ys = scaled(y, state.history[y.key] || []);
+    const pts = xs.map(([t, xv]) => [xv, ys.reduce((best, p) => (Math.abs(p[0] - t) < Math.abs(best[0] - t) ? p : best), ys[0] || [t, 0])[1]] as [number, number]).filter(([a, b]) => a !== 0 || b !== 0);
+    return pts.length ? [{ n, pts }] : [];
+  });
+  if (!trails.length) return null;
+  const R = Math.max(1, ...trails.flatMap((tr) => tr.pts.map(([a, b]) => Math.max(Math.abs(a), b)))) * 1.1;
+  const W = 200;
+  const H = 110;
+  const px = (a: number) => W / 2 + (a / R) * (W / 2 - 6);
+  const py = (b: number) => H - 4 - (b / R) * (H - 10);
+  return (
+    <section class="surface flex min-w-0 flex-col gap-2 p-4" data-testid="radar-xy">
+      <p class="text-xs font-semibold uppercase tracking-wide text-base-content/45">{t("deviceTemplates.xy_title", { r: R.toFixed(1) })}</p>
+      <svg viewBox={`0 0 ${W} ${H}`} class="h-auto w-full" role="img" aria-label={t("deviceTemplates.xy_title", { r: R.toFixed(1) })}>
+        <line x1={W / 2} y1="4" x2={W / 2} y2={H - 4} stroke="currentColor" stroke-opacity="0.12" />
+        <line x1="4" y1={H - 4} x2={W - 4} y2={H - 4} stroke="currentColor" stroke-opacity="0.12" />
+        {trails.map((tr, i) => (
+          <g key={tr.n} fill={COLORS[i % COLORS.length]}>
+            {tr.pts.map(([a, b], j) => (
+              <circle key={j} cx={px(a)} cy={py(b)} r="1.4" fill-opacity={0.25 + (0.75 * j) / tr.pts.length} />
+            ))}
+          </g>
+        ))}
+        <circle cx={W / 2} cy={H - 4} r="2.5" fill="currentColor" />
+      </svg>
+      <p class="flex flex-wrap gap-3 text-xs text-base-content/60">
+        {trails.map((tr, i) => (
+          <span key={tr.n} class="inline-flex items-center gap-1">
+            <span class="h-2 w-2 rounded-full" style={{ background: COLORS[i % COLORS.length] }} /> {t("deviceTemplates.target_n", { n: tr.n })}
+          </span>
+        ))}
+      </p>
+    </section>
+  );
+}
+
+/** Données d'un radar : frise de présence, nombre de cibles, distance par cible active, trajectoires X/Y en m. */
+function RadarData({ entities, state }: { entities: NativeEntity[]; state: NativeState }) {
+  const binaries = entities.filter((e) => e.domain === "binary_sensor");
+  const counts = entities.filter((e) => e.domain === "sensor" && !TARGET_N.test(norm(e)));
+  const active = (e: NativeEntity) => (state.history[e.key] || []).some((p) => p[1] !== 0);
+  const distances = entities.filter((e) => e.domain === "sensor" && TARGET_N.test(norm(e)) && /\b(distance|dist)\b/.test(norm(e)) && active(e));
+  return (
+    <div class="flex min-w-0 flex-col gap-3">
+      {binaries.length ? (
+        <section class="surface flex min-w-0 flex-col gap-3 p-4">
+          {binaries.map((e) => (
+            <PresenceStrip key={e.key} e={e} points={state.history[e.key] || []} />
+          ))}
+        </section>
+      ) : null}
+      <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        {counts.map((e) => (
+          <SensorChart key={e.key} e={e} points={state.history[e.key] || []} />
+        ))}
+        {distances.map((e) => (
+          <SensorChart key={e.key} e={metric(e)} points={scaled(e, state.history[e.key] || [])} />
+        ))}
+      </div>
+      <XYTrail entities={entities} state={state} />
+    </div>
+  );
+}
+
+export function TemplatedData({ state, platforms, fw }: { state: NativeState; platforms: string[]; fw?: FirmwareContext }) {
   const plan = usePlan(state, platforms);
   const groups = plan.sections
-    .map(({ template, entities }) => ({ template, sensors: (entities as NativeEntity[]).filter((e) => e.domain === "sensor" && (template.chart ? template.chart(e) : true)) }))
-    .filter((g) => g.sensors.length);
+    .map(({ template, entities }) => ({ template, entities: entities as NativeEntity[], sensors: (entities as NativeEntity[]).filter((e) => e.domain === "sensor") }))
+    .filter((g) => (g.template.view === "radar" ? g.entities.length : g.sensors.length));
   return (
     <div class="flex min-w-0 flex-col gap-5" data-testid="native-charts">
-      {groups.map(({ template, sensors }) => (
+      <FirmwareMismatch state={state} fw={fw} />
+      {groups.map(({ template, entities, sensors }) => (
         <Section key={template.id} tpl={template}>
-          <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            {sensors.map((e) => (
-              <SensorChart key={e.key} e={e} points={state.history[e.key] || []} />
-            ))}
-          </div>
+          {template.view === "radar" ? (
+            <RadarData entities={entities} state={state} />
+          ) : (
+            <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              {sensors.map((e) => (
+                <SensorChart key={e.key} e={metric(e)} points={scaled(e, state.history[e.key] || [])} />
+              ))}
+            </div>
+          )}
         </Section>
       ))}
-      {!groups.length ? <p class="text-sm text-base-content/60">{t("esphomeNative.no_numeric_sensor_board")}</p> : null}
+      {!groups.length ? <EmptyState illustration="search" title={t("deviceTemplates.empty_data_title")} description={emptyCause(state, plan, true)} /> : null}
     </div>
   );
 }

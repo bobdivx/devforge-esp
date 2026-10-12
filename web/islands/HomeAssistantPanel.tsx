@@ -40,9 +40,8 @@ function entitiesText(n: number | null | undefined) {
 /**
  * Section « Home Assistant » de la fiche : ajout en un clic (config flow ESPHome côté serveur,
  * la clé ne transite pas par le navigateur) et, en secours, la clé de chiffrement à la demande.
- * `compact` : bandeau pour l'onglet Live, masqué une fois l'appareil dans HA.
  */
-export function HomeAssistantPanel({ deviceId, deviceName, compact = false }: { deviceId: string; deviceName: string; compact?: boolean }) {
+export function HomeAssistantPanel({ deviceId, deviceName }: { deviceId: string; deviceName: string }) {
   const [status, setStatus] = useState<HaStatus | null>(null);
   const [statusError, setStatusError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -113,21 +112,20 @@ export function HomeAssistantPanel({ deviceId, deviceName, compact = false }: { 
   const entry = status?.entry || null;
   const already = Boolean(entry);
 
-  if (compact) {
-    if (!status?.configured || already) return null;
+  // Déjà dans Home Assistant : une simple ligne (pas de carte), lien d'ouverture inclus.
+  if (status?.configured && already && entry) {
     return (
-      <div class="surface flex flex-wrap items-center gap-3 p-4" data-testid="ha-live">
-        <Home class="h-5 w-5 text-teal" aria-hidden="true" />
-        <div class="min-w-0 flex-1 text-sm">
-          <p class="font-medium">{t("homeAssistantPanel.not_home_assistant_yet")}</p>
-          <p class="text-base-content/65">
-            {status.discovery ? t("homeAssistantPanel.home_assistant_discovered_waiting_key") : t("homeAssistantPanel.devforge_can_add_right_key")}
-          </p>
-        </div>
-        <a class="btn btn-primary min-h-11 rounded-2xl" href="?onglet=reglages#home-assistant">
-          {t("homeAssistantPanel.add_home_assistant")}
+      <p id="home-assistant" class="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-sm" data-testid="ha-panel" role="status">
+        <Check class="h-4 w-4 shrink-0 text-teal" aria-hidden="true" />
+        <span class="font-medium text-teal">
+          {result?.status === "added"
+            ? t("homeAssistantPanel.added_home_assistant", { p0: result.name || deviceName, p1: entry.entities != null ? ` : ${entitiesText(entry.entities)}` : "" })
+            : t("homeAssistantPanel.already_home_assistant", { p0: entry.entities != null ? ` (${entitiesText(entry.entities)})` : "" })}
+        </span>
+        <a class="link inline-flex items-center gap-1" href={entry.link} target="_blank" rel="noopener noreferrer">
+          {t("homeAssistantPanel.open_home_assistant", { p0: entry.title || deviceName })} <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
         </a>
-      </div>
+      </p>
     );
   }
 

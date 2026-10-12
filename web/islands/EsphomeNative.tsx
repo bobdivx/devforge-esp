@@ -74,8 +74,10 @@ export function useEsphomeStream(deviceId: string, enabled: boolean) {
     on("state", ({ key, value, at }) =>
       setState((p) => {
         const values = { ...p.values, [key]: { value, at } };
-        if (typeof value !== "number" || p.entities.find((e) => e.key === key)?.domain !== "sensor") return { ...p, values };
-        const h = [...(p.history[key] || []), [at, value] as [number, number]].filter(([t]) => at - t <= WINDOW_MS).slice(-MAX_POINTS);
+        const domain = p.entities.find((e) => e.key === key)?.domain;
+        const point = domain === "sensor" && typeof value === "number" ? value : domain === "binary_sensor" && typeof value === "boolean" ? Number(value) : null;
+        if (point == null) return { ...p, values };
+        const h = [...(p.history[key] || []), [at, point] as [number, number]].filter(([t]) => at - t <= WINDOW_MS).slice(-MAX_POINTS);
         return { ...p, values, history: { ...p.history, [key]: h } };
       }),
     );

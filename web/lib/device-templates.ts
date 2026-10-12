@@ -210,3 +210,42 @@ export function gaugeTone(e: TemplateEntity, v: number): "ok" | "warn" | "bad" {
   if (c === "humidity") return v < 30 || v > 70 ? "warn" : "ok";
   return "ok";
 }
+
+/** Noms d'entités déclarés dans le YAML (clés `name:` à toute profondeur des composants). */
+export function expectedEntityNames(components: { name?: string | null; config?: unknown }[]): string[] {
+  const out: string[] = [];
+  const walk = (v: unknown, depth: number) => {
+    if (!v || typeof v !== "object" || depth > 6) return;
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1));
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      if (k === "name" && typeof x === "string") out.push(x);
+      else walk(x, depth + 1);
+    }
+  };
+  for (const c of components) {
+    if (c.name) out.push(c.name);
+    walk(c.config, 0);
+  }
+  return [...new Set(out)];
+}
+
+const normName = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
+
+/**
+ * Le firmware en place correspond-il au YAML enregistré ?
+ * « diagnostic » : la carte ne publie que des entités « Diag … » / santé (mode diagnostic de Dépannage) ;
+ * « outdated » : moins de la moitié des entités nommées dans le YAML existent sur la carte.
+ */
+export function firmwareMismatch(entities: TemplateEntity[], expectedNames: string[]): "diagnostic" | "outdated" | null {
+  if (!entities.length) return null;
+  const live = entities.filter((e) => !e.disabled);
+  const useful = live.filter((e) => !isTroubleshootOnly(e) && !isHealth(e));
+  const expected = expectedNames.map(normName).filter((n) => n && !/^diag/.test(n));
+  if (live.some(isTroubleshootOnly) && !useful.length && expected.length) return "diagnostic";
+  if (expected.length >= 2) {
+    const have = new Set(live.map((e) => normName(e.name)));
+    const found = expected.filter((n) => have.has(n)).length;
+    if (found / expected.length < 0.5) return "outdated";
+  }
+  return null;
+}
