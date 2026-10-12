@@ -6,6 +6,7 @@
 import { componentById } from "./esp-components";
 import type { BoardKind } from "./esp-wiring";
 import { markerLine } from "./yaml-templates";
+import { QUIET_LOG_TAGS } from "./esphome-components";
 import { LD2451_MAX_TARGETS, ld2451ControlItems, targetDirectionLines, targetSensorLines } from "./ld2451-yaml";
 import { t } from "../i18n";
 
@@ -212,7 +213,7 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
   }
 
   // DEBUG explicite : résumés de diagnostic des composants (ex. « ld2451: N octets, ok=, bad= »).
-  push("logger:", "  level: DEBUG", "");
+  push("logger:", "  level: DEBUG", "  logs:", ...QUIET_LOG_TAGS.map((tag) => `    ${tag}: INFO`), "");
   push(
     "api:",
     "  encryption:",
@@ -567,11 +568,15 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
   }
 
   sensors.push("  - platform: wifi_signal", `    name: ${q("Signal Wi-Fi")}`, "    update_interval: 60s");
+  // Santé : uptime et cause du dernier redémarrage (watchdog, brownout…) pour le Dépannage.
+  sensors.push("  - platform: uptime", `    name: ${q("Uptime")}`, "    update_interval: 60s", "    entity_category: diagnostic");
+  textSensors.push("  - platform: debug", "    reset_reason:", `      name: ${q("Cause du redémarrage")}`, "      entity_category: diagnostic"); // i18n-ignore
   textSensors.push("  - platform: wifi_info", "    ip_address:", `      name: ${q("Adresse IP")}`, "      id: dfesp_ip");
 
   if (outputs.length) push("output:", ...outputs, "");
   push(...extra);
   if (binarySensors.length) push("binary_sensor:", ...binarySensors, "");
+  push("debug:", "  update_interval: 600s", "");
   push("sensor:", ...sensors, "");
   if (switches.length) push("switch:", ...switches, "");
   if (lights.length) push("light:", ...lights, "");
@@ -580,35 +585,9 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
   if (selects.length) push("select:", ...selects, "");
   if (buttons.length) push("button:", ...buttons, "");
 
-  if (input.heartbeat?.url) {
-    push(
-      "# Présence dans DevForge : heartbeat HTTPS authentifié par le jeton de l'appareil.",
-      // http_request est bloquant (poignée de main TLS ≈ 2 s sur ESP32 → « interval took a long time ») :
-      // délai court et envoi toutes les 30 s, sous le seuil de présence du serveur (ONLINE_MS = 45 s).
-      markerLine("heartbeat"),
-      "http_request:",
-      "  timeout: 5s",
-      ...(board === "ESP8266" ? ["  verify_ssl: false"] : []),
-      "",
-      "interval:",
-      "  - interval: 30s",
-      "    then:",
-      "      - if:",
-      "          condition:",
-      "            wifi.connected:",
-      "          then:",
-      "            - http_request.post:",
-      `                url: ${q(input.heartbeat.url)}`,
-      "                request_headers:",
-      "                  Content-Type: application/json",
-      "                  X-Device-Token: !secret dfesp_device_token",
-      "                json:",
-      "                  ip: !lambda 'return id(dfesp_ip).state;'",
-      "                  fw: esphome",
-      "",
-    );
-  }
-
+  // Plus de heartbeat HTTPS : http_request est bloquant (TLS ≈ 2 s dans la boucle principale →
+  // « interval took a long time », task watchdog). La présence passe par l'API native : le serveur
+  // sonde le port 6053 des cartes ESPHome (scripts/esphome-presence.mjs). `input.heartbeat` est ignoré.
   return `${lines.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;
 }
 

@@ -183,6 +183,11 @@ function proxyUpgrade(req, socket, head) {
 
 await waitForRust();
 
+// Présence des cartes ESPHome par sonde du port 6053 (remplace le heartbeat HTTPS bloquant).
+import("./esphome-presence.mjs")
+  .then(({ startEsphomePresence }) => startEsphomePresence())
+  .catch((err) => console.warn("Présence ESPHome indisponible:", err instanceof Error ? err.message : err));
+
 const server = http.createServer(async (req, res) => {
   res.setHeader("Permissions-Policy", "serial=(self), usb=(self)");
   if (handleLegacyRedirect(req, res)) return;

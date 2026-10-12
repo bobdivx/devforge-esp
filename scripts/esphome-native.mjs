@@ -120,7 +120,18 @@ class NativeSession {
       reconnectInterval: 10000,
       clearSession: true,
     });
-    this.client.on("connected", () => this.setStatus("connecté"));
+    this.client.on("connected", () => {
+      // Nouvelle connexion (redémarrage, OTA, autre firmware) : on repart d'une liste vide. Sans cela, les
+      // entités d'un ancien firmware (ex. « Diag UART » du mode diagnostic) restaient affichées après l'OTA.
+      if (this.entities.size || this.states.size) {
+        this.entities.clear();
+        this.states.clear();
+        this.history.clear();
+        this.broadcast("reset", {});
+      }
+      this.client.connection?.setMaxListeners?.(0);
+      this.setStatus("connecté");
+    });
     this.client.on("initialized", () => {
       this.setStatus("prêt");
       this.touch();
@@ -158,16 +169,23 @@ class NativeSession {
       });
     } else this.client.on("logs", onLog);
     this.client.on("error", (err) => {
-      this.error = err instanceof Error ? err.message : String(err);
-      this.broadcast("status", { status: this.status, error: this.error });
+      // Erreurs de socket pendant une reconnexion (« write after end », EPIPE, ECONNRESET…) : la
+      // bibliothèque se reconnecte seule ; on publie un code traduisible, jamais le message brut.
+      const { code, message } = classifyNativeError(err);
+      this.error = message;
+      this.code = code;
+      this.broadcast("status", { status: this.status, error: this.error, code });
     });
     this.client.connect();
   }
 
   setStatus(status) {
     this.status = status;
-    if (status === "prêt") this.error = "";
-    this.broadcast("status", { status, error: this.error });
+    if (status === "prêt") {
+      this.error = "";
+      this.code = "";
+    }
+    this.broadcast("status", { status, error: this.error, code: this.code || "" });
   }
 
   /** Présence : l'API native compte comme « vu » (au plus une écriture par minute). */
@@ -200,6 +218,7 @@ class NativeSession {
     return {
       status: this.status,
       error: this.error,
+      code: this.code || "",
       ip: this.ip,
       info: this.deviceInfo,
       entities: [...this.entities.values()].map(({ ref, ...e }) => e),
@@ -211,19 +230,21 @@ class NativeSession {
 
   broadcast(event, data) {
     const chunk = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-    for (const res of this.subscribers) res.write(chunk);
+    for (const res of [...this.subscribers]) safeWrite(res, chunk, () => this.subscribers.delete(res));
   }
 
   subscribe(res) {
     clearTimeout(this.idleTimer);
     this.subscribers.add(res);
-    res.write(`event: snapshot\ndata: ${JSON.stringify(this.snapshot())}\n\n`);
-    const ping = setInterval(() => res.write(": ping\n\n"), 20000);
-    res.on("close", () => {
+    const drop = () => {
       clearInterval(ping);
-      this.subscribers.delete(res);
+      if (!this.subscribers.delete(res)) return;
       if (!this.subscribers.size) this.idleTimer = setTimeout(() => this.close(), IDLE_MS);
-    });
+    };
+    const ping = setInterval(() => safeWrite(res, ": ping\n\n", drop), 20000);
+    safeWrite(res, `event: snapshot\ndata: ${JSON.stringify(this.snapshot())}\n\n`, drop);
+    res.on("close", drop);
+    res.on("error", drop);
   }
 
   /** Commande générique, validée contre l'entité déclarée par la carte. */
@@ -271,10 +292,37 @@ class NativeSession {
     } catch {
       /* déjà fermée */
     }
-    for (const res of this.subscribers) res.end();
+    const subs = [...this.subscribers];
     this.subscribers.clear();
+    for (const res of subs) if (!res.writableEnded && !res.destroyed) res.end();
     if (sessions.get(this.deviceId) === this) sessions.delete(this.deviceId);
   }
+}
+
+/** Écrit sur un flux SSE seulement s'il est encore ouvert ; sinon le détache (`onDead`). */
+export function safeWrite(res, chunk, onDead) {
+  if (!res || res.writableEnded || res.destroyed) {
+    onDead?.();
+    return false;
+  }
+  try {
+    res.write(chunk);
+    return true;
+  } catch {
+    onDead?.();
+    return false;
+  }
+}
+
+/** Erreur de la bibliothèque native → code stable pour l'UI (le texte brut reste dans les logs serveur). */
+export function classifyNativeError(err) {
+  const raw = err instanceof Error ? `${err.code || ""} ${err.message}` : String(err || "");
+  if (/write after end|EPIPE|ECONNRESET|socket hang up|ERR_STREAM|closed/i.test(raw)) return { code: "disconnected", message: "Carte déconnectée, nouvelle tentative…" };
+  if (/ETIMEDOUT|timeout/i.test(raw)) return { code: "timeout", message: "La carte ne répond pas (délai dépassé)." };
+  if (/ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/i.test(raw)) return { code: "unreachable", message: "Carte injoignable sur le port 6053." };
+  if (/encrypt|noise|handshake|key|psk/i.test(raw)) return { code: "bad-key", message: "Clé de chiffrement refusée par la carte." };
+  console.warn("[esphome-native]", raw);
+  return { code: "native-error", message: "Erreur de l'API native." };
 }
 
 /**

@@ -1,0 +1,32 @@
+#!/usr/bin/env node
+/** API native : erreurs de socket classées (jamais « write after end » brut), écriture SSE sûre, sonde de présence. */
+import assert from "node:assert/strict";
+import { PassThrough } from "node:stream";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+process.env.TURSO_DATABASE_URL = `file:${join(mkdtempSync(join(tmpdir(), "dfesp-nat-")), "t.db")}`;
+process.env.TURSO_AUTH_TOKEN = "local-test";
+process.env.DFESP_NO_COMPILER_BOOT = "1";
+const { classifyNativeError, safeWrite } = await import("./esphome-native.mjs");
+const wae = Object.assign(new Error("write after end"), { code: "ERR_STREAM_WRITE_AFTER_END" });
+assert.deepEqual(classifyNativeError(wae).code, "disconnected");
+assert.doesNotMatch(classifyNativeError(wae).message, /write after end/);
+assert.equal(classifyNativeError(Object.assign(new Error("x"), { code: "EPIPE" })).code, "disconnected");
+assert.equal(classifyNativeError(new Error("connect ECONNREFUSED 10.1.0.31:6053")).code, "unreachable");
+const res = new PassThrough();
+let dead = 0;
+assert.equal(safeWrite(res, "a", () => dead++), true);
+res.end();
+assert.equal(safeWrite(res, "b", () => dead++), false, "flux fermé : pas d'écriture");
+assert.equal(dead, 1);
+const store = await import("./turso-store.mjs");
+await store.ensureTurso();
+const { presenceSweep } = await import("./esphome-presence.mjs");
+await store.db().execute({ sql: "INSERT INTO devices (id, device_key, name, meta, created_at) VALUES ('d1','k1','A',?,?), ('d2','k2','B',?,?)", args: [JSON.stringify({ ip: "10.1.0.31" }), new Date().toISOString(), JSON.stringify({ ip: "8.8.8.8" }), new Date().toISOString()] });
+const seen = await presenceSweep({ probe: async (ip) => ip === "10.1.0.31" });
+assert.deepEqual(seen, ["d1"], "IP privée sondée, IP publique ignorée");
+const row = (await store.db().execute("SELECT last_seen_at FROM devices WHERE id = 'd1'")).rows[0];
+assert.ok(row.last_seen_at);
+console.log("✅ API native : erreurs classées, SSE sûr, présence par sonde 6053");
+process.exit(0);

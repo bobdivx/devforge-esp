@@ -63,13 +63,15 @@ export function useEsphomeStream(deviceId: string, enabled: boolean) {
     const es = new EventSource(`/api/devices/${encodeURIComponent(deviceId)}/esphome/stream`, { withCredentials: true });
     const on = (name: string, fn: (data: any) => void) => es.addEventListener(name, (ev) => fn(JSON.parse((ev as MessageEvent).data)));
     on("snapshot", (s) =>
-      setState({ status: s.status, error: s.error, ip: s.ip, info: s.info, entities: s.entities, values: s.states, history: s.history, logs: s.logs }),
+      setState({ status: s.status, error: s.error, code: s.code || "", ip: s.ip, info: s.info, entities: s.entities, values: s.states, history: s.history, logs: s.logs }),
     );
     on("status", (s) => {
       setState((p) => ({ ...p, status: s.status, error: s.error || "", code: s.code || "", name: s.name || p.name || "" }));
       if (s.status === "sans-adresse") es.close();
     });
     on("info", (info) => setState((p) => ({ ...p, info })));
+    // La carte s'est reconnectée (OTA, redémarrage) : entités et historiques de l'ancien firmware effacés.
+    on("reset", () => setState((p) => ({ ...p, entities: [], values: {}, history: {} })));
     on("entity", (e: NativeEntity) => setState((p) => (p.entities.some((x) => x.key === e.key) ? p : { ...p, entities: [...p.entities, e] })));
     on("state", ({ key, value, at }) =>
       setState((p) => {
@@ -111,8 +113,18 @@ const STATUS_FR: Record<string, string> = {
 };
 
 /** Détail d'erreur dans la langue de l'interface (code connu, sinon traduction du message serveur). */
-function nativeErrorText(state: NativeState): string {
+const ERR_CODE: Record<string, string> = {
+  disconnected: "esphomeNative.err_disconnected",
+  timeout: "esphomeNative.err_timeout",
+  unreachable: "esphomeNative.err_unreachable",
+  "bad-key": "esphomeNative.err_bad_key",
+  "native-error": "esphomeNative.err_generic",
+};
+export function nativeErrorText(state: { code?: string; error?: string; name?: string }): string {
   if (state.code === "no-address") return t("esphomeNative.no_address_detail", { name: state.name || "?" });
+  if (state.code && ERR_CODE[state.code]) return t(ERR_CODE[state.code] as any);
+  // Jamais de message brut de socket Node à l'écran.
+  if (/write after end|EPIPE|ECONNRESET|ERR_STREAM/i.test(state.error || "")) return t("esphomeNative.err_disconnected");
   return tServer(state.error);
 }
 

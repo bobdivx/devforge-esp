@@ -312,6 +312,9 @@ function uartSection(model: EsphomeModel, bus: Bus, snap: LiveSnapshot, diag: Di
             },
       );
     }
+  } else if (bytes == null && RADAR_UART.has(platform) && radarPublishSteps(platform, snap, settled).length) {
+    // Firmware normal : pas d'auto-détection ; on juge sur ce que le composant publie réellement.
+    steps.push(...radarPublishSteps(platform, snap, settled));
   } else if (bytes == null) {
     steps.push({
       id: "bytes",
@@ -521,9 +524,65 @@ function powerSection(snap: LiveSnapshot): Section {
   if (typeof reason === "string" && reason) {
     const brown = /brownout/i.test(reason);
     const crash = /panic|exception|watchdog|wdt/i.test(reason);
-    steps.push({ id: "reset", title: t("troubleshoot.last_reboot_cause"), state: brown ? "fail" : crash ? "warn" : "ok", detail: reason, action: brown ? t("troubleshoot.brownout_sturdier_5_v_supply") : crash ? t("troubleshoot.crash_check_logs_right_before") : undefined });
+    const culprit = crash ? watchdogCulprit(snap.logs) : null;
+    steps.push({
+      id: "reset",
+      title: t("troubleshoot.last_reboot_cause"),
+      state: brown ? "fail" : crash ? "warn" : "ok",
+      detail: culprit ? t("troubleshoot.watchdog_culprit", { reason, line: culprit.line }) : reason,
+      action: brown ? t("troubleshoot.brownout_sturdier_5_v_supply") : culprit ? t(culprit.hint as any) : crash ? t("troubleshoot.crash_check_logs_right_before") : undefined,
+    });
   }
   return { id: "power", kind: "power", title: t("troubleshoot.power_network"), subtitle: t("troubleshoot.rssi_uptime_reboots"), steps };
+}
+
+/**
+ * Watchdog : dernière ligne de log qui montre une tâche bloquée avant le redémarrage
+ * (« took a long time », requête HTTP, ld24xx qui sature…), avec le conseil associé.
+ */
+export function watchdogCulprit(logs: { message: string }[]): { line: string; hint: string } | null {
+  const rules: [RegExp, string][] = [
+    [/http_request|took a long time.*http|interval took a long time/i, "troubleshoot.watchdog_http_hint"],
+    [/ld24\d\d.*(took a long time|exceeded|overflow)/i, "troubleshoot.watchdog_uart_hint"],
+    [/uart.*(overflow|full)|rx buffer/i, "troubleshoot.watchdog_uart_hint"],
+    [/took a long time|blocking|task_wdt|wdt/i, "troubleshoot.watchdog_generic_hint"],
+  ];
+  for (let i = logs.length - 1; i >= 0; i--) {
+    const m = logs[i].message;
+    for (const [re, hint] of rules) if (re.test(m)) return { line: m.replace(/\s+/g, " ").trim().slice(0, 160), hint };
+  }
+  return null;
+}
+
+/** Composants radar UART : capteurs qui doivent publier quand des trames valides arrivent. */
+const RADAR_UART = new Set(["ld2450", "ld2451", "ld2410", "ld2412", "ld2420"]);
+
+/** Firmware normal (sans mode diagnostic) : le radar publie-t-il ? Sinon flux corrompu ou absent. */
+function radarPublishSteps(platform: string, snap: LiveSnapshot, settled: boolean): Step[] {
+  const tag = platform.toLowerCase();
+  const ents = snap.entities.filter((e) => (e.domain === "sensor" || e.domain === "binary_sensor") && norm(`${e.objectId} ${e.name}`).includes(tag));
+  if (!ents.length) return [];
+  const withValue = ents.filter((e) => {
+    const v = snap.values[e.key]?.value;
+    return v !== null && v !== undefined && !(typeof v === "number" && Number.isNaN(v));
+  });
+  const noReply = snap.logs.some((l) => new RegExp(`${tag}.*firmware version: 0\\.00`, "i").test(l.message.replace(/\n/g, " ")));
+  const garbage = snap.logs.filter((l) => new RegExp(`${tag}.*(max command length exceeded|invalid|checksum)`, "i").test(l.message)).length;
+  const count = findEntity(snap, (e) => e.domain === "sensor" && norm(`${e.objectId} ${e.name}`).includes(tag) && /^(cibles|targets?|target count)\b/.test(norm(e.name)));
+  const n = numberOf(snap, count);
+  if (withValue.length) {
+    return [{ id: "radar", title: t("troubleshoot.radar_publishes"), state: "ok", detail: t("troubleshoot.radar_publishes_detail", { n: withValue.length, total: ents.length, targets: n ?? "—" }) }];
+  }
+  if (!settled) return [{ id: "radar", title: t("troubleshoot.radar_publishes"), state: "wait", detail: t("troubleshoot.waiting_first_frames") }];
+  return [
+    {
+      id: "radar",
+      title: t("troubleshoot.radar_publishes"),
+      state: "fail",
+      detail: t("troubleshoot.radar_silent_detail", { platform: platform.toUpperCase(), p1: noReply ? t("troubleshoot.radar_no_reply") : "", p2: garbage ? t("troubleshoot.radar_garbage", { garbage }) : "" }),
+      action: t("troubleshoot.stream_corrupted_action"),
+    },
+  ];
 }
 
 /** Checklist complète : alimentation d'abord, puis un bloc par bus et les GPIO directs. */

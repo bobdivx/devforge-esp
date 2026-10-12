@@ -243,5 +243,36 @@ if (esphomeBin) {
   });
 }
 
+
+await test("Firmware normal LD2450 : pas d'auto-détection, radar muet → flux corrompu ; watchdog expliqué", () => {
+  const y = "esphome:\n  name: r\nesp32:\n  board: esp32dev\nuart:\n  - id: u\n    rx_pin: GPIO16\n    tx_pin: GPIO17\n    baud_rate: 256000\nld2450:\n  - id: radar\n    uart_id: u\nsensor:\n  - platform: ld2450\n    ld2450_id: radar\n    target_count:\n      name: \"Cibles LD2450\"\n";
+  const model = modelLib.parseEsphomeYaml(y);
+  const ent = (key, domain, name) => ({ key, domain, objectId: name.toLowerCase().replace(/ /g, "_"), name, unit: "", deviceClass: "", category: "" });
+  const entities = [ent(1, "sensor", "Cibles LD2450"), ent(2, "binary_sensor", "Présence LD2450"), ent(3, "text_sensor", "Cause du redémarrage")];
+  const logs = [
+    { at: 0, level: "C", message: "[C][ld2450:191]: LD2450:\n  Firmware version: 0.00.00000000" },
+    { at: 1, level: "W", message: "[W][ld2450:774]: Max command length exceeded; ignoring" },
+    { at: 2, level: "W", message: "[W][component:453]: interval took a long time for an operation (2310 ms)" },
+    { at: 3, level: "D", message: "[D][http_request.idf:044]: Received response header" },
+  ];
+  const silent = { status: "prêt", liveForMs: 60000, entities, values: { 1: { value: null, at: 0 }, 2: { value: null, at: 0 }, 3: { value: "Task watchdog", at: 0 } }, logs };
+  const sections = rules.buildChecklist(model, silent);
+  const uart = sections.find((s) => s.kind === "uart" || /uart/i.test(s.title));
+  assert.ok(uart, "bloc UART");
+  assert.ok(!uart.steps.some((st) => st.id === "auto"), "pas d'auto-détection en firmware normal");
+  const radar = uart.steps.find((st) => st.id === "radar");
+  assert.equal(radar.state, "fail");
+  assert.match(radar.detail, /aucune trame valide/);
+  assert.match(radar.detail, /version 0\.00/);
+  const reset = sections.flatMap((s) => s.steps).find((st) => st.id === "reset");
+  if (!reset) console.log(JSON.stringify(sections.map((s) => [s.id, s.steps.map((x) => x.id)])));
+  assert.match(reset.detail, /Task watchdog — dernière ligne suspecte.*http_request/);
+  assert.match(reset.action, /YAML v4/);
+  const ok = rules.buildChecklist(model, { ...silent, values: { 1: { value: 2, at: 0 }, 2: { value: true, at: 0 } } });
+  const r2 = ok.find((s) => s.steps.some((st) => st.id === "radar")).steps.find((st) => st.id === "radar");
+  assert.equal(r2.state, "ok");
+  assert.match(r2.detail, /cibles : 2/);
+});
+
 console.log(`\n${passed} test(s) réussi(s), ${failed} en échec.`);
 if (failed) process.exitCode = 1;

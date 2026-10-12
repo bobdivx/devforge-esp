@@ -7,7 +7,7 @@
  * réglages déjà présents. Le résultat est enregistré comme nouvelle version (historique), puis
  * compilé et envoyé en OTA depuis la fiche.
  */
-import { appendListItem, ensureLoggerDebug, rootSection } from "./esphome-components";
+import { appendListItem, ensureLoggerDebug, ensureLoggerQuiet, rootSection } from "./esphome-components";
 import { TEMPLATES, markedVersion, setMarker, type TemplateInfo } from "./yaml-templates";
 import { LD2451_CONTROL_IDS, LD2451_MAX_TARGETS, TARGET_SENSOR_FIELDS, ld2451ControlItems, parseLd2451Settings, targetDirectionLines, targetFieldLines, targetSensorLines } from "./ld2451-yaml";
 
@@ -198,22 +198,39 @@ function upgradeLd2451(text: string): string {
   return ensureLoggerDebug(t);
 }
 
+/**
+ * Heartbeat v3 : supprimé. La requête HTTPS bloquante (TLS ≈ 2 s dans la boucle) provoquait
+ * « interval took a long time » et des redémarrages par task watchdog ; la présence passe par l'API
+ * native (sonde du port 6053 côté serveur). En même temps : logger allégé (entités et radars en INFO)
+ * et capteurs de santé (uptime, cause du redémarrage) pour le Dépannage.
+ */
 function upgradeHeartbeat(text: string): string {
-  const ls = splitLines(text);
-  const http = rootSection(text, "http_request");
-  if (http) {
-    for (let i = http.start + 1; i < http.end; i++) if (/^ {2}timeout: 10s\s*$/.test(ls[i])) ls[i] = "  timeout: 5s";
+  let ls = splitLines(text);
+  const drop = new Set<number>();
+  const http = rootSection(ls.join("\n"), "http_request");
+  if (http) for (let i = http.start; i < http.end; i++) drop.add(i);
+  for (const it of sectionItems(ls.join("\n"), "interval")) {
+    if (ls.slice(it.start, it.end).some((l) => l.includes("X-Device-Token"))) for (let i = it.start; i < it.end; i++) drop.add(i);
   }
+  ls.forEach((l, i) => {
+    if (/^# devforge: heartbeat v\d+\s*$/.test(l) || /^# Présence dans DevForge : heartbeat/.test(l)) drop.add(i);
+  });
+  ls = ls.filter((_, i) => !drop.has(i));
   let t = ls.join("\n");
-  for (const it of sectionItems(t, "interval")) {
-    const lines = splitLines(t);
-    if (!lines.slice(it.start, it.end).some((l) => l.includes("X-Device-Token"))) continue;
-    for (let i = it.start; i < it.end; i++) {
-      if (/^\s*(-\s+)?interval: 20s\s*$/.test(lines[i])) lines[i] = lines[i].replace("20s", "30s");
-    }
-    t = lines.join("\n");
+  // Section interval vidée : on retire la clé racine orpheline.
+  const iv = rootSection(t, "interval");
+  if (iv && !sectionItems(t, "interval").length) {
+    const l2 = splitLines(t);
+    l2.splice(iv.start, iv.end - iv.start);
+    t = l2.join("\n");
   }
-  return t;
+  t = ensureLoggerQuiet(t);
+  if (!/^\s*-\s*platform:\s*uptime\b/m.test(t)) t = appendListItem(t, "sensor", ["  - platform: uptime", '    name: "Uptime"', "    update_interval: 60s", "    entity_category: diagnostic"]);
+  if (!/^\s*-\s*platform:\s*debug\b/m.test(t)) {
+    if (!/^debug:/m.test(t)) t = `${t.trimEnd()}\n\ndebug:\n  update_interval: 600s\n`;
+    t = appendListItem(t, "text_sensor", ["  - platform: debug", "    reset_reason:", '      name: "Cause du redémarrage"', "      entity_category: diagnostic"]); // i18n-ignore
+  }
+  return `${t.replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;
 }
 
 export const COMPONENT_TEMPLATES: ComponentTemplate[] = [

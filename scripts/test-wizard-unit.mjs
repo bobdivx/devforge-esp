@@ -130,7 +130,7 @@ await test("Portail captif : pas de SSID, captive_portal activé", () => {
   assert.match(text, /^esp8266:/m);
 });
 
-await test("Heartbeat : URL de l'appareil et jeton en !secret", () => {
+await test("Plus de heartbeat HTTPS (task watchdog) : présence par l'API native, logger allégé, santé", () => {
   const text = yaml.generateEsphomeYaml({
     name: "X",
     deviceKey: "dfesp-x",
@@ -138,11 +138,12 @@ await test("Heartbeat : URL de l'appareil et jeton en !secret", () => {
     componentIds: ["wifi"],
     heartbeat: { url: "https://devforge-esp.jeser.app/api/devices/abc/heartbeat" },
   });
-  assert.match(text, /url: "https:\/\/devforge-esp\.jeser\.app\/api\/devices\/abc\/heartbeat"/);
-  assert.match(text, /X-Device-Token: !secret dfesp_device_token/);
-  // Requête HTTPS bloquante : délai court, envoi espacé mais sous ONLINE_MS (45 s).
-  assert.match(text, /^  timeout: 5s$/m);
-  assert.match(text, /^  - interval: 30s$/m);
+  assert.doesNotMatch(text, /^http_request:|X-Device-Token|^interval:/m);
+  assert.match(text, /^api:/m);
+  assert.match(text, /^logger:\n  level: DEBUG\n  logs:\n    sensor: INFO\n    binary_sensor: INFO\n    text_sensor: INFO\n    ld2450: INFO/m);
+  assert.match(text, /- platform: uptime/);
+  assert.match(text, /^debug:/m);
+  assert.match(text, /reset_reason:\n      name: "Cause du redémarrage"/);
   assert.deepEqual(yaml.validateEsphomeYaml(text), []);
 });
 

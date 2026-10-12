@@ -6,6 +6,7 @@
  */
 import { componentById } from "./esp-components.mjs";
 import { markerLine } from "./yaml-templates.mjs";
+import { QUIET_LOG_TAGS } from "./esphome-components.mjs";
 import { LD2451_MAX_TARGETS, ld2451ControlItems, targetDirectionLines, targetSensorLines } from "./ld2451-yaml.mjs";
 import { t } from "./i18n/index.mjs";
 /** Secrets fournis par le serveur dans secrets.yaml. */
@@ -162,7 +163,7 @@ export function generateEsphomeYaml(input) {
         push("esp32:", "  board: esp32dev", "  framework:", "    type: arduino", "");
     }
     // DEBUG explicite : résumés de diagnostic des composants (ex. « ld2451: N octets, ok=, bad= »).
-    push("logger:", "  level: DEBUG", "");
+    push("logger:", "  level: DEBUG", "  logs:", ...QUIET_LOG_TAGS.map((tag) => `    ${tag}: INFO`), "");
     push("api:", "  encryption:", "    key: !secret api_encryption_key", "  # Pas de redémarrage si Home Assistant n'est pas connecté", "  reboot_timeout: 0s", "", "ota:", "  - platform: esphome", "    password: !secret ota_password", "");
     const apName = `${friendly}`.replace(/[^A-Za-z0-9 _-]/g, "").trim().slice(0, 23) || "DevForge";
     if (input.wifiMode === "portal") {
@@ -308,12 +309,16 @@ export function generateEsphomeYaml(input) {
         sensors.push("  - platform: adc", `    pin: ${board === "ESP8266" ? "A0" : gpio(pins["adc.signal"])}`, `    name: ${q("Tension")}`, ...(board === "ESP8266" ? [] : ["    attenuation: auto"]), "    update_interval: 30s");
     }
     sensors.push("  - platform: wifi_signal", `    name: ${q("Signal Wi-Fi")}`, "    update_interval: 60s");
+    // Santé : uptime et cause du dernier redémarrage (watchdog, brownout…) pour le Dépannage.
+    sensors.push("  - platform: uptime", `    name: ${q("Uptime")}`, "    update_interval: 60s", "    entity_category: diagnostic");
+    textSensors.push("  - platform: debug", "    reset_reason:", `      name: ${q("Cause du redémarrage")}`, "      entity_category: diagnostic"); // i18n-ignore
     textSensors.push("  - platform: wifi_info", "    ip_address:", `      name: ${q("Adresse IP")}`, "      id: dfesp_ip");
     if (outputs.length)
         push("output:", ...outputs, "");
     push(...extra);
     if (binarySensors.length)
         push("binary_sensor:", ...binarySensors, "");
+    push("debug:", "  update_interval: 600s", "");
     push("sensor:", ...sensors, "");
     if (switches.length)
         push("switch:", ...switches, "");
@@ -326,12 +331,9 @@ export function generateEsphomeYaml(input) {
         push("select:", ...selects, "");
     if (buttons.length)
         push("button:", ...buttons, "");
-    if (input.heartbeat?.url) {
-        push("# Présence dans DevForge : heartbeat HTTPS authentifié par le jeton de l'appareil.", 
-        // http_request est bloquant (poignée de main TLS ≈ 2 s sur ESP32 → « interval took a long time ») :
-        // délai court et envoi toutes les 30 s, sous le seuil de présence du serveur (ONLINE_MS = 45 s).
-        markerLine("heartbeat"), "http_request:", "  timeout: 5s", ...(board === "ESP8266" ? ["  verify_ssl: false"] : []), "", "interval:", "  - interval: 30s", "    then:", "      - if:", "          condition:", "            wifi.connected:", "          then:", "            - http_request.post:", `                url: ${q(input.heartbeat.url)}`, "                request_headers:", "                  Content-Type: application/json", "                  X-Device-Token: !secret dfesp_device_token", "                json:", "                  ip: !lambda 'return id(dfesp_ip).state;'", "                  fw: esphome", "");
-    }
+    // Plus de heartbeat HTTPS : http_request est bloquant (TLS ≈ 2 s dans la boucle principale →
+    // « interval took a long time », task watchdog). La présence passe par l'API native : le serveur
+    // sonde le port 6053 des cartes ESPHome (scripts/esphome-presence.mjs). `input.heartbeat` est ignoré.
     return `${lines.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;
 }
 /** Validation légère côté navigateur (la vraie validation est faite par ESPHome à la compilation). */

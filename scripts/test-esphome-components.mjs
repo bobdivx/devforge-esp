@@ -131,9 +131,9 @@ await test("Insertion dans un YAML ESP8266 : broches Dxx valides, pas de broche 
 const updates = await loadWebLib("yaml-updates");
 const radar51v1 = readFileSync(new URL("./test-lib/fixtures/radar51-v1.yaml", import.meta.url), "utf8");
 
-await test("Mises à jour YAML : radar51 v1 → LD2451 v3 + heartbeat v2, fusion sans écraser broches ni noms", () => {
+await test("Mises à jour YAML : radar51 v1 → LD2451 v3 + heartbeat v3 (supprimé), fusion sans écraser broches ni noms", () => {
   const pending = updates.pendingUpdates(radar51v1);
-  assert.deepEqual(pending.map((u) => [u.id, u.from, u.to]), [["ld2451", 1, 3], ["heartbeat", 1, 2]]);
+  assert.deepEqual(pending.map((u) => [u.id, u.from, u.to]), [["ld2451", 1, 3], ["heartbeat", 1, 3]]);
   assert.equal(pending[0].label, "LD2451");
   assert.equal(pending[0].summary, "présence maintenue, 5 cibles et réglages en direct depuis Home Assistant");
   const next = updates.applyUpdates(radar51v1);
@@ -144,14 +144,16 @@ await test("Mises à jour YAML : radar51 v1 → LD2451 v3 + heartbeat v2, fusion
   for (const key of ["bytes_received", "frames_valid", "frames_invalid", "last_bytes", "radar_config", "max_distance: 100", "direction: both", "min_speed: 0", "rx_buffer_size: 1024"]) assert.ok(next.includes(key), key);
   assert.match(next, /^logger:\n  level: DEBUG/m);
   assert.match(next, /^# devforge: ld2451 v3\nld2451:/m);
-  assert.match(next, /^# devforge: heartbeat v2\nhttp_request:\n  timeout: 5s/m);
-  assert.match(next, /- interval: 30s/);
+  assert.doesNotMatch(next, /^http_request:|X-Device-Token|devforge: heartbeat/m);
+  assert.match(next, /^    ld2450: INFO$/m);
+  assert.match(next, /- platform: uptime/);
+  assert.match(next, /reset_reason:/);
   assert.deepEqual(updates.pendingUpdates(next), [], "idempotent : plus rien à proposer");
   assert.equal(updates.applyUpdates(next), next);
   assert.deepEqual(model.parseEsphomeYaml(next).errors, []);
   const diff = updates.lineDiff(radar51v1, next);
   assert.ok(diff.some((l) => l.kind === "add" && l.text.includes("bytes_received")));
-  assert.ok(diff.some((l) => l.kind === "del" && l.text.includes("timeout: 10s")));
+  assert.ok(diff.some((l) => l.kind === "del" && l.text.includes("X-Device-Token")));
   assert.ok(diff.some((l) => l.kind === "gap"), "diff réduit aux changements");
 });
 
@@ -159,7 +161,7 @@ const radar51v2 = readFileSync(new URL("./test-lib/fixtures/radar51-v2.yaml", im
 
 await test("Mises à jour YAML : radar51 v2 (en service) → v3 : 5 cibles, x/y, sens, réglages HA, noms et broches gardés", () => {
   const pending = updates.pendingUpdates(radar51v2);
-  assert.deepEqual(pending.map((u) => [u.id, u.from, u.to]), [["ld2451", 2, 3]]);
+  assert.deepEqual(pending.map((u) => [u.id, u.from, u.to]), [["ld2451", 2, 3], ["heartbeat", 2, 3]]);
   const next = updates.applyUpdates(radar51v2);
   assert.match(next, /^# devforge: ld2451 v3\nld2451:/m);
   assert.match(next, /rx_pin: GPIO17\n    tx_pin: GPIO16/);
@@ -202,8 +204,8 @@ await test("Mises à jour YAML : YAML généré à jour, réglages choisis respe
   const next = updates.applyUpdates(custom);
   assert.equal((next.match(/min_speed:/g) || []).length, 1);
   assert.match(next, /min_speed: 3/);
-  assert.match(next, /timeout: 8s/);
-  assert.match(next, /- interval: 25s/);
+  // Heartbeat supprimé quels que soient ses réglages (cause de task watchdog).
+  assert.doesNotMatch(next, /timeout: 8s|- interval: 25s|X-Device-Token/);
   // Forme dictionnaire (esphome-test-configs) et logger avec niveau choisi.
   const dict = "esphome:\n  name: t\nlogger:\n  level: INFO\nuart:\n  id: u\n  rx_pin: GPIO16\n  tx_pin: GPIO17\n  baud_rate: 115200\nld2451:\n  id: radar\n  uart_id: u\n";
   const out = updates.applyUpdates(dict);

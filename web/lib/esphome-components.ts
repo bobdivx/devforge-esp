@@ -229,6 +229,30 @@ export function ensureLoggerDebug(text: string): string {
   return [...ls.slice(0, sec.start + 1), "  level: DEBUG", ...ls.slice(sec.start + 1)].join("\n");
 }
 
+/**
+ * Logger allégé : DEBUG pour les composants (résumés de diagnostic), mais INFO pour les publications
+ * d'entités et les radars UART (LD2450 à 10 Hz × 15 capteurs = des centaines de lignes/s → boucle
+ * saturée, API native et task watchdog).
+ */
+export const QUIET_LOG_TAGS = ["sensor", "binary_sensor", "text_sensor", "ld2450", "ld2410", "ld2412", "http_request", "http_request.idf", "http_request.arduino"];
+export function ensureLoggerQuiet(text: string): string {
+  let t = ensureLoggerDebug(text);
+  const sec = rootSection(t, "logger");
+  if (!sec) return t;
+  const ls = lines(t);
+  const body = ls.slice(sec.start + 1, sec.end);
+  const logsAt = body.findIndex((l) => /^ {2}logs:\s*$/.test(l));
+  const have = new Set(body.map((l) => /^ {4}([\w.]+):/.exec(l)?.[1]).filter(Boolean) as string[]);
+  const add = QUIET_LOG_TAGS.filter((tag) => !have.has(tag)).map((tag) => `    ${tag}: INFO`);
+  if (!add.length) return t;
+  if (logsAt < 0) {
+    let end = sec.end;
+    while (end > sec.start + 1 && !ls[end - 1].trim()) end--;
+    ls.splice(end, 0, "  logs:", ...add);
+  } else ls.splice(sec.start + 1 + logsAt + 1, 0, ...add);
+  return ls.join("\n");
+}
+
 /** Entités du composant externe LD2451 (cible 1 détaillée + diagnostic UART). */
 function ld2451Entities(domain: string, name: string): string[] {
   const n = (label: string) => JSON.stringify(`${name} ${label}`);
