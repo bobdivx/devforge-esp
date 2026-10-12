@@ -303,6 +303,7 @@ function isApiPath(path) {
     path.startsWith("/api/admin/wifi-secrets/") ||
     path === "/api/admin/firmwares" ||
     path === "/api/admin/esphome/unlock" ||
+    path === "/api/admin/esphome/prewarm" ||
     path === "/api/admin/firmware/build" ||
     path.startsWith("/api/admin/firmwares/") ||
     path === "/api/admin/users" ||
@@ -1286,6 +1287,15 @@ async function routeTurso(req, res, next) {
         wifiId,
       });
       json(res, 202, { ...result, jobId: result.id });
+      return;
+    }
+
+    // « Préparer les outils » : compile en arrière-plan un YAML minimal par puce (cache partagé).
+    if (path === "/api/admin/esphome/prewarm" && method === "POST") {
+      await requireAdmin(req);
+      const body = await readJson(req).catch(() => ({}));
+      const { runPrewarm } = await import("./esphome-compiler.mjs");
+      json(res, 202, runPrewarm({ force: body?.force === true }));
       return;
     }
 

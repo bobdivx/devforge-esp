@@ -1,0 +1,27 @@
+# DevForge ESP auto-hébergé. Le volume /app/.platformio garde les outils ESP-IDF, le ccache
+# partagé et les dossiers de build par appareil : sans lui, chaque redémarrage refait une
+# première compilation complète (15-20 min sur un petit serveur).
+services:
+  devforge-esp:
+    build: .
+    image: devforge-esp
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+      - "1883:1883"
+    environment:
+      TURSO_DATABASE_URL: ${TURSO_DATABASE_URL}
+      TURSO_AUTH_TOKEN: ${TURSO_AUTH_TOKEN}
+      DFESP_ENCRYPTION_KEY: ${DFESP_ENCRYPTION_KEY}
+      # DFESP_PREWARM: "0"                       # désactiver le préchauffage au démarrage
+      # DFESP_PREWARM_TARGETS: esp32,esp32c3,esp32s3,esp8266
+      # CCACHE_MAXSIZE: 5G
+    volumes:
+      - devforge-esp-build:/app/.platformio
+      - devforge-esp-artifacts:/app/esphome-artifacts
+    # Laisse le temps d'interrompre proprement une compilation pendant une mise à jour.
+    stop_grace_period: 15s
+
+volumes:
+  devforge-esp-build:
+  devforge-esp-artifacts:

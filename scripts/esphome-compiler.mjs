@@ -9,9 +9,9 @@
  */
 
 import { spawn } from "node:child_process";
-import { mkdir, writeFile, rm, readdir, stat } from "node:fs/promises";
+import { mkdir, writeFile, rm, readdir, stat, utimes } from "node:fs/promises";
 import { open } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { existsSync } from "node:fs";
 import { randomUUID, randomBytes } from "node:crypto";
 import { ensureTurso, db } from "./turso-store.mjs";
@@ -31,10 +31,39 @@ import {
   tryAcquireLock,
 } from "./compile-lock.mjs";
 
-const WORK_DIR = process.env.DFESP_ESPHOME_WORK_DIR || "/tmp/esphome-builds";
 export const ARTIFACTS_DIR = process.env.DFESP_ESPHOME_ARTIFACTS_DIR || "/app/esphome-artifacts";
 const ESPHOME_BIN = process.env.ESPHOME_BIN || "/opt/esphome-venv/bin/esphome";
 const PLATFORMIO_DIR = process.env.PLATFORMIO_CORE_DIR || "/app/.platformio";
+/**
+ * Dossier de build STABLE par appareil (<BUILDS_DIR>/<deviceId>) sur le volume persistant :
+ * une recompilation du même appareil est incrémentale. Par défaut sous PLATFORMIO_CORE_DIR,
+ * le volume déjà monté (aucune configuration supplémentaire côté hébergeur).
+ */
+export const BUILDS_DIR = process.env.DFESP_ESPHOME_BUILDS_DIR || process.env.DFESP_ESPHOME_WORK_DIR || join(PLATFORMIO_DIR, "esphome-builds");
+/** Ancien emplacement éphémère des builds (/tmp/esphome-builds/job-xxx), purgé au démarrage. */
+const LEGACY_WORK_DIR = "/tmp/esphome-builds";
+/**
+ * Cache ESPHome (XDG_CACHE_HOME) : outils ESP-IDF (~2 Go, une fois par version) et ccache commun
+ * à tous les appareils. Sans ça, il vit dans ~/.cache du conteneur et disparaît à chaque déploiement.
+ */
+export const CACHE_DIR = process.env.XDG_CACHE_HOME || process.env.DFESP_ESPHOME_CACHE_DIR || join(PLATFORMIO_DIR, "cache");
+
+/** Environnement des processus ESPHome : caches persistants et ccache partagé (si présent). */
+export function buildEnv(extra = {}) {
+  return {
+    ...process.env,
+    PLATFORMIO_CORE_DIR: PLATFORMIO_DIR,
+    XDG_CACHE_HOME: CACHE_DIR,
+    CCACHE_MAXSIZE: process.env.CCACHE_MAXSIZE || "5G",
+    ...extra,
+  };
+}
+
+/** Clé de dossier sûre pour un appareil (ou un job sans appareil). */
+export function buildKeyFor(deviceId, jobId) {
+  const raw = deviceId && !String(deviceId).startsWith("anon-") ? String(deviceId) : `_job-${jobId}`;
+  return raw.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 80);
+}
 const COMPILE_TIMEOUT = Number(process.env.ESPHOME_COMPILE_TIMEOUT_MS) || 1200000; // 20 minutes par défaut
 /** Watchdog : aucune ligne de log pendant ce délai → processus tué, job en échec. */
 const WATCHDOG_MS = Number(process.env.ESPHOME_WATCHDOG_MS) || 300000;
@@ -122,40 +151,30 @@ export async function cleanupOrphanJobs() {
 
 // Purger les anciens builds et jobs échoués
 async function cleanupOldBuilds() {
+  const DAY = 24 * 60 * 60 * 1000;
+  // Ancien emplacement éphémère : tout part.
+  await rm(LEGACY_WORK_DIR, { recursive: true, force: true }).catch(() => undefined);
   try {
-    await mkdir(WORK_DIR, { recursive: true });
-    const entries = await readdir(WORK_DIR, { withFileTypes: true });
+    await mkdir(BUILDS_DIR, { recursive: true });
+    const entries = await readdir(BUILDS_DIR, { withFileTypes: true });
     const now = Date.now();
-    const ONE_DAY = 24 * 60 * 60 * 1000;
-    
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
-      
-      const buildPath = join(WORK_DIR, entry.name);
-      const stats = await stat(buildPath);
-      const age = now - stats.mtimeMs;
-      
-      // Purger si > 24h
-      if (age > ONE_DAY) {
-        console.log(`🗑️  Purge build ancien: ${entry.name} (${Math.round(age / 3600000)}h)`);
-        await rm(buildPath, { recursive: true, force: true });
-        continue;
+      const buildPath = join(BUILDS_DIR, entry.name);
+      const age = now - (await stat(buildPath)).mtimeMs;
+      if (entry.name.startsWith("_prewarm-")) continue;
+      // Jobs sans appareil (catalogue) : 1 jour. Appareils : 60 jours sans compilation, ou supprimés.
+      let remove = entry.name.startsWith("_job-") || entry.name.startsWith("job-") ? age > DAY : age > 60 * DAY;
+      if (!remove && !entry.name.startsWith("_")) {
+        const row = await db()
+          .execute({ sql: "SELECT id FROM devices WHERE id = ?", args: [entry.name] })
+          .then((r) => r.rows[0])
+          .catch(() => true);
+        if (!row) remove = true;
       }
-      
-      // Purger job échoué
-      const jobId = entry.name;
-      try {
-        const result = await db().execute({
-          sql: "SELECT status FROM esphome_compile_jobs WHERE id = ?",
-          args: [jobId],
-        });
-        
-        if (result.rows.length > 0 && String(result.rows[0].status) === "failed") {
-          console.log(`🗑️  Purge build échoué: ${jobId}`);
-          await rm(buildPath, { recursive: true, force: true });
-        }
-      } catch (error) {
-        // Ignorer erreurs DB sur cleanup
+      if (remove) {
+        console.log(`🗑️  Purge du dossier de build ${entry.name} (${Math.round(age / 3600000)} h)`);
+        await rm(buildPath, { recursive: true, force: true });
       }
     }
   } catch (error) {
@@ -163,12 +182,60 @@ async function cleanupOldBuilds() {
   }
 }
 
+/**
+ * Le dossier de build persiste : on retire ce qui contient les secrets en clair (main.cpp généré
+ * avec Wi-Fi, clé API et mot de passe OTA, son objet, les binaires et l'ELF). Seul main.cpp est
+ * recompilé la fois suivante, le reste du build reste incrémental.
+ */
+export async function scrubBuildSecrets(dir) {
+  // Uniquement le code de l'APPAREIL (src/main.cpp généré par ESPHome) et ce qui en dérive :
+  // surtout pas le main.cpp du cœur Arduino ou des composants gérés.
+  const SECRET_PATHS = [
+    /(^|\/)\.esphome\/build\/[^/]+\/src\/main\.cpp$/,
+    /\/__idf_src\.dir\/main\.cpp\.obj(\.d)?$/,
+    /\/esp-idf\/src\/libsrc\.a$/,
+    /\/\.pioenvs\/[^/]+\/src\/main\.cpp\.(o|d)$/,
+    /\/\.esphome\/build\/[^/]+\/build\/[^/]+\.(bin|elf|map)$/,
+    /\/\.pioenvs\/[^/]+\/[^/]+\.(bin|elf|map)$/,
+    /(^|\/)secrets\.yaml$/,
+    // Configuration validée mise en cache par ESPHome, secrets résolus : revalidée à chaque fois.
+    /(^|\/)\.esphome\/storage\/[^/]+\.validated\.json$/,
+  ];
+  const SKIP = new Set(["managed_components", ".espressif", "bootloader", "partition_table", "esp-idf-components"]);
+  let removed = 0;
+  async function walk(rel, depth) {
+    if (depth > 14) return;
+    let entries;
+    try {
+      entries = await readdir(join(dir, rel), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const path = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (!SKIP.has(entry.name)) await walk(path, depth + 1);
+      } else if (SECRET_PATHS.some((re) => re.test(`/${path}`))) {
+        await rm(join(dir, path), { force: true });
+        removed += 1;
+      }
+    }
+  }
+  await walk("", 0);
+  return removed;
+}
+
 // Exécuter au démarrage du module (désactivable pour les tests unitaires)
 export const compilerReady = process.env.DFESP_NO_COMPILER_BOOT
   ? Promise.resolve()
   : cleanupOrphanJobs()
       .catch((err) => console.error("⚠️  Nettoyage des jobs orphelins:", err.message))
-      .then(() => cleanupOldBuilds());
+      .then(() => cleanupOldBuilds())
+      .then(() => {
+        // Préchauffage en arrière-plan (faible priorité), seulement si le cache est vide.
+        if (process.env.DFESP_PREWARM === "0") return;
+        setTimeout(() => runPrewarm(), Number(process.env.DFESP_PREWARM_DELAY_MS) || 60_000).unref();
+      });
 
 // Purger mots de passe des logs de compilation
 function sanitizeLogs(logs) {
@@ -275,6 +342,7 @@ dfesp_device_token: ${yamlQuote(deviceToken || "none")}
  * Appelé par serve.mjs ; borné dans le temps (le conteneur a ~10 s avant SIGKILL).
  */
 export async function shutdownCompiler(reason = INTERRUPTED, timeoutMs = 6000) {
+  stopPrewarm();
   const jobs = [...active.values()];
   for (const ctl of jobs) ctl.abort(reason);
   const end = Date.now() + timeoutMs;
@@ -284,6 +352,182 @@ export async function shutdownCompiler(reason = INTERRUPTED, timeoutMs = 6000) {
     await releaseLock(LOCK_PATH, { jobId: ctl.jobId }).catch(() => undefined);
   }
   return jobs.length;
+}
+
+// ── Préchauffage : outils et framework compilés une fois, partagés par tous les appareils ──
+
+/** Cibles préchauffées (même framework que l'assistant : Arduino sur ESP32). */
+export const PREWARM_TARGETS = {
+  esp32: { board: "esp32dev", label: "ESP32" },
+  esp32c3: { board: "esp32-c3-devkitm-1", label: "ESP32-C3" },
+  esp32s3: { board: "esp32-s3-devkitc-1", label: "ESP32-S3" },
+  esp8266: { board: "d1_mini", label: "ESP8266", esp8266: true },
+};
+const PREWARM_ORDER = (process.env.DFESP_PREWARM_TARGETS || "esp32,esp32c3,esp32s3")
+  .split(",")
+  .map((t) => t.trim().toLowerCase().replace(/-/g, ""))
+  .filter((t) => PREWARM_TARGETS[t]);
+const prewarm = { state: "idle", target: null, progress: 0, detail: "", startedAt: null, error: null, targets: {}, child: null, preempted: false };
+const prewarmMarker = (target) => join(CACHE_DIR, `devforge-prewarm-${target}.json`);
+
+/** YAML minimal mais représentatif (Wi-Fi, API chiffrée, OTA, logger) : rien de secret. */
+export function prewarmYaml(target) {
+  const t = PREWARM_TARGETS[target];
+  const platform = t.esp8266 ? `esp8266:\n  board: ${t.board}\n` : `esp32:\n  board: ${t.board}\n  framework:\n    type: arduino\n`;
+  return `esphome:\n  name: prewarm-${target}\n${platform}logger:\napi:\n  encryption:\n    key: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="\nota:\n  - platform: esphome\n    password: "prewarm"\nwifi:\n  ssid: "prewarm"\n  password: "prewarm-password"\nsensor:\n  - platform: uptime\n    name: Uptime\n`;
+}
+
+/** Puce → cible de préchauffage (esp32-c3, ESP32C3… → esp32c3). */
+function targetOfChip(chip) {
+  const c = String(chip || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (PREWARM_TARGETS[c]) return c;
+  return c.startsWith("esp32") ? "esp32" : c.includes("8266") ? "esp8266" : null;
+}
+
+export async function isPrewarmed(chip) {
+  const target = targetOfChip(chip);
+  return Boolean(target && existsSync(prewarmMarker(target)));
+}
+
+export function prewarmStatus() {
+  const targets = {};
+  for (const t of new Set([...PREWARM_ORDER, ...Object.keys(prewarm.targets)])) {
+    let done = prewarm.targets[t] || null;
+    if (!done && existsSync(prewarmMarker(t))) done = { status: "done" };
+    targets[t] = { label: PREWARM_TARGETS[t].label, ...(done || { status: "todo" }) };
+  }
+  return {
+    enabled: process.env.DFESP_PREWARM !== "0",
+    state: prewarm.state,
+    target: prewarm.target,
+    progress: Math.round(prewarm.progress),
+    detail: prewarm.detail,
+    startedAt: prewarm.startedAt,
+    error: prewarm.error,
+    targets,
+    cacheDir: CACHE_DIR,
+    buildsDir: BUILDS_DIR,
+    ccache: Boolean(whichSync("ccache")),
+  };
+}
+
+function whichSync(bin) {
+  for (const dir of String(process.env.PATH || "").split(":")) if (dir && existsSync(join(dir, bin))) return join(dir, bin);
+  return null;
+}
+
+/** Un vrai job arrive : le préchauffage s'arrête tout de suite et rend le verrou. */
+function preemptPrewarm() {
+  if (prewarm.state !== "running" || !prewarm.child) return;
+  prewarm.preempted = true;
+  console.log(`⏸️  Préchauffage ${prewarm.target} interrompu : une compilation utilisateur est prioritaire`);
+  killTree(prewarm.child, "SIGTERM");
+  const child = prewarm.child;
+  setTimeout(() => child.exitCode === null && child.signalCode === null && killTree(child, "SIGKILL"), 5000).unref();
+}
+
+async function prewarmOne(target) {
+  const owner = { jobId: `prewarm-${target}`, deviceId: null };
+  for (;;) {
+    // Jamais devant un job utilisateur : on attend qu'aucun ne soit actif ici, puis le verrou.
+    prewarm.state = "waiting";
+    prewarm.detail = "En attente (une compilation utilisateur passe d'abord)";
+    while (active.size > 0) await sleep(5000);
+    const lock = await tryAcquireLock(LOCK_PATH, owner);
+    if (!lock.ok || active.size > 0) {
+      if (lock.ok) await releaseLock(LOCK_PATH, owner);
+      await sleep(5000);
+      continue;
+    }
+    const dir = join(BUILDS_DIR, `_prewarm-${target}`);
+    const refresher = setInterval(() => void refreshLock(LOCK_PATH, owner).catch(() => undefined), LOCK_REFRESH_MS);
+    refresher.unref?.();
+    const started = Date.now();
+    prewarm.state = "running";
+    prewarm.preempted = false;
+    prewarm.progress = 0;
+    prewarm.detail = `Préparation ${PREWARM_TARGETS[target].label}…`;
+    let logs = "";
+    try {
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "config.yaml"), prewarmYaml(target));
+      const tracker = new BuildTracker({ chip: target }, started);
+      const nice = whichSync("nice");
+      const [cmd, args] = nice ? [nice, ["-n", "19", ESPHOME_BIN, "compile", "config.yaml"]] : [ESPHOME_BIN, ["compile", "config.yaml"]];
+      const child = spawn(cmd, args, { cwd: dir, detached: true, env: buildEnv() });
+      prewarm.child = child;
+      const onData = (d) => {
+        logs = (logs + d.toString()).slice(-400000);
+      };
+      child.stdout.on("data", onData);
+      child.stderr.on("data", onData);
+      const ticker = setInterval(() => {
+        const snap = tracker.update(logs, Date.now());
+        prewarm.progress = snap.globalProgress;
+        prewarm.detail = `${PREWARM_TARGETS[target].label} · ${snap.detail}`;
+      }, 2000);
+      const timeout = setTimeout(() => killTree(child, "SIGKILL"), 45 * 60_000);
+      const code = await new Promise((resolve) => child.on("close", resolve));
+      clearInterval(ticker);
+      clearTimeout(timeout);
+      prewarm.child = null;
+      if (prewarm.preempted) continue; // relancé quand la voie est libre (le cache garde l'acquis)
+      const durationSec = Math.round((Date.now() - started) / 1000);
+      if (code !== 0) {
+        const line = tracker.update(logs, Date.now(), "failed").errorLine || `code ${code}`;
+        prewarm.targets[target] = { status: "failed", error: sanitizeLogs(line).slice(0, 300), durationSec, at: new Date().toISOString() };
+        console.error(`⚠️  Préchauffage ${target} échoué : ${line}`);
+        return false;
+      }
+      const done = { status: "done", durationSec, at: new Date().toISOString() };
+      await mkdir(CACHE_DIR, { recursive: true });
+      await writeFile(prewarmMarker(target), JSON.stringify(done));
+      prewarm.targets[target] = done;
+      console.log(`🔥 Outils ${target} prêts en ${durationSec} s (cache partagé)`);
+      return true;
+    } finally {
+      clearInterval(refresher);
+      prewarm.child = null;
+      await releaseLock(LOCK_PATH, owner).catch(() => undefined);
+      // Seuls le cache et les outils comptent : le build d'exemple est supprimé.
+      if (!prewarm.preempted) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+}
+
+/** Prépare les outils des cibles absentes du cache (ou toutes avec force). Ne bloque pas. */
+export function runPrewarm({ force = false, targets = PREWARM_ORDER } = {}) {
+  if (prewarm.state === "running" || prewarm.state === "waiting") return prewarmStatus();
+  const todo = targets.filter((t) => PREWARM_TARGETS[t] && (force || !existsSync(prewarmMarker(t))));
+  if (!todo.length) return prewarmStatus();
+  prewarm.startedAt = new Date().toISOString();
+  prewarm.error = null;
+  prewarm.state = "waiting";
+  for (const t of todo) prewarm.targets[t] = { status: "todo" };
+  void (async () => {
+    for (const t of todo) {
+      prewarm.target = t;
+      prewarm.targets[t] = { status: "running" };
+      try {
+        await prewarmOne(t);
+      } catch (err) {
+        prewarm.targets[t] = { status: "failed", error: err.message };
+      }
+    }
+    prewarm.state = "idle";
+    prewarm.target = null;
+    prewarm.progress = 0;
+    prewarm.detail = "";
+  })();
+  return prewarmStatus();
+}
+
+/** Arrêt : le préchauffage est simplement abandonné (il reprendra au prochain démarrage). */
+function stopPrewarm() {
+  if (prewarm.child) {
+    prewarm.preempted = true;
+    killTree(prewarm.child, "SIGKILL");
+  }
 }
 
 /** Annule un job (bouton Annuler, relance du même appareil). */
@@ -356,13 +600,21 @@ export async function compileStatus() {
       local: active.has(String(r.id)),
     };
   });
-  return { instance: INSTANCE_ID, lock, queue: jobs.filter((j) => j.status === "pending" || j.status === "compiling"), jobs };
+  return { instance: INSTANCE_ID, prewarm: prewarmStatus(), lock, queue: jobs.filter((j) => j.status === "pending" || j.status === "compiling"), jobs };
 }
 
 /** Résumé public (sans détail des jobs) pour /api/health. */
 export async function compilerHealth() {
   const lock = await readLock(LOCK_PATH).catch(() => null);
-  return { bootAt: health.bootAt, orphansCleaned: health.orphansCleaned, staleLockTaken: health.staleLockTaken, active: active.size, lockHeld: Boolean(lock) };
+  const p = prewarmStatus();
+  return {
+    bootAt: health.bootAt,
+    orphansCleaned: health.orphansCleaned,
+    staleLockTaken: health.staleLockTaken,
+    active: active.size,
+    lockHeld: Boolean(lock),
+    cache: { ccache: p.ccache, persistent: CACHE_DIR.startsWith(PLATFORMIO_DIR) || Boolean(process.env.XDG_CACHE_HOME), prewarm: p.state, ready: Object.entries(p.targets).filter(([, v]) => v.status === "done").map(([k]) => k) },
+  };
 }
 
 export async function createCompileJob(options) {
@@ -389,6 +641,8 @@ export async function createCompileJob(options) {
     `,
     args: [id, deviceId, userId, yamlContent, chip, now, INSTANCE_ID],
   });
+
+  preemptPrewarm();
 
   // Un seul job actif par appareil : relancer annule proprement le précédent.
   if (deviceId) {
@@ -525,7 +779,8 @@ export async function previousBuildHints(deviceId, chip) {
         args,
       })
     ).rows;
-  let found = deviceId ? await rows("device_id = ?", [deviceId]) : [];
+  const deviceRows = deviceId ? await rows("device_id = ?", [deviceId]) : [];
+  let found = deviceRows;
   if (!found.length) found = await rows("chip = ?", [chip]);
   const counts = found
     .map((r) => {
@@ -536,13 +791,28 @@ export async function previousBuildHints(deviceId, chip) {
       }
     })
     .filter((n) => n > 0);
-  const last = found[0];
-  const duration = last && last.started_at && last.completed_at ? (Date.parse(String(last.completed_at)) - Date.parse(String(last.started_at))) / 1000 : null;
+  const durationOf = (r) => (r && r.started_at && r.completed_at ? (Date.parse(String(r.completed_at)) - Date.parse(String(r.started_at))) / 1000 : null);
+  const valid = (d) => d && d > 0 && d < 7200;
   const anyForChip = found.length ? true : (await rows("chip = ?", [chip])).length > 0;
+  // Compilation « à chaud » : dossier de l'appareil déjà construit, ou ccache préparé pour la puce.
+  const deviceDir = deviceId ? join(BUILDS_DIR, buildKeyFor(deviceId, "")) : null;
+  const incremental = Boolean(deviceDir && existsSync(join(deviceDir, ".esphome", "build")));
+  const warm = incremental || (await isPrewarmed(chip));
+  let duration = durationOf(found[0]);
+  const sameDevice = Boolean(deviceId && found.length && found === deviceRows);
+  if (warm) {
+    // À chaud, une durée de build à froid n'est pas la bonne référence : même appareil → la plus
+    // courte récente (incrémental) ; même puce → la médiane des builds récents plausibles.
+    const durations = found.map(durationOf).filter(valid).filter((d) => sameDevice || d >= 15).sort((x, y) => x - y);
+    if (durations.length) duration = sameDevice ? durations[0] : durations[Math.floor((durations.length - 1) / 2)];
+    else if (!incremental) duration = null;
+  }
   return {
     estimatedFiles: counts.length ? Math.max(...counts) : null,
-    previousDurationSec: duration && duration > 0 && duration < 7200 ? Math.round(duration) : null,
-    firstBuildHint: !anyForChip,
+    previousDurationSec: valid(duration) ? Math.round(duration) : null,
+    firstBuildHint: !anyForChip && !warm,
+    warm,
+    incremental,
   };
 }
 
@@ -557,10 +827,13 @@ async function compile(jobId, yamlContent, chip, secretsOptions = {}, ctl = cont
   
   const now = new Date().toISOString();
   
-  // Créer le dossier de travail
-  const buildDir = join(WORK_DIR, jobId);
+  // Dossier de build stable de l'appareil (incrémental d'une compilation à l'autre).
+  const jobRow = await connection.execute({ sql: "SELECT device_id FROM esphome_compile_jobs WHERE id = ?", args: [jobId] });
+  const buildDir = join(BUILDS_DIR, buildKeyFor(jobRow.rows[0]?.device_id || null, jobId));
   await mkdir(buildDir, { recursive: true });
-  
+  const nowDate = new Date();
+  await utimes(buildDir, nowDate, nowDate).catch(() => undefined);
+
   // Créer le fichier de config
   const configPath = join(buildDir, "config.yaml");
   await writeFile(configPath, yamlForBuild(yamlContent));
@@ -597,10 +870,7 @@ async function compile(jobId, yamlContent, chip, secretsOptions = {}, ctl = cont
     const esphome = spawn(ESPHOME_BIN, ["compile", configPath], {
       cwd: buildDir,
       detached: true,
-      env: {
-        ...process.env,
-        PLATFORMIO_CORE_DIR: process.env.PLATFORMIO_CORE_DIR || "/app/.platformio",
-      },
+      env: buildEnv(),
     });
     ctl.child = esphome;
 
@@ -682,12 +952,9 @@ async function compile(jobId, yamlContent, chip, secretsOptions = {}, ctl = cont
         // factory.bin optionnel
       }
       
-      // Nettoyer le build dir (garder seulement artefacts)
-      console.log(`🗑️  Nettoyage build dir ${buildDir}...`);
-      await rm(join(buildDir, ".esphome"), { recursive: true, force: true });
-      await rm(join(buildDir, ".pioenvs"), { recursive: true, force: true });
-      await rm(join(buildDir, ".pio"), { recursive: true, force: true });
-      
+      // Le build reste en place (incrémental) ; un job sans appareil ne sert qu'une fois.
+      if (basename(buildDir).startsWith("_job-")) await rm(buildDir, { recursive: true, force: true });
+
     } catch (error) {
       throw new Error(`Firmware binary not found: ${error.message}`);
     }
@@ -722,8 +989,9 @@ async function compile(jobId, yamlContent, chip, secretsOptions = {}, ctl = cont
     
     console.error(`❌ Compilation ${jobId} échouée:`, error.message);
   } finally {
-    // Supprimer secrets.yaml (sécurité), même en cas d'échec
+    // Supprimer secrets.yaml et le code généré qui contient les secrets (sécurité), même en cas d'échec
     await rm(join(buildDir, "secrets.yaml"), { force: true }).catch(() => undefined);
+    await scrubBuildSecrets(buildDir).catch(() => undefined);
   }
 }
 

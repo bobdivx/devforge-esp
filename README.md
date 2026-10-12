@@ -70,12 +70,40 @@ npm run firmware:build   # Utilise arduino-cli
 docker build -t devforge-esp .
 docker run -p 8080:8080 -p 1883:1883 \
   -e TURSO_DATABASE_URL=… -e TURSO_AUTH_TOKEN=… \
+  -v devforge-esp-build:/app/.platformio \
   devforge-esp
 ```
 
 - Web : **8080**
 - MQTT lab : **1883** (ESP réels)
 - Prod data : **Turso only**
+- Compilations ESPHome : **monter un volume persistant sur `/app/.platformio`** (voir ci-dessous et `docker-compose.yml`)
+
+### Cache de compilation ESPHome (volume `/app/.platformio`)
+
+Une première compilation ESP32 télécharge les outils ESP-IDF (~2 Go) puis compile le framework
+(~1 000 fichiers). Tout est conservé sur le volume, donc les compilations suivantes sont rapides :
+
+| Chemin (dans le volume) | Contenu | Effet |
+| --- | --- | --- |
+| `/app/.platformio/cache` (`XDG_CACHE_HOME`) | outils ESP-IDF et **ccache commun à tous les appareils** | le framework compilé pour un ESP32 sert aux autres ESP32 |
+| `/app/.platformio/esphome-builds/<deviceId>` | dossier de build stable par appareil | recompiler le même appareil est incrémental |
+| `/app/.platformio/` (reste) | PlatformIO (ESP8266), verrou de compilation | partagé entre conteneurs blue-green |
+
+- **ccache** est installé dans l'image et activé automatiquement par ESPHome. La clé de cache
+  couvre le compilateur (binaire de la toolchain), tous les drapeaux et les en-têtes inclus (`sdkconfig`
+  compris) : une autre version d'ESP-IDF, une autre puce ou d'autres options donnent simplement
+  un défaut de cache, jamais un mauvais objet. Taille max : `CCACHE_MAXSIZE` (5G par défaut).
+- **Préchauffage** : au démarrage (après 60 s), si le cache est vide, le serveur compile en
+  arrière-plan (`nice 19`) un YAML minimal pour ESP32, ESP32-C3 puis ESP32-S3. Il passe par le
+  verrou de compilation et s'interrompt dès qu'un utilisateur lance une compilation (prioritaire),
+  puis reprend. Admin → **Préparer les outils** le relance et montre l'état.
+  Variables : `DFESP_PREWARM=0` (désactiver), `DFESP_PREWARM_TARGETS=esp32,esp32c3,esp32s3,esp8266`.
+- Les fichiers générés qui contiennent les secrets (main.cpp avec le Wi-Fi, la clé API et le mot
+  de passe OTA, les binaires et l'ELF) sont supprimés après chaque compilation : seul main.cpp est
+  recompilé la fois suivante.
+- Prévoir **~3 Go** (outils) + **~1,5 Go par puce préchauffée** (ccache) + **~300 Mo par appareil**.
+  Les dossiers d'appareils supprimés, ou sans compilation depuis 60 jours, sont purgés au démarrage.
 
 ## 📚 Catalogue ESPHome
 

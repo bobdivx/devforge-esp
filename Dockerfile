@@ -22,6 +22,7 @@ FROM node:22-bookworm-slim
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
      ca-certificates \
+     ccache \
      git \
      python3 \
      python3-pip \
@@ -34,6 +35,12 @@ RUN python3 -m venv /opt/esphome-venv \
 
 ENV PATH="/opt/esphome-venv/bin:$PATH"
 ENV PLATFORMIO_CORE_DIR="/app/.platformio"
+# Caches de compilation persistants (à monter en volume : /app/.platformio) :
+#  - /app/.platformio/cache          outils ESP-IDF + ccache partagé entre appareils (XDG_CACHE_HOME)
+#  - /app/.platformio/esphome-builds dossier de build stable par appareil (recompilation incrémentale)
+ENV XDG_CACHE_HOME="/app/.platformio/cache" \
+    DFESP_ESPHOME_BUILDS_DIR="/app/.platformio/esphome-builds" \
+    CCACHE_MAXSIZE="5G"
 
 WORKDIR /app
 COPY --from=api /src/backend/target/release/dfesp /app/dfesp
