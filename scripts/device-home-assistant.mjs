@@ -48,11 +48,11 @@ export async function handleDeviceHomeAssistantRoute(req, res, path, method, ctx
   const keyRoute = path.match(/^\/api\/devices\/([^/]+)\/esphome\/encryption-key$/);
   if (!ha && !keyRoute) return false;
   const { json } = ctx;
+  const session = await ctx.requireFleetSession(req);
   if ((ha && method !== "GET" && method !== "POST") || (keyRoute && method !== "POST")) {
     json(res, 405, { error: "Méthode non permise." }, NO_STORE);
     return true;
   }
-  const session = await ctx.requireFleetSession(req);
   const row = await ctx.findDeviceRow(decodeURIComponent((ha || keyRoute)[1]));
   if (!row) {
     json(res, 404, { error: "Appareil inconnu." }, NO_STORE);

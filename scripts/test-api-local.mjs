@@ -489,7 +489,7 @@ await test("API native ESPHome : flux SSE protégé, session Noise, entités, é
 
 await test("Home Assistant et clé de chiffrement : 401 sans session, 403 invité, ajout réservé admin, clé sur confirmation et no-store", async () => {
   const { encrypt } = await import("./crypto.mjs");
-  for (const [m, u, b] of [["GET", "/api/devices/x/home-assistant"], ["POST", "/api/devices/x/home-assistant", {}], ["POST", "/api/devices/x/esphome/encryption-key", { confirm: true }]]) {
+  for (const [m, u, b] of [["GET", "/api/devices/x/home-assistant"], ["POST", "/api/devices/x/home-assistant", {}], ["POST", "/api/devices/x/esphome/encryption-key", { confirm: true }], ["GET", "/api/devices/x/esphome/encryption-key"]]) {
     assert.equal((await call(m, u, { body: b })).status, 401, `${m} ${u}`);
   }
   await identity.createUser({ name: "Invité", email: "guest@example.test", password: "motdepasse-guest-1", role: "guest" });
