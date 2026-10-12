@@ -1,4 +1,5 @@
 /** @jsxImportSource preact */
+import { isInfraId } from "../lib/setup-cards";
 import { ExternalLink, Search } from "lucide-preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
@@ -263,18 +264,21 @@ export function ComponentPicker({
   selected,
   onChange,
   compact,
+  hideInfra,
 }: {
   board: BoardKind;
   selected: string[];
   onChange: (ids: string[]) => void;
   compact?: boolean;
+  /** Assistant : pas de Wi-Fi, MQTT ni bus à choisir (les bus suivent les composants). */
+  hideInfra?: boolean;
 }) {
   const [category, setCategory] = useState<ComponentCategory | "all" | "popular">("popular");
   const [query, setQuery] = useState("");
 
   const list = useMemo(
-    () => filterComponents({ board, category, query }),
-    [board, category, query],
+    () => filterComponents({ board, category, query }).filter((item) => !hideInfra || !isInfraId(item.id)),
+    [board, category, query, hideInfra],
   );
 
   function toggle(id: string) {
@@ -285,7 +289,7 @@ export function ComponentPicker({
   const chips: { id: ComponentCategory | "all" | "popular"; title: string }[] = [
     { id: "popular", title: "Populaires" },
     { id: "all", title: "Tous" },
-    ...COMPONENT_CATEGORIES.map((c) => ({ id: c.id, title: c.title })),
+    ...COMPONENT_CATEGORIES.filter((c) => !hideInfra || (c.id !== "bus" && c.id !== "network")).map((c) => ({ id: c.id, title: c.title })),
   ];
 
   return (

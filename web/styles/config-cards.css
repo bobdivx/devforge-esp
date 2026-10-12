@@ -116,9 +116,13 @@
 .config-card__title {
   font-size: 0.75rem;
   font-weight: 600;
+  line-height: 1.2;
+  /* Retour à la ligne (2 lignes max) plutôt qu'une coupure « DevKit V1 · 30 b… ». */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   color: oklch(var(--bc));
 }
 
@@ -183,4 +187,15 @@
 
 .config-card {
   animation: slideInCard 0.3s ease-out;
+}
+
+/* Bus du composant, rappelé en petit (« 1-Wire · GPIO4 ») : le bus n'est pas une carte à part. */
+.config-card__bus {
+  margin-top: 0.15rem;
+  font-size: 0.625rem;
+  font-weight: 600;
+  color: oklch(var(--p));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

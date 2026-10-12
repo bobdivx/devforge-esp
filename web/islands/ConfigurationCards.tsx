@@ -4,6 +4,7 @@ import type { EspComponent } from "../lib/esp-components";
 import type { BoardVariantId } from "../lib/esp-boards";
 import { resolveVariant } from "../lib/esp-boards";
 import { getComponentShape, genericComponentShape } from "../lib/component-shapes";
+import { isInfraId, shortBoardTitle } from "../lib/setup-cards";
 
 interface ConfigurationCardsProps {
   deviceName?: string;
@@ -14,6 +15,8 @@ interface ConfigurationCardsProps {
   onComponentRemove?: (component: EspComponent) => void;
   onAddComponent?: () => void;
   compact?: boolean;
+  /** Mention du bus par composant (« 1-Wire · GPIO4 »). */
+  componentNotes?: Record<string, string>;
 }
 
 export function ConfigurationCards({
@@ -25,6 +28,7 @@ export function ConfigurationCards({
   onComponentRemove,
   onAddComponent,
   compact = false,
+  componentNotes = {},
 }: ConfigurationCardsProps) {
   const board = boardId ? resolveVariant(boardId) : null;
 
@@ -53,8 +57,8 @@ export function ConfigurationCards({
                   <text x="40" y="106" text-anchor="middle" fill="#44403c" font-size="4" font-family="monospace">USB</text>
                 </svg>
               </div>
-              <div class="config-card__label">
-                <div class="config-card__title">{board.title}</div>
+              <div class="config-card__label" title={`${board.title} — ${board.subtitle}`}>
+                <div class="config-card__title">{shortBoardTitle(board.title)}</div>
                 {deviceName && <div class="config-card__subtitle">{deviceName}</div>}
               </div>
             </div>
@@ -73,7 +77,8 @@ export function ConfigurationCards({
         </div>
 
         {/* Cartes composants */}
-        {components.map((component) => {
+        {/* Wi-Fi, MQTT et bus ne sont jamais des cartes de périphérique. */}
+        {components.filter((component) => !isInfraId(component.id)).map((component) => {
           const shape = getComponentShape(component) || genericComponentShape(component);
           const pinCount = component.wires.length;
           
@@ -92,6 +97,7 @@ export function ConfigurationCards({
                 <div class="config-card__label">
                   <div class="config-card__title">{component.name}</div>
                   <div class="config-card__subtitle">{pinCount} broche{pinCount > 1 ? "s" : ""}</div>
+                  {componentNotes[component.id] ? <div class="config-card__bus">{componentNotes[component.id]}</div> : null}
                 </div>
                 {onComponentRemove && (
                   <button

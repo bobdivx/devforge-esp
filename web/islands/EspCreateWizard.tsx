@@ -26,6 +26,7 @@ import {
 } from "../lib/esp-components";
 import { ESP_PURPOSES } from "../lib/esp-purposes";
 import { ConfigurationCards } from "./ConfigurationCards";
+import { NEW_DEVICE_SETUP, busNote, peripheralIds, syncBuses } from "../lib/setup-cards";
 import { detectHostOs, osLabel, probeSerialPort, serialSupported } from "../lib/esp-drivers";
 import { detectEspChip, flashEsp32 } from "../lib/esp32-flash";
 import { ESP32_DEFAULTS, portalName, type DallasProbe, type SketchInput } from "../lib/esp32-sketch";
@@ -139,8 +140,10 @@ export function EspCreateWizard() {
   const [device, setDevice] = useState<Device | null>(null);
   const [board, setBoard] = useState<BoardKind>("ESP32");
   const [profile, setProfile] = useState<DeviceProfile>("generic");
-  const [purposeId, setPurposeId] = useState<string>("temperature");
-  const [componentIds, setComponentIds] = useState<string[]>(["wifi", "mqtt", "ds18b20", "onewire_bus"]);
+  // Nouvel appareil : rien de présélectionné (ni carte, ni usage, ni composant, ni MQTT).
+  const [boardChosen, setBoardChosen] = useState(false);
+  const [purposeId, setPurposeId] = useState<string>(NEW_DEVICE_SETUP.purposeId);
+  const [componentIds, setComponentIds] = useState<string[]>([...NEW_DEVICE_SETUP.componentIds]);
   const [gpio, setGpio] = useState<number>(ESP32_DEFAULTS.gpio);
   const [pins, setPins] = useState<Record<string, number>>({});
   const [dallas, setDallas] = useState<DallasProbe[]>([]);
@@ -243,6 +246,7 @@ export function EspCreateWizard() {
         const chip = (found.chip || "").toLowerCase();
         const nextBoard: BoardKind = storedBoard === "ESP8266" || chip.includes("8266") ? "ESP8266" : "ESP32";
         setBoard(nextBoard);
+        setBoardChosen(true);
         let restored = restoreSetup(found);
         // Ancien appareil sans métadonnées : la variante du firmware maison (ex. 2.2.0-ld2451)
         // désigne le module réellement câblé — ce n'est pas le repli « premier radar » d'avant.
@@ -295,12 +299,14 @@ export function EspCreateWizard() {
     if (!purpose) return;
     setPurposeId(id);
     setProfile(purpose.profile);
-    setComponentIds(purpose.componentIds);
+    setComponentIds(syncBuses(purpose.componentIds));
     const g = suggestedGpio(purpose.componentIds, board);
     if (g != null) setGpio(g);
   }
 
-  function applyComponents(ids: string[]) {
+  function applyComponents(next: string[]) {
+    // Bus recalculés : retirer le dernier composant d'un bus retire aussi le bus.
+    const ids = syncBuses(next);
     setComponentIds(ids);
     setProfile(profileFromComponents(ids));
     const g = suggestedGpio(ids, board);
@@ -483,6 +489,7 @@ export function EspCreateWizard() {
       const detected = await detectEspChip();
       if (detected.ok) {
         setBoard(detected.family);
+        setBoardChosen(true);
         setChipName(detected.name);
         const options = pinOptions(detected.family);
         if (!options.some((p) => p.gpio === gpio)) setGpio(options[0]?.gpio ?? 4);
@@ -578,8 +585,7 @@ export function EspCreateWizard() {
   if (guard.loading) return <Loading label="Chargement…" />;
   if (guard.denied) return <Locked space="flotte" />;
 
-  const selectedComponents = componentIds
-    .filter((id) => !["wifi", "mqtt"].includes(id))
+  const selectedComponents = peripheralIds(componentIds)
     .map(componentById)
     .filter(Boolean) as NonNullable<ReturnType<typeof componentById>>[];
   const selectedNetwork = wifiNetworks.find((n) => n.id === wifiChoice) || null;
@@ -610,8 +616,9 @@ export function EspCreateWizard() {
 
       <ConfigurationCards
         deviceName={deviceName || undefined}
-        boardId={board === "ESP32" ? "esp32-devkit-v1-30" : "esp8266-d1-mini"}
+        boardId={boardChosen ? (board === "ESP32" ? "esp32-devkit-v1-30" : "esp8266-d1-mini") : undefined}
         components={selectedComponents}
+        componentNotes={Object.fromEntries(selectedComponents.map((c) => [c.id, busNote(c.id, resolvedPins)]))}
         onBoardClick={() => setStep("board")}
         onComponentClick={() => setStep("hardware")}
         onComponentRemove={(component) => applyComponents(componentIds.filter((id) => id !== component.id))}
@@ -670,7 +677,7 @@ export function EspCreateWizard() {
 
           <div class="mt-4 grid gap-3 sm:grid-cols-2">
             {(["ESP32", "ESP8266"] as BoardKind[]).map((kind) => {
-              const active = board === kind;
+              const active = boardChosen && board === kind;
               return (
                 <button
                   key={kind}
@@ -680,6 +687,7 @@ export function EspCreateWizard() {
                   }`}
                   onClick={() => {
                     setBoard(kind);
+                    setBoardChosen(true);
                     const options = pinOptions(kind);
                     if (!options.some((p) => p.gpio === gpio)) setGpio(options[0]?.gpio ?? 4);
                   }}
@@ -710,7 +718,7 @@ export function EspCreateWizard() {
               )}
               {usbOk ? "Redétecter" : "Détecter via USB"}
             </button>
-            <button class="btn btn-primary min-h-12 rounded-2xl px-6" type="button" onClick={() => go("purpose")}>
+            <button class="btn btn-primary min-h-12 rounded-2xl px-6" type="button" disabled={!boardChosen} onClick={() => go("purpose")}>
               Continuer
               <ChevronRight size={18} aria-hidden="true" />
             </button>
@@ -761,6 +769,7 @@ export function EspCreateWizard() {
             <button
               class="btn btn-primary min-h-12 rounded-2xl px-6"
               type="button"
+              disabled={!purposeId}
               onClick={() => go(purposeId === "custom" ? "hardware" : "wiring")}
             >
               Continuer
@@ -776,7 +785,7 @@ export function EspCreateWizard() {
           <h2 class="font-display text-2xl font-bold sm:text-3xl">Matériel à prévoir</h2>
           <p class="mt-2 mb-4 text-sm text-base-content/65">Ajoutez ou retirez des composants.</p>
           <p class="mb-2 text-sm font-semibold">Conseillés (fiches DevForge)</p>
-          <ComponentPicker board={board} selected={componentIds} onChange={applyComponents} compact />
+          <ComponentPicker board={board} selected={componentIds} onChange={applyComponents} compact hideInfra />
           <details class="mt-5 rounded-2xl border border-base-300 p-4" open={extras.length > 0}>
             <summary class="cursor-pointer text-sm font-semibold">
               Tous les composants ESPHome{extras.length ? ` · ${extras.length} choisi${extras.length > 1 ? "s" : ""}` : ""}
