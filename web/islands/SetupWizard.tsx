@@ -3,9 +3,10 @@ import { Shield } from "lucide-preact";
 import { useEffect, useState } from "preact/hooks";
 import { apiJson } from "../lib/spaces";
 import { Banner, Field } from "./Spaces";
+import { t } from "../i18n";
 
 export function SetupGate() {
-  const [message, setMessage] = useState("Préparation…");
+  const [message, setMessage] = useState(t("common.getting_ready"));
 
   useEffect(() => {
     let stopped = false;
@@ -21,7 +22,7 @@ export function SetupGate() {
         if (stopped) return;
         location.replace(session.user ? "/accueil" : "/connexion");
       } catch {
-        if (!stopped) setMessage("Service indisponible. Vérifiez Turso puis rechargez.");
+        if (!stopped) setMessage(t("setupWizard.service_unavailable_check_turso_then"));
       }
     })();
     return () => {
@@ -54,7 +55,7 @@ export function SetupWizard() {
       })
       .catch(() => {
         if (!stopped) {
-          setError("Impossible de joindre l’API.");
+          setError(t("setupWizard.couldn_t_reach_api"));
           setChecking(false);
         }
       });
@@ -74,7 +75,7 @@ export function SetupWizard() {
       });
       location.assign("/accueil");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Création impossible.");
+      setError(err instanceof Error ? err.message : t("common.couldn_t_create"));
       setPending(false);
     }
   }
@@ -82,7 +83,7 @@ export function SetupWizard() {
   if (checking) {
     return (
       <div class="auth-shell enter">
-        <p class="text-sm text-base-content/60">Vérification…</p>
+        <p class="text-sm text-base-content/60">{t("setupWizard.checking")}</p>
       </div>
     );
   }
@@ -101,18 +102,18 @@ export function SetupWizard() {
             <Shield size={22} aria-hidden="true" />
           </span>
           <header>
-            <p class="page-kicker">Première connexion</p>
+            <p class="page-kicker">{t("setupWizard.first_sign")}</p>
             <h1 id="setup-title" class="font-display text-2xl font-bold tracking-tight">
-              Créez le compte admin
+              {t("setupWizard.create_admin_account")}
             </h1>
             <p class="mt-1 text-sm text-base-content/65">
-              Une seule fois : ce compte gère la plateforme, les firmwares et les appareils.
+              {t("setupWizard.just_once_account_manages_platform")}
             </p>
           </header>
         </div>
         <Banner message={error} />
         <form onSubmit={submit} class="mt-4 flex flex-col gap-3.5">
-          <Field label="Votre nom">
+          <Field label={t("setupWizard.your_name")}>
             <input
               class="input input-bordered min-h-12 w-full rounded-2xl"
               required
@@ -131,7 +132,7 @@ export function SetupWizard() {
               onInput={(e) => setEmail((e.currentTarget as HTMLInputElement).value)}
             />
           </Field>
-          <Field label="Mot de passe (8 caractères min.)">
+          <Field label={t("setupWizard.password_8_characters_min")}>
             <input
               class="input input-bordered min-h-12 w-full rounded-2xl"
               type="password"
@@ -143,7 +144,7 @@ export function SetupWizard() {
             />
           </Field>
           <button class="btn btn-primary min-h-12 w-full rounded-2xl text-base" type="submit" disabled={pending}>
-            {pending ? "Création…" : "Créer mon compte admin"}
+            {pending ? t("common.creating") : t("setupWizard.create_my_admin_account")}
           </button>
         </form>
       </section>

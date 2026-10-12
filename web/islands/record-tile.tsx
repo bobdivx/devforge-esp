@@ -1,5 +1,6 @@
 /** @jsxImportSource preact */
 import type { ComponentChildren } from "preact";
+import { t } from "../i18n";
 
 function downsample(values: number[], maxPoints: number): number[] {
   if (values.length <= maxPoints) return values;
@@ -150,7 +151,7 @@ export function DetailSheet({
             {hint ? <p class="text-sm text-base-content/60">{hint}</p> : null}
           </div>
           <button class="btn btn-ghost min-h-11 shrink-0 rounded-xl" type="button" onClick={onClose}>
-            Fermer
+            {t("common.close")}
           </button>
         </div>
         <div class="mt-4 flex flex-col gap-3">{children}</div>

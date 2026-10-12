@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+const tr = t;
 /**
  * Activité en cours affichée dans le header (toutes les pages) : compilations côté serveur
  * (GET /api/esphome/compile/status) et flash USB / OTA lancés depuis cet onglet (événement local).
@@ -63,10 +65,10 @@ export function finishedSince(previous: Map<string, string>, jobs: ServerJob[]):
 }
 
 export function statusLabel(status: string): string {
-  if (status === "pending") return "En attente";
-  if (status === "compiling" || status === "running") return "En cours";
-  if (status === "success") return "Terminé";
-  return "Échec";
+  if (status === "pending") return t("activity.pending");
+  if (status === "compiling" || status === "running") return t("common.progress");
+  if (status === "success") return t("common.done");
+  return t("common.failed");
 }
 
 /**
@@ -82,15 +84,15 @@ export function agoText(iso: string | null | undefined, now = Date.now()): strin
   const t = Date.parse(iso || "");
   if (!Number.isFinite(t)) return "";
   const s = Math.max(0, Math.round((now - t) / 1000));
-  if (s < 60) return "il y a quelques secondes";
-  if (s < 3600) return `il y a ${Math.round(s / 60)} min`;
-  if (s < 86400) return `il y a ${Math.round(s / 3600)} h`;
-  return `il y a ${Math.round(s / 86400)} j`;
+  if (s < 60) return tr("activity.ago_seconds");
+  if (s < 3600) return tr("activity.ago_minutes", { n: Math.round(s / 60) });
+  if (s < 86400) return tr("activity.ago_hours", { n: Math.round(s / 3600) });
+  return tr("activity.ago_days", { n: Math.round(s / 86400) });
 }
 
 /** « Dernière compilation : échouée il y a 43 min (ancienne version de l'app) ». */
 export function lastJobLine(job: { status: string; completedAt?: string | null; createdAt?: string | null; oldVersion?: boolean }, now = Date.now()): string {
-  const state = job.status === "success" ? "réussie" : "échouée";
+  const head = t(job.status === "success" ? "activity.last_build_success" : "activity.last_build_failed");
   const ago = agoText(job.completedAt || job.createdAt, now);
-  return `Dernière compilation : ${state}${ago ? ` ${ago}` : ""}${job.oldVersion ? " (ancienne version de l’app)" : ""}`;
+  return `${head}${ago ? ` ${ago}` : ""}${job.oldVersion ? ` (${t("activity.old_version")})` : ""}`;
 }

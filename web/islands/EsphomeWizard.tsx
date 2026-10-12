@@ -4,6 +4,7 @@ import { YamlEditor } from "./YamlEditor";
 import { EsphomeBuildPanel } from "./EsphomeBuildPanel";
 import { chipOfYaml, esphomeName, generateEsphomeYaml, validateEsphomeYaml } from "../lib/esphome-yaml";
 import { useEsphomeBuild } from "../lib/use-esphome-build";
+import { t } from "../i18n";
 
 interface Device {
   id: string;
@@ -66,31 +67,31 @@ export default function EsphomeWizard({ device, onClose }: Props) {
   if (!device) return null;
 
   return (
-    <section class="wizard-panel surface flex flex-col p-5 sm:p-6" aria-label={`Créer depuis ${device.name}`}>
+    <section class="wizard-panel surface flex flex-col p-5 sm:p-6" aria-label={t("esphomeWizard.create_from_2", { name: device.name })}>
       <div>
         <div class="mb-4 flex items-center justify-between gap-3">
           <div>
-            <h3 class="text-2xl font-bold">Créer depuis {device.name}</h3>
+            <h3 class="text-2xl font-bold">{t("esphomeWizard.create_from")} {device.name}</h3>
             <p class="text-sm opacity-70">
               {device.brand} • {device.chip}
             </p>
           </div>
           <button class="btn btn-ghost btn-sm rounded-xl" type="button" onClick={onClose}>
-            Retour au catalogue
+            {t("common.back_catalog")}
           </button>
         </div>
 
         <ul class="steps steps-horizontal mb-6 w-full">
-          <li class="step step-primary">Configuration YAML</li>
-          <li class={`step ${step === "build" ? "step-primary" : ""}`}>Compiler</li>
-          <li class={`step ${build.status === "success" ? "step-primary" : ""}`}>Flasher</li>
+          <li class="step step-primary">{t("common.yaml_configuration")}</li>
+          <li class={`step ${step === "build" ? "step-primary" : ""}`}>{t("common.build")}</li>
+          <li class={`step ${build.status === "success" ? "step-primary" : ""}`}>{t("common.flash")}</li>
         </ul>
 
         <div>
           {step === "config" ? (
             <div class="space-y-4">
               <label class="form-control">
-                <span class="label-text font-semibold">Nom ESPHome</span>
+                <span class="label-text font-semibold">{t("esphomeWizard.esphome_name")}</span>
                 <input
                   type="text"
                   class="input input-bordered"
@@ -100,9 +101,9 @@ export default function EsphomeWizard({ device, onClose }: Props) {
                     setDeviceName(next);
                     if (next) setYamlContent((prev) => withEsphomeName(prev, next));
                   }}
-                  placeholder="mon-appareil"
+                  placeholder={t("esphomeWizard.my_device")}
                 />
-                <span class="label-text-alt mt-1">Minuscules, chiffres et tirets uniquement</span>
+                <span class="label-text-alt mt-1">{t("esphomeWizard.lowercase_letters_digits_hyphens_only")}</span>
               </label>
               <YamlEditor
                 mode="esphome"
@@ -127,16 +128,16 @@ export default function EsphomeWizard({ device, onClose }: Props) {
           {step === "config" ? (
             <>
               <button class="btn" onClick={onClose}>
-                Annuler
+                {t("common.cancel")}
               </button>
               <button class="btn btn-primary" onClick={startCompile}>
-                Compiler
+                {t("common.build")}
               </button>
             </>
           ) : (
             <>
               <button class="btn" onClick={() => setStep("config")} disabled={build.busy}>
-                Modifier le YAML
+                {t("common.edit_yaml")}
               </button>
             </>
           )}

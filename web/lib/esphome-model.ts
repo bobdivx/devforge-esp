@@ -8,6 +8,7 @@
  *   broches d'extenseur ({ pcf8574: hub, number: 3 }).
  */
 import { parseDocument, type Document } from "yaml";
+import { t } from "../i18n";
 
 export type Platform = "esp32" | "esp8266" | "rp2040" | "bk72xx" | "rtl87xx" | "ln882x" | "libretiny" | "host" | "unknown";
 export type BusKind = "uart" | "i2c" | "spi" | "one_wire" | "i2s";
@@ -289,7 +290,7 @@ export function parseEsphomeYaml(text: string): EsphomeModel {
     return model;
   }
   if (!root || typeof root !== "object" || Array.isArray(root)) {
-    if (!model.errors.length) model.errors.push("Le YAML n'est pas un dictionnaire de configuration.");
+    if (!model.errors.length) model.errors.push(t("esphomeModel.yaml_isn_t_configuration_dictionary"));
     return model;
   }
   const subs: Record<string, string> = {};

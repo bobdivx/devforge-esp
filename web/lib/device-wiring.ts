@@ -4,6 +4,7 @@
  */
 import { componentById, type EspComponent } from "./esp-components";
 import type { BoardKind } from "./esp-wiring";
+import { t } from "../i18n";
 
 export type WiringSource = "meta" | "firmware" | "yaml" | "profile";
 
@@ -152,8 +153,8 @@ export function wiredComponents(componentIds: string[], board: BoardKind, pins: 
 }
 
 export const WIRING_SOURCE_LABEL: Record<WiringSource, string> = {
-  meta: "Câblage enregistré par l’assistant.",
-  firmware: "Déduit du firmware (aucun câblage enregistré) : à confirmer dans l’assistant.",
-  yaml: "Déduit du YAML enregistré.",
-  profile: "Déduit du profil de l’appareil : à confirmer dans l’assistant.",
+  meta: t("deviceWiring.wiring_saved_by_wizard"),
+  firmware: t("deviceWiring.inferred_from_firmware_no_wiring"),
+  yaml: t("deviceWiring.inferred_from_saved_yaml"),
+  profile: t("deviceWiring.inferred_from_device_profile_confirm"),
 };

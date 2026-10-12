@@ -9,6 +9,7 @@ import {
   ESP32_DEFAULT_PINS,
   ESP8266_DEFAULT_PINS,
 } from "./esp-components-catalog";
+import { t } from "../i18n";
 
 export interface PinAssignment {
   componentId: string;
@@ -62,7 +63,7 @@ export function autoAllocatePins(
       valid: false,
       assignments: [],
       conflicts: [],
-      warnings: ["Aucun composant sélectionné"],
+      warnings: [t("espPinoutEngine.no_component_selected")],
     };
   }
 
@@ -110,7 +111,7 @@ export function autoAllocatePins(
         conflicts.push({
           pin: -1,
           components: [component.id],
-          reason: "Aucune broche CS disponible pour SPI",
+          reason: t("espPinoutEngine.no_cs_pin_available_spi"),
         });
         continue;
       }
@@ -152,7 +153,7 @@ export function autoAllocatePins(
         conflicts.push({
           pin: -1,
           components: [component.id],
-          reason: `Pas assez de broches disponibles (besoin ${pinCount})`,
+          reason: t("espPinoutEngine.not_enough_pins_available_need", { pinCount }),
         });
         break;
       }
@@ -176,7 +177,7 @@ export function autoAllocatePins(
   const totalCurrent = components.reduce((sum, c) => sum + c.currentMa, 0);
   if (totalCurrent > 500) {
     warnings.push(
-      `Courant total : ${totalCurrent}mA. Utiliser une alimentation externe recommandée.`,
+      t("espPinoutEngine.total_current_ma_external_power", { totalCurrent }),
     );
   }
 
@@ -185,7 +186,7 @@ export function autoAllocatePins(
   const has3V3 = components.some((c) => c.voltage === "3.3V");
   if (has5V && has3V3 && board === "esp8266") {
     warnings.push(
-      "Mélange de composants 5V et 3.3V. Vérifiez les niveaux logiques (level shifter recommandé).",
+      t("espPinoutEngine.mix_5v_3_3v_components"),
     );
   }
 
@@ -238,7 +239,7 @@ export function detectConflicts(
       conflicts.push({
         pin,
         components,
-        reason: `Broche GPIO${pin} utilisée par plusieurs composants`,
+        reason: t("espPinoutEngine.pin_gpio_used_by_several", { pin }),
       });
     }
 
@@ -247,7 +248,7 @@ export function detectConflicts(
       conflicts.push({
         pin,
         components,
-        reason: `GPIO${pin} : broche réservée ou input-only`,
+        reason: t("espPinoutEngine.gpio_reserved_input_only_pin", { pin }),
       });
     }
   }

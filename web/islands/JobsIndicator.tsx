@@ -17,6 +17,7 @@ import {
   type LocalActivity,
   type ServerJob,
 } from "../lib/activity";
+import { t } from "../i18n";
 
 const NOTIFIED_KEY = "dfesp:notified-jobs";
 
@@ -72,10 +73,10 @@ export function JobsIndicator() {
         if (seen.current) {
           for (const { job, ok } of finishedSince(seen.current, list)) {
             if (!notifiedOnce(job.id)) continue;
-            const name = job.deviceName || "l’appareil";
+            const name = job.deviceName || t("jobsIndicator.device_2");
             const link = jobLink(job.deviceId);
-            if (ok) showToast("success", `Compilation de ${name} terminée`, "Le firmware est prêt.", 10000, link ? { label: "Flasher", href: link } : undefined);
-            else showToast("error", `Échec de la compilation de ${name}`, job.error || undefined, 12000, link ? { label: "Voir", href: link } : undefined);
+            if (ok) showToast("success", t("jobsIndicator.build_finished", { name }), t("jobsIndicator.firmware_ready"), 10000, link ? { label: t("common.flash"), href: link } : undefined);
+            else showToast("error", t("jobsIndicator.build_failed", { name }), job.error || undefined, 12000, link ? { label: t("common.show"), href: link } : undefined);
           }
         }
         seen.current = new Map(list.map((j) => [j.id, j.status]));
@@ -129,7 +130,7 @@ export function JobsIndicator() {
 
   async function act(job: ServerJob, action: "cancel" | "retry") {
     const res = await fetch(`/api/esphome/compile/${encodeURIComponent(job.id)}/${action}`, { method: "POST", credentials: "include" });
-    if (!res.ok) showToast("error", action === "cancel" ? "Annulation impossible" : "Relance impossible");
+    if (!res.ok) showToast("error", action === "cancel" ? t("jobsIndicator.couldn_t_cancel") : t("jobsIndicator.couldn_t_retry"));
     void load();
   }
 
@@ -144,9 +145,9 @@ export function JobsIndicator() {
   const isLocal = current && "kind" in current;
   const label = current
     ? isLocal
-      ? `${(current as LocalActivity).kind === "usb" ? "Flash USB" : "OTA"} · ${current.deviceName || "appareil"}`
-      : `${(current as ServerJob).status === "pending" ? "Compilation en attente" : "Compilation"} · ${(current as ServerJob).deviceName || "appareil"}`
-    : "Activité récente";
+      ? `${(current as LocalActivity).kind === "usb" ? "Flash USB" : "OTA"} · ${current.deviceName || t("jobsIndicator.device")}`
+      : `${(current as ServerJob).status === "pending" ? t("jobsIndicator.build_queued") : t("jobsIndicator.build_2")} · ${(current as ServerJob).deviceName || t("jobsIndicator.device")}`
+    : t("jobsIndicator.recent_activity");
   const Icon = isLocal ? ((current as LocalActivity).kind === "usb" ? Usb : Upload) : Cpu;
   const pct = current ? current.progress : 100;
 
@@ -155,21 +156,21 @@ export function JobsIndicator() {
       <button
         type="button"
         class={`jobs-pill ${current ? "is-active" : ""}`}
-        title={current ? `${label} — ${Math.round(pct)} %` : "Compilations récentes"}
-        aria-label={current ? `${label}, ${Math.round(pct)} %` : "Compilations récentes"}
+        title={current ? `${label} — ${Math.round(pct)} %` : t("jobsIndicator.recent_builds")}
+        aria-label={current ? `${label}, ${Math.round(pct)} %` : t("jobsIndicator.recent_builds")}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
         {current ? <MiniGauge value={pct} active /> : null}
         <Icon size={16} aria-hidden="true" class={current ? "jobs-pill__chip" : ""} />
-        {current ? <span class="jobs-pill__name">{current.deviceName || "appareil"}</span> : null}
+        {current ? <span class="jobs-pill__name">{current.deviceName || t("jobsIndicator.device")}</span> : null}
         {activeJobs.length + activeLocal.length > 1 ? <span class="jobs-pill__count">{activeJobs.length + activeLocal.length}</span> : null}
       </button>
       {open ? (
-        <div class="jobs-panel surface" role="dialog" aria-label="Compilations, flash et OTA">
+        <div class="jobs-panel surface" role="dialog" aria-label={t("jobsIndicator.builds_flashing_ota")}>
           <div class="flex items-center justify-between gap-2 pb-2">
-            <strong class="text-sm">Compilations, flash et OTA</strong>
-            <button type="button" class="btn btn-ghost btn-xs btn-circle" aria-label="Fermer" onClick={() => setOpen(false)}>
+            <strong class="text-sm">{t("jobsIndicator.builds_flashing_ota")}</strong>
+            <button type="button" class="btn btn-ghost btn-xs btn-circle" aria-label={t("common.close")} onClick={() => setOpen(false)}>
               <X size={14} />
             </button>
           </div>
@@ -178,7 +179,7 @@ export function JobsIndicator() {
               <li key={a.id} class="jobs-row">
                 <div class="min-w-0 flex-1">
                   <p class="truncate text-sm font-semibold">
-                    {a.kind === "usb" ? "Flash USB" : "OTA"} · {a.deviceName || "appareil"}
+                    {a.kind === "usb" ? "Flash USB" : "OTA"} · {a.deviceName || t("jobsIndicator.device")}
                   </p>
                   <p class="text-xs text-base-content/60">
                     {statusLabel(a.status)}
@@ -193,13 +194,13 @@ export function JobsIndicator() {
               return (
                 <li key={job.id} class={`jobs-row is-${job.status}`}>
                   <div class="min-w-0 flex-1">
-                    <p class="truncate text-sm font-semibold">Compilation · {job.deviceName || "sans appareil"}</p>
+                    <p class="truncate text-sm font-semibold">{t("jobsIndicator.build")} {job.deviceName || t("jobsIndicator.no_device")}</p>
                     <p class="truncate text-xs text-base-content/60" title={job.error || undefined}>
                       {statusLabel(job.status)}
                       {job.status === "compiling" ? ` · ${job.progress} %` : ""}
-                      {job.status === "pending" && job.waiting ? ` · derrière ${job.waiting.holderDeviceName || "une autre compilation"}` : ""}
+                      {job.status === "pending" && job.waiting ? t("jobsIndicator.behind", { p0: job.waiting.holderDeviceName || t("jobsIndicator.another_build") }) : ""}
                       {job.status === "failed" && job.error ? ` · ${job.error}` : ""}
-                      {!isActiveStatus(job.status) && job.oldVersion ? " · ancienne version de l’app" : ""}
+                      {!isActiveStatus(job.status) && job.oldVersion ? ` · ${t("activity.old_version")}` : ""}
                     </p>
                     {job.status === "compiling" ? (
                       <span class="jobs-row__bar">
@@ -210,23 +211,23 @@ export function JobsIndicator() {
                   <div class="flex shrink-0 gap-1">
                     {link ? (
                       <a class="btn btn-ghost btn-xs rounded-lg" href={link}>
-                        Suivi
+                        {t("jobsIndicator.track")}
                       </a>
                     ) : null}
                     {active ? (
                       <button type="button" class="btn btn-ghost btn-xs rounded-lg" onClick={() => void act(job, "cancel")}>
-                        Annuler
+                        {t("common.cancel")}
                       </button>
                     ) : job.status === "failed" ? (
                       <button type="button" class="btn btn-primary btn-xs rounded-lg" onClick={() => void act(job, "retry")}>
-                        Relancer
+                        {t("common.retry")}
                       </button>
                     ) : null}
                   </div>
                 </li>
               );
             })}
-            {!jobs.length && !locals.length ? <li class="text-sm text-base-content/60">Aucune activité récente.</li> : null}
+            {!jobs.length && !locals.length ? <li class="text-sm text-base-content/60">{t("jobsIndicator.no_recent_activity")}</li> : null}
           </ul>
         </div>
       ) : null}

@@ -12,6 +12,7 @@ import { COMPILE_PHASES, FLASH_PHASES, weightedProgress } from "../lib/build-pro
 import { flashOtaFromJob, flashUsbFromJob, waitOnline, type FlashPhaseId, type FlashStep } from "../lib/esphome-flash";
 import { publishActivity } from "../lib/activity";
 import { firmwareUrl, waitingText, type BuildState } from "../lib/use-esphome-build";
+import { t, intlLocale, formatFixed } from "../i18n";
 
 interface Props {
   build: BuildState & { busy: boolean; cancel?: () => Promise<void> };
@@ -43,12 +44,12 @@ export function compileView(build: BuildState, deviceName?: string | null): Prog
   const status = build.status === "pending" ? "queued" : build.status === "success" ? "success" : build.status === "failed" ? "failed" : "running";
   return {
     kind: "compile",
-    title: deviceName ? `Compilation · ${deviceName}` : "Compilation du firmware",
+    title: deviceName ? t("esphomeBuildPanel.build", { deviceName }) : t("esphomeBuildPanel.firmware_build"),
     phases: COMPILE_PHASES,
     phaseIndex: status === "success" ? COMPILE_PHASES.length - 1 : info?.phaseIndex ?? 0,
     status,
     progress: status === "success" ? 100 : Math.max(info?.globalProgress ?? 0, build.progress || 0),
-    detail: status === "queued" ? "Une autre compilation est peut-être en cours." : info?.detail || "",
+    detail: status === "queued" ? t("esphomeBuildPanel.another_build_may_already_running") : info?.detail || "",
     elapsedSec: info?.elapsedSec ?? null,
     etaSec: info?.etaSec ?? null,
     at: build.infoAt || undefined,
@@ -59,7 +60,7 @@ export function compileView(build: BuildState, deviceName?: string | null): Prog
     flash: info?.flash,
     errorLine: info?.errorLine ?? null,
     errorMessage: build.error,
-    successText: `Firmware prêt${build.binSize ? ` · ${(build.binSize / 1024).toFixed(0)} Ko` : ""}`,
+    successText: t("esphomeBuildPanel.firmware_ready", { p0: build.binSize ? ` · ${t("common.size_kb", { n: formatFixed(build.binSize / 1024, 0) })}` : "" }),
     logs: build.logs,
   };
 }
@@ -85,7 +86,7 @@ export function flashView(run: FlashRun, chip: string | null, withOnline: boolea
   const elapsed = ((run.endedAt ?? Date.now()) - run.startedAt) / 1000;
   return {
     kind: "flash",
-    title: `${run.mode === "usb" ? "Flash USB" : "Mise à jour OTA"}${deviceName ? ` · ${deviceName}` : ""}`,
+    title: `${run.mode === "usb" ? t("esphomeBuildPanel.usb_flash") : t("common.ota_update")}${deviceName ? ` · ${deviceName}` : ""}`,
     phases,
     phaseIndex: run.status === "success" ? phases.length - 1 : index,
     status: run.status,
@@ -98,13 +99,13 @@ export function flashView(run: FlashRun, chip: string | null, withOnline: boolea
     chipLabel: chipLabel(chip),
     errorMessage: run.error ?? null,
     errorLine: run.error ?? null,
-    successText: run.online ? `${deviceName || "L’appareil"} est en ligne` : run.online === false ? "Firmware installé" : "Flash terminé",
+    successText: run.online ? t("esphomeBuildPanel.online", { p0: deviceName || t("esphomeBuildPanel.device") }) : run.online === false ? t("esphomeBuildPanel.firmware_installed") : t("esphomeBuildPanel.flash_done"),
     muted: run.online === false,
     logs: run.log,
   };
 }
 
-export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compileLabel = "Compiler", otaSlot, deviceName, defaultErase = false }: Props) {
+export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compileLabel = t("common.build"), otaSlot, deviceName, defaultErase = false }: Props) {
   const ready = build.status === "success" && Boolean(build.jobId);
   const [eraseAll, setEraseAll] = useState(defaultErase);
   const [otaIp, setOtaIp] = useState(deviceIp || "");
@@ -143,7 +144,7 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
     if (!run || run.mode !== "usb" || run.status !== "running" || run.phase === "online") return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
-      event.returnValue = "Flash USB en cours : quitter la page l’interromprait et la carte resterait sans firmware valide.";
+      event.returnValue = t("esphomeBuildPanel.usb_flash_progress_leaving_page");
       return event.returnValue;
     };
     window.addEventListener("beforeunload", warn);
@@ -156,14 +157,14 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
       if (!prev) return prev;
       const ratio = s.phaseProgress == null ? 0.35 : s.phaseProgress;
       const best = Math.max(prev.best, Math.round(weightedProgress(s.phase, ratio, phasesFor)));
-      const line = `${new Date().toLocaleTimeString("fr-FR")} · ${s.detail}`;
+      const line = `${new Date().toLocaleTimeString(intlLocale())} · ${s.detail}`;
       const log = prev.log[prev.log.length - 1]?.endsWith(s.detail) ? prev.log : [...prev.log.slice(-200), line];
       return { ...prev, phase: s.phase, phaseProgress: s.phaseProgress, detail: s.detail, best, log };
     });
   }
 
   async function watchOnline(deviceId: string, timeoutMs: number) {
-    step({ phase: "online", phaseProgress: null, detail: "Attente du redémarrage, puis détection par l’API native…" });
+    step({ phase: "online", phaseProgress: null, detail: t("esphomeBuildPanel.waiting_reboot_then_detecting_through") });
     const online = await waitOnline(deviceId, timeoutMs, abort.current?.signal);
     setRun(
       (prev) =>
@@ -174,7 +175,7 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
           online,
           endedAt: Date.now(),
           best: 100,
-          detail: online ? "L’appareil répond par l’API native." : "Firmware installé, mais l’appareil n’a pas répondu en 2 minutes.",
+          detail: online ? t("esphomeBuildPanel.device_answers_over_native_api") : t("esphomeBuildPanel.firmware_installed_but_device_didn"),
         },
     );
   }
@@ -185,7 +186,7 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
     try {
       const res = await fetch(`/api/devices/${encodeURIComponent(build.deviceId)}/detect`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: "{}" });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean };
-      setRun((prev) => prev && { ...prev, status: "running", phase: "online", online: null, detail: data.ok ? "Adresse trouvée, connexion…" : "Recherche de l’appareil sur le réseau…" });
+      setRun((prev) => prev && { ...prev, status: "running", phase: "online", online: null, detail: data.ok ? t("esphomeBuildPanel.address_found_connecting") : t("esphomeBuildPanel.looking_device_network") });
       await watchOnline(build.deviceId, 60000);
     } finally {
       setDetecting(false);
@@ -196,17 +197,17 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
     if (!build.jobId || run?.status === "running") return;
     abort.current?.abort();
     abort.current = new AbortController();
-    setRun({ mode, phase: "connect", phaseProgress: null, detail: "Préparation…", status: "running", best: 0, startedAt: Date.now(), log: [] });
+    setRun({ mode, phase: "connect", phaseProgress: null, detail: t("common.getting_ready"), status: "running", best: 0, startedAt: Date.now(), log: [] });
     try {
       if (mode === "usb") await flashUsbFromJob(build.jobId, step, { eraseAll });
       else await flashOtaFromJob(build.jobId, otaIp.trim(), step);
       // Firmware écrit : l'écran appelant enregistre (firmware ESPHome, migration), sans quitter ce panneau.
       onFlashed?.(mode);
       if (build.deviceId) await watchOnline(build.deviceId, 120000);
-      else setRun((prev) => prev && { ...prev, phase: "done", status: "success", endedAt: Date.now(), best: 100, detail: "La carte redémarre sur le nouveau firmware." });
+      else setRun((prev) => prev && { ...prev, phase: "done", status: "success", endedAt: Date.now(), best: 100, detail: t("esphomeBuildPanel.board_rebooting_new_firmware") });
     } catch (err) {
-      const message = err instanceof DOMException && err.name === "NotFoundError" ? "Aucun port USB choisi." : err instanceof Error ? err.message : "Flash échoué.";
-      setRun((prev) => prev && { ...prev, status: "failed", endedAt: Date.now(), error: message, log: [...prev.log, `Erreur : ${message}`] });
+      const message = err instanceof DOMException && err.name === "NotFoundError" ? t("esphomeBuildPanel.no_usb_port_selected") : err instanceof Error ? err.message : t("esphomeBuildPanel.flash_failed");
+      setRun((prev) => prev && { ...prev, status: "failed", endedAt: Date.now(), error: message, log: [...prev.log, t("esphomeBuildPanel.error", { message })] });
     }
   }
 
@@ -216,19 +217,19 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
     if (run.online === false && fiche) {
       return (
         <div class="bp-help" role="status">
-          <strong>{deviceName || "L’appareil"} n’est pas encore détecté.</strong>
+          <strong>{deviceName || t("esphomeBuildPanel.device")} {t("esphomeBuildPanel.isn_t_detected_yet")}</strong>
           <ul>
-            <li>Vérifiez que la carte est alimentée et que le Wi‑Fi choisi est à portée (mot de passe correct).</li>
-            <li>Sans réseau connu, la carte ouvre son propre Wi‑Fi « … Fallback » : connectez-vous-y pour choisir le réseau.</li>
-            <li>Si elle a une nouvelle adresse, lancez la détection ou saisissez son IP dans Réglages.</li>
+            <li>{t("esphomeBuildPanel.check_that_board_powered_chosen")}</li>
+            <li>{t("esphomeBuildPanel.no_known_network_board_opens")}</li>
+            <li>{t("esphomeBuildPanel.if_got_new_address_run")}</li>
           </ul>
           <div class="bp-actions">
             <button type="button" class="btn btn-primary btn-sm rounded-xl" disabled={detecting} onClick={() => void detectAgain()}>
               {detecting ? <span class="loading loading-spinner loading-xs" /> : null}
-              Détecter automatiquement
+              {t("common.detect_automatically")}
             </button>
             <a class="btn btn-ghost btn-sm rounded-xl" href={`${fiche}&onglet=reglages`}>
-              Entrer l’IP à la main
+              {t("esphomeBuildPanel.enter_ip_by_hand")}
             </a>
           </div>
         </div>
@@ -238,11 +239,11 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
       <div class="bp-actions">
         {fiche && run.online ? (
           <a class="btn btn-primary btn-sm rounded-xl" href={`${fiche}&onglet=live`}>
-            Ouvrir le Live
+            {t("common.open_live")}
           </a>
         ) : null}
         <a class="btn btn-ghost btn-sm rounded-xl" href="/appareils">
-          Voir les appareils
+          {t("common.see_devices")}
         </a>
       </div>
     );
@@ -256,17 +257,17 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
       <div class="flex flex-wrap items-center gap-2">
         <button class="btn btn-primary min-h-12 rounded-2xl px-6" type="button" disabled={build.busy || flashing} onClick={onCompile}>
           {build.busy ? <span class="loading loading-spinner loading-sm" /> : build.status === "idle" ? <Cpu size={18} aria-hidden="true" /> : <RefreshCw size={18} aria-hidden="true" />}
-          {build.status === "idle" ? compileLabel : build.busy ? (build.waiting ? "En attente…" : "Compilation…") : build.status === "failed" ? "Relancer" : "Recompiler"}
+          {build.status === "idle" ? compileLabel : build.busy ? (build.waiting ? t("common.waiting") : t("esphomeBuildPanel.building")) : build.status === "failed" ? t("common.retry") : t("esphomeBuildPanel.rebuild")}
         </button>
-        {build.status === "idle" ? <span class="text-sm text-base-content/70">Pas encore compilé.</span> : null}
+        {build.status === "idle" ? <span class="text-sm text-base-content/70">{t("esphomeBuildPanel.not_built_yet")}</span> : null}
       </div>
 
       {build.busy ? (
         <div class={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm ${build.waiting ? "border-warning/40 bg-warning/10" : "border-base-300"}`} role="status">
-          <span>{build.waiting ? waitingText(build.waiting) : "La compilation continue sur le serveur, même si vous quittez cette page."}</span>
+          <span>{build.waiting ? waitingText(build.waiting) : t("esphomeBuildPanel.build_keeps_running_server_even")}</span>
           {build.cancel ? (
             <button class="btn btn-ghost btn-sm rounded-xl" type="button" onClick={() => void build.cancel?.()}>
-              Annuler
+              {t("common.cancel")}
             </button>
           ) : null}
         </div>
@@ -281,28 +282,28 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
                 <Usb size={18} aria-hidden="true" />
               </span>
               <div class="record-tile-meta">
-                <span class="record-tile-title">Flasher via USB</span>
-                <span class="record-tile-hint">Chrome / Edge · carte branchée sur ce poste</span>
+                <span class="record-tile-title">{t("esphomeBuildPanel.flash_over_usb")}</span>
+                <span class="record-tile-hint">{t("esphomeBuildPanel.chrome_edge_board_plugged_into")}</span>
               </div>
             </div>
             {usbSupported ? (
               <label class="flex items-center gap-2 text-xs text-base-content/70">
                 <input type="checkbox" class="checkbox checkbox-xs" checked={eraseAll} disabled={!ready || flashing} onChange={(e) => setEraseAll((e.currentTarget as HTMLInputElement).checked)} />
-                Effacer la carte avant
+                {t("esphomeBuildPanel.erase_board_first")}
               </label>
             ) : (
               <p class="text-xs text-warning-content/90">
-                Ce navigateur ne gère pas le flash USB (Web Serial). Utilisez Chrome ou Edge sur ordinateur, ou téléchargez le firmware.bin pour esptool / ESPHome Web.
+                {t("esphomeBuildPanel.browser_can_t_flash_over")}
               </p>
             )}
           </div>
           {usbSupported ? (
             <button type="button" class={`quick-btn ${ready ? "quick-btn-primary" : "quick-btn-ghost"}`} disabled={!ready || flashing} onClick={() => void startFlash("usb")}>
-              {ready ? (flashing && run?.mode === "usb" ? "Flash en cours…" : "Flasher") : "Compilez d’abord"}
+              {ready ? (flashing && run?.mode === "usb" ? t("esphomeBuildPanel.flashing") : t("common.flash")) : t("esphomeBuildPanel.build_first")}
             </button>
           ) : (
             <a class={`quick-btn ${ready ? "quick-btn-primary" : "quick-btn-ghost pointer-events-none"}`} href={ready && build.jobId ? firmwareUrl(build.jobId, !String(build.chip || "").includes("8266")) : undefined} download>
-              Télécharger le .bin
+              {t("esphomeBuildPanel.download_bin")}
             </a>
           )}
         </div>
@@ -317,8 +318,8 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
                   <Radio size={18} aria-hidden="true" />
                 </span>
                 <div class="record-tile-meta">
-                  <span class="record-tile-title">Mise à jour OTA</span>
-                  <span class="record-tile-hint">{deviceIp ? `IP connue : ${deviceIp}` : "Carte déjà sous ESPHome"}</span>
+                  <span class="record-tile-title">{t("common.ota_update")}</span>
+                  <span class="record-tile-hint">{deviceIp ? `IP connue : ${deviceIp}` : t("esphomeBuildPanel.board_already_runs_esphome")}</span>
                 </div>
               </div>
               <input
@@ -327,11 +328,11 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
                 value={otaIp}
                 disabled={!ready || flashing}
                 onInput={(e) => setOtaIp((e.currentTarget as HTMLInputElement).value)}
-                aria-label="Adresse IP de l’ESP"
+                aria-label={t("esphomeBuildPanel.esp_ip_address")}
               />
             </div>
             <button class={`quick-btn ${ready && otaIp.trim() ? "quick-btn-primary" : "quick-btn-ghost"}`} type="button" disabled={!ready || !otaIp.trim() || flashing} onClick={() => void startFlash("ota")}>
-              {flashing && run?.mode === "ota" ? "Envoi…" : "Envoyer en OTA"}
+              {flashing && run?.mode === "ota" ? t("esphomeBuildPanel.sending") : t("common.send_over_ota")}
             </button>
           </div>
         )}
@@ -343,13 +344,13 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
                 <Download size={18} aria-hidden="true" />
               </span>
               <div class="record-tile-meta">
-                <span class="record-tile-title">Télécharger le firmware</span>
+                <span class="record-tile-title">{t("common.download_firmware")}</span>
                 <span class="record-tile-hint">firmware.bin</span>
               </div>
             </div>
-            <p class="text-sm text-base-content/70">Pour esptool ou ESPHome Web.</p>
+            <p class="text-sm text-base-content/70">{t("esphomeBuildPanel.esptool_esphome_web")}</p>
           </div>
-          <span class="quick-btn quick-btn-ghost">Télécharger</span>
+          <span class="quick-btn quick-btn-ghost">{t("esphomeBuildPanel.download")}</span>
         </a>
       </div>
 

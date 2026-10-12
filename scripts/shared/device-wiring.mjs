@@ -4,6 +4,7 @@
  * Ordre : métadonnées du wizard (componentIds + pins) → firmware (2.x-ld2451…) → YAML enregistré → profil.
  */
 import { componentById } from "./esp-components.mjs";
+import { t } from "./i18n/index.mjs";
 const BASE = new Set(["wifi", "mqtt"]);
 const BUS_ONLY = new Set(["uart_bus", "i2c_bus", "onewire_bus"]);
 const UART_IDS = new Set(["hlk_ld2450", "hlk_ld2451", "mhz19", "pms5003", "uart_bus"]);
@@ -162,8 +163,8 @@ export function wiredComponents(componentIds, board, pins = {}) {
     }));
 }
 export const WIRING_SOURCE_LABEL = {
-    meta: "Câblage enregistré par l’assistant.",
-    firmware: "Déduit du firmware (aucun câblage enregistré) : à confirmer dans l’assistant.",
-    yaml: "Déduit du YAML enregistré.",
-    profile: "Déduit du profil de l’appareil : à confirmer dans l’assistant.",
+    meta: t("deviceWiring.wiring_saved_by_wizard"),
+    firmware: t("deviceWiring.inferred_from_firmware_no_wiring"),
+    yaml: t("deviceWiring.inferred_from_saved_yaml"),
+    profile: t("deviceWiring.inferred_from_device_profile_confirm"),
 };

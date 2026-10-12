@@ -1,9 +1,10 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { AuthForm } from "../islands/AuthForm";
+import { t } from "../i18n";
 ---
 
-<BaseLayout title="Inscription" bare>
+<BaseLayout titleKey="pages.signup.title" bare>
   <div class="auth-shell enter">
     <a href="/accueil" class="flex items-center gap-2.5 transition-opacity hover:opacity-80">
       <span class="grid h-10 w-10 place-items-center rounded-2xl bg-teal-soft font-display text-sm font-bold text-teal">
@@ -13,17 +14,13 @@ import { AuthForm } from "../islands/AuthForm";
     </a>
     <section class="auth-card" aria-labelledby="auth-title">
       <header class="mb-6 text-center">
-        <h1 id="auth-title" class="font-display text-2xl font-bold tracking-tight sm:text-[1.65rem]">
-          Créer un compte
-        </h1>
-        <p class="mt-2 text-sm leading-relaxed text-base-content/60">
-          Ouvrez un espace pour gérer vos appareils.
-        </p>
+        <h1 id="auth-title" class="font-display text-2xl font-bold tracking-tight sm:text-[1.65rem]" data-i18n="pages.signup.heading">{t("pages.signup.heading")}</h1>
+        <p class="mt-2 text-sm leading-relaxed text-base-content/60" data-i18n="pages.signup.lede">{t("pages.signup.lede")}</p>
       </header>
       <AuthForm client:load mode="signup" />
     </section>
     <p class="text-center text-sm text-base-content/50">
-      <a class="underline-offset-2 hover:text-primary hover:underline" href="/connexion">Déjà un compte ?</a>
+      <a class="underline-offset-2 hover:text-primary hover:underline" href="/connexion" data-i18n="pages.signup.have_account">{t("pages.signup.have_account")}</a>
     </p>
   </div>
 </BaseLayout>

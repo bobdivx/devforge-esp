@@ -1,6 +1,7 @@
 /** @jsxImportSource preact */
 import { useEffect, useState } from "preact/hooks";
 import { CheckCircle, XCircle, Info, AlertTriangle, X } from "lucide-preact";
+import { t } from "../i18n";
 
 export type ToastType = "success" | "error" | "info" | "warning";
 
@@ -73,7 +74,7 @@ function ToastItem({ toast, onDismiss }: ToastProps) {
           setTimeout(() => onDismiss(toast.id), 300);
         }}
         class="btn btn-sm btn-ghost btn-circle"
-        aria-label="Fermer"
+        aria-label={t("common.close")}
       >
         <X class="w-4 h-4" />
       </button>

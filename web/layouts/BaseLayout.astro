@@ -3,23 +3,30 @@ import "../styles/global.css";
 import "../styles/config-cards.css";
 import { AccountMenu } from "../islands/AccountMenu";
 import { JobsIndicator } from "../islands/JobsIndicator";
+import { LangSwitch } from "../islands/LangSwitch";
 import { ToastContainer } from "../components/Toast";
 import { MobileNav, MobileBottomNav } from "../islands/MobileNav";
 import { MAIN_NAV, navActive } from "../lib/spaces";
+import { LOCALE_STORAGE_KEY, t, type MessageKey } from "../i18n";
 
 interface Props {
+  /** Clés i18n (rendu FR au build, traduites au chargement si la langue active diffère). */
+  titleKey?: MessageKey;
+  kickerKey?: MessageKey;
+  ledeKey?: MessageKey;
+  descriptionKey?: MessageKey;
+  /** Textes bruts (sans traduction), ex. « DevForgeESP ». */
   title?: string;
   kicker?: string;
   lede?: string;
   bare?: boolean;
 }
 
-const {
-  title = "DevForgeESP",
-  kicker = "DevForgeESP",
-  lede,
-  bare = false,
-} = Astro.props;
+const { titleKey, kickerKey, ledeKey, descriptionKey, bare = false } = Astro.props;
+const title = titleKey ? t(titleKey) : (Astro.props.title ?? "DevForgeESP");
+const kicker = kickerKey ? t(kickerKey) : (Astro.props.kicker ?? "DevForgeESP");
+const lede = ledeKey ? t(ledeKey) : Astro.props.lede;
+const description = t(descriptionKey ?? "layout.description");
 
 const documentTitle = title === "DevForgeESP" ? "DevForgeESP" : `${title} · DevForgeESP`;
 const path = Astro.url.pathname.replace(/\/$/, "") || "/";
@@ -30,8 +37,31 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>{documentTitle}</title>
-    <meta name="description" content="DevForgeESP — flasher, configurer et piloter vos ESP." />
+    {/* Langue avant le premier rendu : choix mémorisé, sinon navigator.languages (fr par défaut). */}
+    <script is:inline define:vars={{ storageKey: LOCALE_STORAGE_KEY }}>
+      (function () {
+        var lang = "fr";
+        try {
+          var stored = localStorage.getItem(storageKey);
+          if (stored === "fr" || stored === "en") lang = stored;
+          else {
+            var prefs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language];
+            for (var i = 0; i < prefs.length; i++) {
+              var base = String(prefs[i] || "").toLowerCase().slice(0, 2);
+              if (base === "fr" || base === "en") { lang = base; break; }
+            }
+          }
+        } catch (e) {}
+        var root = document.documentElement;
+        root.lang = lang;
+        if (lang !== "fr") {
+          root.classList.add("i18n-pending");
+          setTimeout(function () { root.classList.remove("i18n-pending"); }, 2500);
+        }
+      })();
+    </script>
+    <title data-i18n-title={titleKey}>{documentTitle}</title>
+    <meta name="description" content={description} data-i18n-attr={`content:${descriptionKey ?? "layout.description"}`} />
     <meta name="theme-color" content="#0b6b60" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
@@ -49,9 +79,9 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
                 DF
               </span>
               <span class="hidden sm:inline truncate font-display text-lg font-bold tracking-tight">DevForgeESP</span>
-              <span class="sm:hidden truncate font-display text-base font-bold tracking-tight">{title !== "DevForgeESP" ? title : "DevForge"}</span>
+              <span class="sm:hidden truncate font-display text-base font-bold tracking-tight" data-i18n={titleKey}>{title !== "DevForgeESP" ? title : "DevForge"}</span>
             </a>
-            <nav class="hidden md:flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto text-sm font-medium sm:gap-1" aria-label="Navigation">
+            <nav class="hidden md:flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto text-sm font-medium sm:gap-1" aria-label={t("layout.nav_label")} data-i18n-attr="aria-label:layout.nav_label">
               {MAIN_NAV.map((item) => (
                 <a
                   class:list={[
@@ -60,12 +90,14 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
                   ]}
                   href={item.href}
                   aria-current={navActive(item, path) ? "page" : undefined}
+                  data-i18n={item.labelKey}
                 >
                   {item.label}
                 </a>
               ))}
             </nav>
             <div class="flex items-center gap-2">
+              <LangSwitch client:load class="hidden md:inline-flex" />
               <JobsIndicator client:load />
               <AccountMenu client:load />
               <MobileNav client:load />
@@ -73,9 +105,9 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
           </header>
           <main class="enter mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5 px-4 pb-20 md:pb-28 pt-6 sm:gap-6 sm:px-8 sm:pt-8 lg:pb-12">
             <header class="page-header">
-              <p class="page-kicker">{kicker}</p>
-              <h1 class="page-title">{title}</h1>
-              {lede ? <p class="page-lede text-sm sm:text-base">{lede}</p> : null}
+              <p class="page-kicker" data-i18n={kickerKey}>{kicker}</p>
+              <h1 class="page-title" data-i18n={titleKey}>{title}</h1>
+              {lede ? <p class="page-lede text-sm sm:text-base" data-i18n={ledeKey}>{lede}</p> : null}
             </header>
             <slot />
           </main>
@@ -84,5 +116,9 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
       )
     }
     <ToastContainer client:load />
+    <script>
+      import { applyDomTranslations } from "../i18n/dom";
+      applyDomTranslations();
+    </script>
   </body>
 </html>

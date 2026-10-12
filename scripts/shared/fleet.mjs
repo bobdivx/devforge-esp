@@ -1,4 +1,5 @@
 // Généré par scripts/build-shared.mjs depuis web/lib/fleet.ts — ne pas modifier à la main.
+import { t } from "./i18n/index.mjs";
 /**
  * Lecture de la liste des appareils et calcul de l'état « en ligne » côté page Appareils.
  *
@@ -44,10 +45,10 @@ export function presenceLabel(presence) {
     if (presence === "heartbeat")
         return "Heartbeat";
     if (presence === "ip")
-        return "IP locale";
+        return t("fleet.local_ip");
     if (presence === "recent")
-        return "Vu récemment";
-    return "Hors ligne";
+        return t("common.seen_recently");
+    return t("fleet.offline");
 }
 export function fleetStats(devices, now = Date.now()) {
     const online = devices.filter((d) => isDeviceOnline(d, now)).length;

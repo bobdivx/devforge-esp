@@ -130,10 +130,11 @@ function upgradeLd2451(text: string): string {
   const isLd = (tt: string, it: TextItem) => itemValue(tt, it, "platform") === "ld2451";
 
   // Capteurs de diagnostic UART.
+  // i18n-ignore — nom d'entité écrit dans le YAML du firmware (Home Assistant), pas l'interface.
   const sensorDiag: [string, string][] = [
-    ["bytes_received", "LD2451 octets reçus"],
+    ["bytes_received", "LD2451 octets reçus"], // i18n-ignore
     ["frames_valid", "LD2451 trames valides"],
-    ["frames_invalid", "LD2451 trames invalides"],
+    ["frames_invalid", "LD2451 trames invalides"], // i18n-ignore
   ];
   if (!sectionItems(t, "sensor").some((it) => isLd(t, it))) {
     const hub = hubs[0]?.id;
@@ -142,8 +143,9 @@ function upgradeLd2451(text: string): string {
   for (const [key, label] of sensorDiag) t = ensureKey(t, "sensor", isLd, key, (p, tt, it) => [`${p}${key}:`, `${p}  name: ${q(label + suffix(hubOf(tt, it)))}`]);
 
   const textDiag: [string, string][] = [
+    // i18n-ignore — nom d'entité écrit dans le YAML du firmware (Home Assistant), pas l'interface.
     ["last_bytes", "LD2451 derniers octets"],
-    ["radar_config", "LD2451 réglage radar"],
+    ["radar_config", "LD2451 réglage radar"], // i18n-ignore
   ];
   if (!sectionItems(t, "text_sensor").some((it) => isLd(t, it))) {
     const hub = hubs[0]?.id;

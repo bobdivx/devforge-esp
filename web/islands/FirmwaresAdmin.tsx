@@ -2,6 +2,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { apiJson } from "../lib/spaces";
 import { Banner, Loading, Locked, useGuard } from "./Spaces";
+import { t, intlLocale } from "../i18n";
 
 interface Firmware {
   id: string;
@@ -30,7 +31,7 @@ export function FirmwaresAdmin() {
     let stopped = false;
     void reload()
       .catch((err) => {
-        if (!stopped) setError(err instanceof Error ? err.message : "Lecture impossible.");
+        if (!stopped) setError(err instanceof Error ? err.message : t("common.couldn_t_load"));
       })
       .finally(() => {
         if (!stopped) setReady(true);
@@ -55,7 +56,7 @@ export function FirmwaresAdmin() {
     try {
       setBuild(await apiJson("/api/admin/firmware/build", { method: "POST" }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Compilation impossible.");
+      setError(err instanceof Error ? err.message : t("common.couldn_t_build"));
     }
   }
 
@@ -66,13 +67,13 @@ export function FirmwaresAdmin() {
       await apiJson(`/api/admin/firmwares/${encodeURIComponent(id)}/stable`, { method: "POST" });
       await reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Mise à jour impossible.");
+      setError(err instanceof Error ? err.message : t("firmwaresAdmin.couldn_t_update"));
     } finally {
       setBusyId("");
     }
   }
 
-  if (guard.loading || (!ready && !guard.denied)) return <Loading label="Lecture des firmwares…" />;
+  if (guard.loading || (!ready && !guard.denied)) return <Loading label={t("firmwaresAdmin.loading_firmwares")} />;
   if (guard.denied) return <Locked space="admin" />;
 
   return (
@@ -80,23 +81,23 @@ export function FirmwaresAdmin() {
       <Banner message={error} />
       <div class="surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p class="font-display text-lg font-bold">Compilation</p>
+          <p class="font-display text-lg font-bold">{t("firmwaresAdmin.build")}</p>
           <p class="text-sm text-base-content/60">
             {build?.state === "compile" || build?.state === "install" || build?.state === "queued"
-              ? `En cours — ${build.step || build.state}`
+              ? t("firmwaresAdmin.running", { p0: build.step || build.state })
               : build?.state === "error"
-                ? build.error || "Échec"
+                ? build.error || t("common.failed")
                 : build?.stale
-                  ? "Le sketch est plus récent que le binaire flashé."
-                  : "Le binaire publié est à jour. Le site le recompile seul s’il change."}
+                  ? t("firmwaresAdmin.sketch_newer_than_flashed_binary")
+                  : t("firmwaresAdmin.published_binary_up_date_site")}
           </p>
         </div>
         <button class="btn btn-primary min-h-11 rounded-2xl" type="button" onClick={() => void compile()}>
-          Compiler maintenant
+          {t("firmwaresAdmin.build_now")}
         </button>
       </div>
       {items.length === 0 ? (
-        <p class="text-sm text-base-content/65">Aucun artefact enregistré. Lancez la compilation firmware pour en publier.</p>
+        <p class="text-sm text-base-content/65">{t("firmwaresAdmin.no_artifacts_saved_run_firmware")}</p>
       ) : (
         <ul class="flex flex-col gap-3">
           {items.map((item) => (
@@ -107,7 +108,7 @@ export function FirmwaresAdmin() {
                 </p>
                 <p class="truncate text-sm text-base-content/60">{item.path}</p>
                 <p class="mt-1 text-xs text-base-content/45">
-                  {new Date(item.createdAt).toLocaleString("fr-FR")}
+                  {new Date(item.createdAt).toLocaleString(intlLocale())}
                   {item.stable ? " · stable" : ""}
                 </p>
               </div>
@@ -117,7 +118,7 @@ export function FirmwaresAdmin() {
                 disabled={item.stable || busyId === item.id}
                 onClick={() => void markStable(item.id)}
               >
-                {item.stable ? "Stable" : busyId === item.id ? "…" : "Marquer stable"}
+                {item.stable ? "Stable" : busyId === item.id ? "…" : t("firmwaresAdmin.mark_stable")}
               </button>
             </li>
           ))}

@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { BuildSnapshot } from "./build-progress";
+import { t } from "../i18n";
 
 export type BuildStatus = "idle" | "pending" | "compiling" | "success" | "failed";
 
@@ -50,9 +51,9 @@ const INITIAL: BuildState = { jobId: null, status: "idle", progress: 0, logs: []
 /** Texte d'attente : « En attente : une autre compilation est en cours (appareil radar51, depuis 42 s) ». */
 export function waitingText(w: BuildWaiting | null): string {
   if (!w) return "";
-  const who = w.holderDeviceName ? `appareil ${w.holderDeviceName}` : "autre appareil";
-  const since = w.holderSinceSec != null ? `, depuis ${w.holderSinceSec < 120 ? `${w.holderSinceSec} s` : `${Math.round(w.holderSinceSec / 60)} min`}` : "";
-  return `En attente : une autre compilation est en cours (${who}${since})`;
+  const who = w.holderDeviceName ? t("useEsphomeBuild.device", { holderDeviceName: w.holderDeviceName }) : t("useEsphomeBuild.another_device");
+  const since = w.holderSinceSec != null ? t("useEsphomeBuild.since", { p0: w.holderSinceSec < 120 ? `${w.holderSinceSec} s` : `${Math.round(w.holderSinceSec / 60)} min` }) : "";
+  return t("useEsphomeBuild.waiting_another_build_running", { who, since });
 }
 
 /** Logs ESPHome → lignes lisibles (sans séquences ANSI ni retours chariot de progression). */
@@ -99,7 +100,7 @@ export function useEsphomeBuild(pollMs = 1500) {
     if (active.current !== jobId) return;
     try {
       const response = await fetch(`/api/esphome/compile/${encodeURIComponent(jobId)}`, { credentials: "include" });
-      if (!response.ok) throw new Error(await readError(response, "Statut de compilation illisible."));
+      if (!response.ok) throw new Error(await readError(response, t("useEsphomeBuild.unreadable_build_status")));
       const job = (await response.json()) as {
         status: string;
         progress?: number;
@@ -119,7 +120,7 @@ export function useEsphomeBuild(pollMs = 1500) {
         progress: done ? 100 : Math.max(prev.progress, Number(job.progress || 0)),
         // Logs du job lui-même (reprise) ; sans logs (échec avant ESPHome), la cause en clair.
         logs: job.logs ? splitLogs(job.logs) : failed && job.error ? [job.error] : prev.logs,
-        error: failed ? job.error || "Erreur de compilation." : null,
+        error: failed ? job.error || t("useEsphomeBuild.build_error") : null,
         binSize: job.binSize ?? prev.binSize,
         info: job.progressInfo ?? prev.info,
         infoAt: job.progressInfo ? Date.now() : prev.infoAt,
@@ -130,7 +131,7 @@ export function useEsphomeBuild(pollMs = 1500) {
     } catch (err) {
       // Erreur réseau passagère : on réessaie un peu plus tard.
       if (active.current === jobId) {
-        setState((prev) => ({ ...prev, logs: [...prev.logs.slice(-500), `⚠️ ${err instanceof Error ? err.message : "Réseau"}`] }));
+        setState((prev) => ({ ...prev, logs: [...prev.logs.slice(-500), `⚠️ ${err instanceof Error ? err.message : t("common.network")}`] }));
         timer.current = setTimeout(() => void poll(jobId), pollMs * 2);
       }
     }
@@ -140,7 +141,7 @@ export function useEsphomeBuild(pollMs = 1500) {
     stop();
     active.current = null;
     const ctx = { chip: request.chip || null, deviceId: request.deviceId || null };
-    setState({ ...INITIAL, ...ctx, status: "pending", progress: 0, logs: ["Envoi du YAML au serveur…"] });
+    setState({ ...INITIAL, ...ctx, status: "pending", progress: 0, logs: [t("useEsphomeBuild.sending_yaml_server")] });
     try {
       const response = await fetch("/api/esphome/compile", {
         method: "POST",
@@ -148,18 +149,18 @@ export function useEsphomeBuild(pollMs = 1500) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(request),
       });
-      if (!response.ok) throw new Error(await readError(response, "Compilation refusée."));
+      if (!response.ok) throw new Error(await readError(response, t("useEsphomeBuild.build_refused")));
       const data = (await response.json()) as { id?: string; jobId?: string };
       const jobId = data.jobId || data.id || null;
-      if (!jobId) throw new Error("Réponse de compilation sans identifiant.");
+      if (!jobId) throw new Error(t("useEsphomeBuild.build_response_without_identifier"));
       active.current = jobId;
-      setState((prev) => ({ ...prev, jobId, logs: [`Compilation ${jobId} en file d’attente…`] }));
+      setState((prev) => ({ ...prev, jobId, logs: [t("useEsphomeBuild.build_queued", { jobId })] }));
       // Le header (toutes les pages) passe tout de suite en suivi rapide.
       window.dispatchEvent(new CustomEvent("dfesp:compile-started", { detail: { jobId } }));
       timer.current = setTimeout(() => void poll(jobId), 800);
       return jobId;
     } catch (err) {
-      setState({ ...INITIAL, ...ctx, status: "failed", error: err instanceof Error ? err.message : "Compilation impossible." });
+      setState({ ...INITIAL, ...ctx, status: "failed", error: err instanceof Error ? err.message : t("common.couldn_t_build") });
       return null;
     }
   }
@@ -202,7 +203,7 @@ export async function runEsphomeOta(
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ deviceIp, jobId }),
   });
-  if (!response.ok || !response.body) throw new Error(await readError(response, "OTA refusé."));
+  if (!response.ok || !response.body) throw new Error(await readError(response, t("useEsphomeBuild.ota_refused")));
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -216,7 +217,7 @@ export async function runEsphomeOta(
       const line = chunk.split("\n").find((l) => l.startsWith("data: "));
       if (!line) continue;
       const event = JSON.parse(line.slice(6)) as { progress?: number; message?: string; error?: boolean; done?: boolean };
-      if (event.error) throw new Error(event.message || "OTA échoué.");
+      if (event.error) throw new Error(event.message || t("common.ota_failed"));
       onProgress(Number(event.progress || 0), event.message || "");
       if (event.done) return;
     }

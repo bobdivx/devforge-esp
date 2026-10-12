@@ -2,6 +2,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { apiJson } from "../lib/spaces";
 import { Banner, Field, Loading, Locked, useGuard } from "./Spaces";
+import { t } from "../i18n";
 
 interface Probe {
   configured: boolean;
@@ -22,15 +23,15 @@ interface Settings {
 
 function verdict(probe: Probe | null): { label: string; detail: string; ok: boolean } {
   if (!probe || probe.state === "missing") {
-    return { label: "Non relié", detail: "Ajoutez l’URL et un jeton longue durée.", ok: false };
+    return { label: t("homeAssistant.not_linked"), detail: t("homeAssistant.add_url_long_lived_token"), ok: false };
   }
   if (probe.ok) {
     const where = [probe.location, probe.version].filter(Boolean).join(" · ");
-    return { label: "Connecté", detail: where || probe.message || "API Home Assistant joignable.", ok: true };
+    return { label: t("common.connected"), detail: where || probe.message || t("homeAssistant.home_assistant_api_reachable"), ok: true };
   }
-  if (probe.state === "denied") return { label: "Jeton refusé", detail: probe.message || "Le jeton n’est pas accepté.", ok: false };
-  if (probe.state === "unreachable") return { label: "Injoignable", detail: probe.message || "Aucune réponse.", ok: false };
-  return { label: "Indisponible", detail: probe.message || "Connexion impossible.", ok: false };
+  if (probe.state === "denied") return { label: t("homeAssistant.token_refused"), detail: probe.message || t("homeAssistant.token_wasn_t_accepted"), ok: false };
+  if (probe.state === "unreachable") return { label: t("common.unreachable"), detail: probe.message || t("homeAssistant.no_response"), ok: false };
+  return { label: t("homeAssistant.unavailable"), detail: probe.message || t("homeAssistant.couldn_t_connect"), ok: false };
 }
 
 export function HomeAssistantPanel({ compact = false }: { compact?: boolean }) {
@@ -54,7 +55,7 @@ export function HomeAssistantPanel({ compact = false }: { compact?: boolean }) {
         setProbe(data.probe || null);
       })
       .catch((err) => {
-        if (!stopped) setError(err instanceof Error ? err.message : "Lecture impossible.");
+        if (!stopped) setError(err instanceof Error ? err.message : t("common.couldn_t_load"));
       })
       .finally(() => {
         if (!stopped) setReady(true);
@@ -77,7 +78,7 @@ export function HomeAssistantPanel({ compact = false }: { compact?: boolean }) {
       setToken("");
       setProbe(saved.probe || null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Enregistrement impossible.");
+      setError(err instanceof Error ? err.message : t("common.couldn_t_save"));
     } finally {
       setBusy("");
     }
@@ -93,13 +94,13 @@ export function HomeAssistantPanel({ compact = false }: { compact?: boolean }) {
       });
       setProbe(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Test impossible.");
+      setError(err instanceof Error ? err.message : t("common.test_failed"));
     } finally {
       setBusy("");
     }
   }
 
-  if (guard.loading || (!ready && !guard.denied)) return <Loading label="Lecture Home Assistant…" />;
+  if (guard.loading || (!ready && !guard.denied)) return <Loading label={t("homeAssistant.loading_home_assistant")} />;
   if (guard.denied) return <Locked space="admin" />;
 
   const shown = verdict(probe);
@@ -111,22 +112,22 @@ export function HomeAssistantPanel({ compact = false }: { compact?: boolean }) {
         <div class="flex items-center gap-3">
           <span class={`h-3 w-3 shrink-0 rounded-full ${shown.ok ? "bg-success" : "bg-warning"}`} aria-hidden="true" />
           <div class="min-w-0">
-            <p class="font-medium">{busy ? "Test en cours…" : shown.label}</p>
-            <p class="truncate text-sm text-base-content/65">{probe?.url || url || "Aucune URL"}</p>
+            <p class="font-medium">{busy ? t("common.testing") : shown.label}</p>
+            <p class="truncate text-sm text-base-content/65">{probe?.url || url || t("homeAssistant.no_url")}</p>
           </div>
         </div>
         <p class="mt-3 text-sm text-base-content/75">{shown.detail}</p>
-        {hint ? <p class="mt-2 text-xs text-base-content/55">Jeton enregistré {hint}. Laissez le champ vide pour le conserver.</p> : null}
+        {hint ? <p class="mt-2 text-xs text-base-content/55">{t("homeAssistant.token_saved_leave_field_empty", { hint })}</p> : null}
       </section>
       <section class="surface flex flex-col gap-4 p-4">
-        {!compact ? <h2 class="font-display text-2xl font-medium">Jeton longue durée</h2> : null}
+        {!compact ? <h2 class="font-display text-2xl font-medium">{t("homeAssistant.long_lived_token")}</h2> : null}
         <p class="text-sm text-base-content/65">
-          Dans Home Assistant : profil → jetons d’accès longue durée. Le jeton reste côté serveur et n’est plus réaffiché.
+          {t("homeAssistant.home_assistant_profile_long_lived")}
         </p>
         <Field label="URL">
           <input
             class="input input-bordered min-h-11 w-full rounded-2xl bg-base-100"
-            placeholder="https://home.exemple.tld"
+            placeholder={t("homeAssistant.url_placeholder")}
             value={url}
             autoComplete="off"
             spellcheck={false}
@@ -134,11 +135,11 @@ export function HomeAssistantPanel({ compact = false }: { compact?: boolean }) {
             onInput={(event) => setUrl((event.currentTarget as HTMLInputElement).value)}
           />
         </Field>
-        <Field label="Jeton">
+        <Field label={t("homeAssistant.token")}>
           <input
             class="input input-bordered min-h-11 w-full rounded-2xl bg-base-100"
             type="password"
-            placeholder={hint ? "Nouveau jeton (optionnel)" : "eyJ…"}
+            placeholder={hint ? t("homeAssistant.new_token_optional") : "eyJ…"}
             value={token}
             autoComplete="off"
             spellcheck={false}
@@ -148,10 +149,10 @@ export function HomeAssistantPanel({ compact = false }: { compact?: boolean }) {
         </Field>
         <div class="flex flex-wrap gap-2">
           <button class="btn btn-primary min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void save()}>
-            {busy === "save" ? "Enregistrement…" : "Enregistrer"}
+            {busy === "save" ? t("homeAssistant.saving") : t("common.save")}
           </button>
           <button class="btn btn-outline min-h-11 rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void test()}>
-            Tester
+            {t("common.test")}
           </button>
         </div>
       </section>

@@ -1,13 +1,14 @@
 ---
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import CatalogSyncAdmin from "../../islands/CatalogSyncAdmin";
+import { t } from "../../i18n";
 ---
 
-<BaseLayout title="Admin • Catalogue ESPHome">
+<BaseLayout titleKey="pages.adminCatalog.title">
   <div class="container mx-auto px-4 py-8">
     <div class="mb-8">
-      <h1 class="text-3xl font-bold mb-2">Catalogue ESPHome</h1>
-      <p class="opacity-70">Gestion du catalogue d'appareils et composants</p>
+      <h1 class="text-3xl font-bold mb-2" data-i18n="pages.adminCatalog.heading">{t("pages.adminCatalog.heading")}</h1>
+      <p class="opacity-70" data-i18n="pages.adminCatalog.lede">{t("pages.adminCatalog.lede")}</p>
     </div>
 
     <CatalogSyncAdmin client:load />
@@ -15,13 +16,13 @@ import CatalogSyncAdmin from "../../islands/CatalogSyncAdmin";
     <div class="mt-8">
       <div class="card bg-base-100 shadow-lg">
         <div class="card-body">
-          <h2 class="card-title">ℹ️ Information</h2>
+          <h2 class="card-title" data-i18n="pages.adminCatalog.info">{t("pages.adminCatalog.info")}</h2>
           <ul class="list-disc list-inside space-y-2 text-sm">
-            <li>Le catalogue est synchronisé depuis <a href="https://github.com/esphome/esphome-devices" target="_blank" class="link">esphome-devices</a> (GPL-3.0)</li>
-            <li>Environ 786 appareils disponibles</li>
-            <li>La synchronisation prend 5-10 minutes</li>
-            <li>Les données sont stockées dans Turso</li>
-            <li>Chaque fiche affiche l'attribution et le lien source</li>
+            <li><span data-i18n="pages.adminCatalog.info_source">{t("pages.adminCatalog.info_source")}</span> <a href="https://github.com/esphome/esphome-devices" target="_blank" class="link">esphome-devices</a> (GPL-3.0)</li>
+            <li data-i18n="pages.adminCatalog.info_count">{t("pages.adminCatalog.info_count")}</li>
+            <li data-i18n="pages.adminCatalog.info_duration">{t("pages.adminCatalog.info_duration")}</li>
+            <li data-i18n="pages.adminCatalog.info_storage">{t("pages.adminCatalog.info_storage")}</li>
+            <li data-i18n="pages.adminCatalog.info_attribution">{t("pages.adminCatalog.info_attribution")}</li>
           </ul>
         </div>
       </div>

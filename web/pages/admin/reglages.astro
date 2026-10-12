@@ -3,10 +3,6 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import { DefaultsAdmin } from "../../islands/DefaultsAdmin";
 ---
 
-<BaseLayout
-  title="Réglages"
-  kicker="Administration"
-  lede="Défauts GPIO, période, banc d’essai et MQTT pour chaque flash."
->
+<BaseLayout titleKey="pages.settings.title" kickerKey="pages.admin.kicker" ledeKey="pages.settings.lede">
   <DefaultsAdmin client:load />
 </BaseLayout>

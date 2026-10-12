@@ -4,6 +4,7 @@
  * POST /api/devices/:id/detect  → IP remontée, adresse locale, saisie ou <deviceKey>.local (mDNS).
  */
 import { apiJson } from "./spaces";
+import { t } from "../i18n";
 
 export interface NativeResult {
   ok: boolean;
@@ -38,12 +39,12 @@ export async function nativeCall<T = unknown>(
     body: JSON.stringify({ path, method: options.method || "GET", body: options.body }),
   });
   if (!result.ok) {
-    throw new Error(result.error || (result.status ? `La carte a répondu ${result.status}.` : "Carte injoignable."));
+    throw new Error(result.error || (result.status ? t("deviceNative.board_answered", { status: result.status }) : t("common.board_unreachable")));
   }
   try {
     return JSON.parse(result.data || "null") as T;
   } catch {
-    throw new Error("Réponse illisible de la carte.");
+    throw new Error(t("deviceNative.unreadable_response_from_board"));
   }
 }
 
@@ -55,8 +56,8 @@ export function detectDevice(deviceId: string, address?: string): Promise<Detect
 }
 
 export const VIA_LABEL: Record<string, string> = {
-  saisie: "adresse saisie",
-  "ip-remontee": "IP remontée par la carte",
-  "adresse-locale": "adresse enregistrée",
+  saisie: t("deviceNative.entered_address"),
+  "ip-remontee": t("deviceNative.ip_reported_by_board"),
+  "adresse-locale": t("deviceNative.saved_address"),
   mdns: "mDNS",
 };

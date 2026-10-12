@@ -3,10 +3,6 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import { DeviceDesk } from "../../islands/DeviceDesk";
 ---
 
-<BaseLayout
-  title="Appareil"
-  kicker="Appareils"
-  lede="Données, plan, logs, réglages, schéma, YAML et flash — une page, pas une modale."
->
+<BaseLayout titleKey="pages.device.title" kickerKey="pages.devices.kicker" ledeKey="pages.device.lede">
   <DeviceDesk client:only="preact" deviceId="" />
 </BaseLayout>

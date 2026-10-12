@@ -2,6 +2,7 @@
 import { Download, Upload, RefreshCw, Check, AlertCircle } from "lucide-preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { validateEsphomeYaml } from "../lib/esphome-yaml";
+import { t } from "../i18n";
 
 /**
  * Éditeur du YAML ESPHome (coloration, validation, import, téléchargement).
@@ -61,7 +62,7 @@ export function YamlEditor({
   onChange,
   onRegenerate,
   onApply,
-  applyLabel = "Appliquer",
+  applyLabel = t("yamlEditor.apply"),
   fileName,
   title,
   description,
@@ -88,22 +89,22 @@ export function YamlEditor({
   function handleRegenerate() {
     const fresh = onRegenerate ? onRegenerate() : yaml;
     update(fresh);
-    setMsg({ type: "success", text: "YAML régénéré depuis les choix du wizard" });
+    setMsg({ type: "success", text: t("yamlEditor.yaml_regenerated_from_wizard_choices") });
   }
 
   async function handleApply() {
     if (!onApply) return;
     if (errors.length) {
-      setMsg({ type: "error", text: `Validation échouée : ${errors.join(", ")}` });
+      setMsg({ type: "error", text: t("yamlEditor.validation_failed", { p0: errors.join(", ") }) });
       return;
     }
     setBusy(true);
     setMsg(null);
     try {
       await onApply(yaml);
-      setMsg({ type: "success", text: "YAML enregistré sur l’appareil" });
+      setMsg({ type: "success", text: t("yamlEditor.yaml_saved_device") });
     } catch (err) {
-      setMsg({ type: "error", text: err instanceof Error ? err.message : "Erreur application" });
+      setMsg({ type: "error", text: err instanceof Error ? err.message : t("yamlEditor.couldn_t_apply") });
     } finally {
       setBusy(false);
     }
@@ -117,7 +118,7 @@ export function YamlEditor({
     a.download = fileName || "esphome.yaml";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setMsg({ type: "success", text: "YAML téléchargé" });
+    setMsg({ type: "success", text: t("yamlEditor.yaml_downloaded") });
   }
 
   function handleImport() {
@@ -130,7 +131,7 @@ export function YamlEditor({
       const reader = new FileReader();
       reader.onload = (event) => {
         update(String(event.target?.result ?? ""));
-        setMsg({ type: "success", text: `Fichier ${file.name} importé` });
+        setMsg({ type: "success", text: t("yamlEditor.file_imported", { name: file.name }) });
       };
       reader.readAsText(file);
     };
@@ -148,10 +149,10 @@ export function YamlEditor({
   return (
     <div class="flex flex-col gap-3">
       <div class="surface p-4">
-        <h3 class="font-display text-lg font-bold">{title || "Éditeur YAML"}</h3>
+        <h3 class="font-display text-lg font-bold">{title || t("yamlEditor.yaml_editor")}</h3>
         <p class="mt-1 text-sm text-base-content/65">
           {description ||
-            "YAML ESPHome compilé par le serveur. Wi‑Fi, API et OTA restent en !secret : jamais de mot de passe ici."}
+            t("yamlEditor.esphome_yaml_built_by_server")}
         </p>
       </div>
 
@@ -159,16 +160,16 @@ export function YamlEditor({
         {onRegenerate ? (
           <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" onClick={handleRegenerate}>
             <RefreshCw size={16} aria-hidden="true" />
-            Régénérer
+            {t("yamlEditor.regenerate")}
           </button>
         ) : null}
         <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" onClick={handleImport}>
           <Upload size={16} aria-hidden="true" />
-          Importer
+          {t("yamlEditor.import")}
         </button>
         <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" onClick={handleExport}>
           <Download size={16} aria-hidden="true" />
-          Télécharger .yaml
+          {t("yamlEditor.download_yaml")}
         </button>
         {onApply ? (
           <button
@@ -178,7 +179,7 @@ export function YamlEditor({
             onClick={() => void handleApply()}
           >
             {busy ? <span class="loading loading-spinner loading-sm" /> : <Check size={16} aria-hidden="true" />}
-            {busy ? "Enregistrement…" : applyLabel}
+            {busy ? t("yamlEditor.saving") : applyLabel}
           </button>
         ) : null}
       </div>
@@ -197,7 +198,7 @@ export function YamlEditor({
         <div class="rounded-2xl border border-warning/30 bg-warning/10 p-3">
           <div class="mb-2 flex items-center gap-2 text-warning">
             <AlertCircle size={18} aria-hidden="true" />
-            <span class="font-semibold">Erreurs de validation</span>
+            <span class="font-semibold">{t("yamlEditor.validation_errors")}</span>
           </div>
           <ul class="ml-5 list-disc text-sm text-base-content/70">
             {errors.map((error, index) => (
@@ -206,7 +207,7 @@ export function YamlEditor({
           </ul>
         </div>
       ) : (
-        <p class="text-xs text-success">✓ YAML valide (vérification locale ; ESPHome revalide à la compilation)</p>
+        <p class="text-xs text-success">{t("yamlEditor.valid_yaml_local_check_esphome")}</p>
       )}
 
       <div class="surface p-3">
@@ -219,7 +220,7 @@ export function YamlEditor({
             onScroll={syncScroll}
             spellcheck={false}
             autoComplete="off"
-            aria-label="Contenu YAML"
+            aria-label={t("yamlEditor.yaml_content")}
           />
         </div>
       </div>

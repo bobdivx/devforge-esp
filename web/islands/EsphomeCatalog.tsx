@@ -3,6 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Search, Filter, ExternalLink, Zap, ArrowLeft, Copy, CheckCircle } from "lucide-preact";
 import { CatalogueTabs } from "./ComponentsCatalog";
 import { apiJson } from "../lib/spaces";
+import { t } from "../i18n";
 
 interface CatalogDevice {
   id: string;
@@ -59,9 +60,9 @@ function EsphomeDeviceDetailInline({ slug, onBack }: { slug: string; onBack: () 
   if (!device) {
     return (
       <div class="surface flex flex-col items-center gap-3 py-12">
-        <p class="text-lg text-base-content/55">Appareil introuvable</p>
+        <p class="text-lg text-base-content/55">{t("common.device_not_found")}</p>
         <button onClick={onBack} class="btn btn-primary rounded-2xl">
-          <ArrowLeft size={18} /> Retour au catalogue
+          <ArrowLeft size={18} /> {t("common.back_catalog")}
         </button>
       </div>
     );
@@ -93,13 +94,13 @@ function EsphomeDeviceDetailInline({ slug, onBack }: { slug: string; onBack: () 
           <div class="flex flex-col gap-2">
             {device.manufacturer ? (
               <div>
-                <span class="text-sm font-semibold text-base-content/65">Fabricant</span>
+                <span class="text-sm font-semibold text-base-content/65">{t("esphomeCatalog.manufacturer")}</span>
                 <p class="font-medium">{device.manufacturer}</p>
               </div>
             ) : null}
             {device.chip ? (
               <div>
-                <span class="text-sm font-semibold text-base-content/65">Puce</span>
+                <span class="text-sm font-semibold text-base-content/65">{t("esphomeCatalog.chip")}</span>
                 <p class="font-medium">{device.chip}</p>
               </div>
             ) : null}
@@ -118,13 +119,13 @@ function EsphomeDeviceDetailInline({ slug, onBack }: { slug: string; onBack: () 
             class="btn btn-outline btn-sm rounded-2xl"
           >
             <ExternalLink size={16} />
-            Source esphome-devices
+            {t("esphomeCatalog.esphome_devices_source")}
           </a>
         </div>
 
         <div class="surface flex flex-col gap-4 p-6">
           <div class="flex items-center justify-between">
-            <h2 class="font-display text-xl font-bold">Configuration YAML</h2>
+            <h2 class="font-display text-xl font-bold">{t("common.yaml_configuration")}</h2>
             <button
               type="button"
               class="btn btn-ghost btn-sm rounded-2xl"
@@ -133,12 +134,12 @@ function EsphomeDeviceDetailInline({ slug, onBack }: { slug: string; onBack: () 
               {copied ? (
                 <>
                   <CheckCircle size={16} />
-                  Copié
+                  {t("common.copied")}
                 </>
               ) : (
                 <>
                   <Copy size={16} />
-                  Copier
+                  {t("common.copy")}
                 </>
               )}
             </button>
@@ -149,18 +150,18 @@ function EsphomeDeviceDetailInline({ slug, onBack }: { slug: string; onBack: () 
               <code>{device.yaml_content}</code>
             </pre>
           ) : (
-            <p class="text-base-content/55">YAML non disponible</p>
+            <p class="text-base-content/55">{t("esphomeCatalog.yaml_not_available")}</p>
           )}
         </div>
       </div>
 
       <div class="rounded-2xl bg-base-200 p-4 text-center text-sm text-base-content/65">
-        Configuration issue de{" "}
+        {t("esphomeCatalog.configuration_from")}{" "}
         <a href={device.source_url} target="_blank" rel="noopener" class="link link-primary">
           esphome-devices
         </a>
         {" · "}
-        Licence{" "}
+        {t("esphomeCatalog.license")}{" "}
         <a
           href="https://www.gnu.org/licenses/gpl-3.0.html"
           target="_blank"
@@ -253,13 +254,12 @@ export function EsphomeCatalog() {
       <CatalogueTabs active="appareils" />
       {/* Header */}
       <div class="mb-6">
-        <h1 class="font-display text-3xl font-bold">Catalogue ESPHome</h1>
+        <h1 class="font-display text-3xl font-bold">{t("common.esphome_catalog_2")}</h1>
         <p class="mt-2 text-base-content/65">
-          Plus de 786 appareils du commerce compatibles — prises, ampoules, capteurs, interrupteurs.
-          Configurations prêtes à flasher.
+          {t("esphomeCatalog.over_786_compatible_off_shelf")}
         </p>
         <p class="mt-1 text-sm text-base-content/55">
-          Source :{" "}
+          {t("esphomeCatalog.source")}{" "}
           <a
             href="https://github.com/esphome/esphome-devices"
             target="_blank"
@@ -268,7 +268,7 @@ export function EsphomeCatalog() {
           >
             esphome-devices
           </a>
-          {" · "}Licence GPL-3.0
+          {" · "}{t("esphomeCatalog.gpl_3_0_license")}
         </p>
       </div>
       {/* Filtres */}
@@ -278,7 +278,7 @@ export function EsphomeCatalog() {
           <input
             type="text"
             class="grow"
-            placeholder="Rechercher un appareil..."
+            placeholder={t("esphomeCatalog.search_device")}
             value={search}
             onInput={(e) => setSearch((e.currentTarget as HTMLInputElement).value)}
           />
@@ -288,7 +288,7 @@ export function EsphomeCatalog() {
           value={chipFilter}
           onChange={(e) => setChipFilter((e.currentTarget as HTMLSelectElement).value)}
         >
-          <option value="">Toutes puces</option>
+          <option value="">{t("esphomeCatalog.all_chips")}</option>
           {chips.map((chip) => (
             <option key={chip} value={chip}>
               {chip}
@@ -300,7 +300,7 @@ export function EsphomeCatalog() {
           value={typeFilter}
           onChange={(e) => setTypeFilter((e.currentTarget as HTMLSelectElement).value)}
         >
-          <option value="">Tous types</option>
+          <option value="">{t("esphomeCatalog.all_types")}</option>
           {types.map((type) => (
             <option key={type} value={type}>
               {type}
@@ -313,7 +313,7 @@ export function EsphomeCatalog() {
       {filtered.length === 0 ? (
         <div class="surface flex flex-col items-center gap-3 py-12">
           <Filter size={48} class="text-base-content/25" />
-          <p class="text-base-content/55">Aucun appareil trouvé</p>
+          <p class="text-base-content/55">{t("common.no_devices_found")}</p>
         </div>
       ) : (
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -350,7 +350,7 @@ export function EsphomeCatalog() {
                 </div>
               </div>
               <div class="flex items-center justify-between">
-                <span class="text-sm text-primary">Voir →</span>
+                <span class="text-sm text-primary">{t("esphomeCatalog.view")}</span>
                 <a
                   href={device.source_url}
                   target="_blank"
@@ -368,7 +368,7 @@ export function EsphomeCatalog() {
 
       {/* Footer GPL */}
       <div class="mt-8 rounded-2xl bg-base-200 p-4 text-center text-sm text-base-content/65">
-        Configuration des appareils issue de{" "}
+        {t("esphomeCatalog.device_configurations_from")}{" "}
         <a
           href="https://github.com/esphome/esphome-devices"
           target="_blank"
@@ -378,7 +378,7 @@ export function EsphomeCatalog() {
           esphome-devices
         </a>
         {" · "}
-        Licence{" "}
+        {t("esphomeCatalog.license")}{" "}
         <a
           href="https://www.gnu.org/licenses/gpl-3.0.html"
           target="_blank"

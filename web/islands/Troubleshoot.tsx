@@ -16,6 +16,7 @@ import { useCompileAndOta } from "../lib/use-compile-ota";
 import { useEsphomeStream, NativeStatus } from "./EsphomeNative";
 import { InteractiveBoardV3 } from "./InteractiveBoardV3";
 import { OtaProgress } from "./OtaRunner";
+import { t, intlLocale } from "../i18n";
 
 export interface TroubleshootDevice {
   id: string;
@@ -33,13 +34,13 @@ interface DiagState {
 }
 
 const PILL: Record<StepState, string> = { ok: "status-pill-ok", warn: "status-pill-warn", fail: "status-pill-bad", wait: "status-pill-neutral" };
-const WORD: Record<StepState, string> = { ok: "OK", warn: "Attention", fail: "Échec", wait: "En cours" };
+const WORD: Record<StepState, string> = { ok: "OK", warn: t("troubleshoot.warning"), fail: t("common.failed"), wait: t("common.progress") };
 
 function StateIcon({ state }: { state: StepState }) {
   if (state === "ok") return <CheckCircle2 size={18} class="shrink-0 text-success" aria-label="OK" />;
-  if (state === "warn") return <AlertTriangle size={18} class="shrink-0 text-warning" aria-label="Attention" />;
-  if (state === "fail") return <XCircle size={18} class="shrink-0 text-error" aria-label="Échec" />;
-  return <CircleDashed size={18} class="shrink-0 animate-spin text-base-content/40" aria-label="En cours" />;
+  if (state === "warn") return <AlertTriangle size={18} class="shrink-0 text-warning" aria-label={t("troubleshoot.warning")} />;
+  if (state === "fail") return <XCircle size={18} class="shrink-0 text-error" aria-label={t("common.failed")} />;
+  return <CircleDashed size={18} class="shrink-0 animate-spin text-base-content/40" aria-label={t("common.progress")} />;
 }
 
 function useNarrow() {
@@ -112,7 +113,7 @@ export function Troubleshoot({ device, onYamlChanged, stream }: { device: Troubl
   }
 
   async function startDiagnostic() {
-    if (!confirm("Flasher le YAML de diagnostic en OTA ? La carte redémarre ; le périphérique UART étudié est mis en écoute seule le temps du diagnostic. Retour au YAML normal en un clic.")) return;
+    if (!confirm(t("troubleshoot.flash_diagnostic_yaml_over_ota"))) return;
     setError("");
     setAction("diag");
     try {
@@ -121,25 +122,25 @@ export function Troubleshoot({ device, onYamlChanged, stream }: { device: Troubl
         body: JSON.stringify({ yaml: plan.yaml, baseVersion: device.yamlVersion ?? null, note: plan.notes.join(" ").slice(0, 200) }),
       });
       await loadDiag();
-      setMsg("YAML de diagnostic enregistré (à part de l’historique). Compilation puis OTA…");
+      setMsg(t("troubleshoot.diagnostic_yaml_saved_separately_from"));
       await ota.run(plan.yaml, () => {
-        setMsg("Mode diagnostic actif : la carte redémarre, la checklist et la carte des GPIO se remplissent en direct.");
+        setMsg(t("troubleshoot.diagnostic_mode_board_reboots_checklist"));
         restartChecklist();
       });
     } catch (err) {
       setAction("");
-      setError(err instanceof Error ? err.message : "Mode diagnostic impossible.");
+      setError(err instanceof Error ? err.message : t("troubleshoot.couldn_t_start_diagnostic_mode"));
     }
   }
 
   async function revert() {
-    if (!confirm("Revenir au YAML normal ? Il est recompilé et renvoyé en OTA.")) return;
+    if (!confirm(t("troubleshoot.go_back_normal_yaml_gets"))) return;
     setError("");
     setAction("revert");
     await ota.run(device.esphomeYaml, async () => {
       await apiJson(`/api/devices/${encodeURIComponent(device.id)}/diagnostic`, { method: "DELETE" }).catch(() => undefined);
       await loadDiag();
-      setMsg("YAML normal rétabli sur la carte.");
+      setMsg(t("troubleshoot.normal_yaml_restored_board"));
       restartChecklist();
     });
   }
@@ -150,32 +151,32 @@ export function Troubleshoot({ device, onYamlChanged, stream }: { device: Troubl
     try {
       next = fix.kind === "uart" ? setUartSettings(next, fix.busId, { rx: fix.rx, tx: fix.tx, baud: fix.baud }) : setI2cAddress(next, fix.component, fix.address);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Correction impossible.");
+      setError(err instanceof Error ? err.message : t("troubleshoot.couldn_t_apply_fix"));
       return;
     }
     if (next === device.esphomeYaml) {
-      setMsg("Le YAML a déjà ce réglage.");
+      setMsg(t("troubleshoot.yaml_already_has_setting"));
       return;
     }
-    if (!confirm(`${fix.label} : une nouvelle version du YAML est créée, compilée puis envoyée en OTA. Continuer ?`)) return;
+    if (!confirm(t("troubleshoot.new_yaml_version_created_built", { label: fix.label }))) return;
     setError("");
     setAction("fix");
     try {
       const r = await apiJson<{ version: number }>(`/api/devices/${encodeURIComponent(device.id)}/yaml`, {
         method: "PUT",
-        body: JSON.stringify({ yaml: next, source: "troubleshoot", note: `Dépannage : ${fix.label}` }),
+        body: JSON.stringify({ yaml: next, source: "troubleshoot", note: t("troubleshoot.troubleshooting", { label: fix.label }) }),
       });
       await onYamlChanged();
-      setMsg(`Version ${r.version} enregistrée (${fix.label}). Compilation puis OTA…`);
+      setMsg(t("troubleshoot.version_saved_building_then_ota", { version: r.version, label: fix.label }));
       await ota.run(next, async () => {
         if (diagActive) await apiJson(`/api/devices/${encodeURIComponent(device.id)}/diagnostic`, { method: "DELETE" }).catch(() => undefined);
         await loadDiag();
-        setMsg(`Correction appliquée (version ${r.version}). Checklist relancée.`);
+        setMsg(t("troubleshoot.fix_applied_version_checklist_restarted", { version: r.version }));
         restartChecklist();
       });
     } catch (err) {
       setAction("");
-      setError(err instanceof Error ? err.message : "Correction impossible.");
+      setError(err instanceof Error ? err.message : t("troubleshoot.couldn_t_apply_fix"));
     }
   }
 
@@ -194,25 +195,25 @@ export function Troubleshoot({ device, onYamlChanged, stream }: { device: Troubl
                 <Stethoscope size={18} aria-hidden="true" />
               </span>
               <div class="record-tile-meta">
-                <span class="record-tile-title">{diagActive ? `Mode diagnostic actif · v${diag?.active?.version}` : "Firmware normal"}</span>
+                <span class="record-tile-title">{diagActive ? `Mode diagnostic actif · v${diag?.active?.version}` : t("troubleshoot.regular_firmware")}</span>
                 <span class="record-tile-hint">
-                  {diagActive ? `Depuis le ${new Date(diag!.active!.createdAt).toLocaleString("fr-FR")}` : `YAML v${device.yamlVersion ?? "?"}`}
+                  {diagActive ? t("troubleshoot.since", { p0: new Date(diag!.active!.createdAt).toLocaleString(intlLocale()) }) : `YAML v${device.yamlVersion ?? "?"}`}
                 </span>
               </div>
             </div>
             <p class="text-sm text-base-content/70">
               {diagActive
-                ? "Scan I²C, sondes 1-Wire, écoute UART et activité des broches libres. Revenez au YAML normal une fois la cause trouvée."
-                : "Un YAML temporaire (versionné à part) écoute les broches, scanne les bus et teste les débits UART."}
+                ? t("troubleshoot.i_c_scan_1_wire")
+                : t("troubleshoot.temporary_yaml_versioned_separately_list")}
             </p>
           </div>
           {diagActive ? (
             <button class="quick-btn quick-btn-primary" type="button" disabled={busy} onClick={() => void revert()}>
-              <Undo2 size={15} aria-hidden="true" /> Revenir au YAML normal
+              <Undo2 size={15} aria-hidden="true" /> {t("troubleshoot.back_normal_yaml")}
             </button>
           ) : (
             <button class="quick-btn quick-btn-primary" type="button" disabled={busy || !device.esphomeYaml} onClick={() => void startDiagnostic()}>
-              <Activity size={15} aria-hidden="true" /> Lancer le mode diagnostic
+              <Activity size={15} aria-hidden="true" /> {t("common.start_diagnostic_mode")}
             </button>
           )}
         </div>
@@ -223,8 +224,8 @@ export function Troubleshoot({ device, onYamlChanged, stream }: { device: Troubl
                 <Wrench size={18} aria-hidden="true" />
               </span>
               <div class="record-tile-meta">
-                <span class="record-tile-title">Checklist en direct</span>
-                <span class="record-tile-hint">{sections.length} bloc(s) · mise à jour continue</span>
+                <span class="record-tile-title">{t("troubleshoot.live_checklist")}</span>
+                <span class="record-tile-hint">{sections.length} {t("troubleshoot.block_continuously_updated")}</span>
               </div>
             </div>
             <div class="flex flex-wrap gap-1.5">
@@ -238,7 +239,7 @@ export function Troubleshoot({ device, onYamlChanged, stream }: { device: Troubl
             </div>
           </div>
           <button class="quick-btn quick-btn-ghost" type="button" onClick={restartChecklist}>
-            <RefreshCw size={15} aria-hidden="true" /> Relancer
+            <RefreshCw size={15} aria-hidden="true" /> {t("common.retry")}
           </button>
         </div>
       </div>
@@ -254,17 +255,17 @@ export function Troubleshoot({ device, onYamlChanged, stream }: { device: Troubl
       {diagActive ? (
         <section class="surface flex flex-col gap-3 p-4" data-testid="gpio-live-map">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 class="font-display text-lg font-semibold">Carte des GPIO en direct</h3>
-            <span class="text-xs text-base-content/55">vert clignotant : activité sur les 2 dernières secondes</span>
+            <h3 class="font-display text-lg font-semibold">{t("troubleshoot.live_gpio_map")}</h3>
+            <span class="text-xs text-base-content/55">{t("troubleshoot.blinking_green_activity_last_2")}</span>
           </div>
           {plan.uart && diagUart && (diagUart.recent[plan.uart.tx] ?? 0) > 0 && !(diagUart.recent[plan.uart.rx] ?? 0) ? (
             <p class="rounded-xl bg-warning/15 p-3 text-sm" role="alert">
-              Activité détectée sur GPIO{plan.uart.tx} alors que le RX est configuré sur GPIO{plan.uart.rx} : inverser ?
+              {t("common.activity_detected_gpio_while_rx", { tx: plan.uart.tx, rx: plan.uart.rx })}
             </p>
           ) : null}
           {strayPins.length ? (
             <p class="text-sm text-base-content/70">
-              Activité sur {strayPins.map((g) => `GPIO${g}`).join(", ")} (broches libres, lues sans pull : un fil y est-il branché ? une broche en l’air peut aussi capter du bruit).
+              {t("troubleshoot.activity_free_pins_read_without", { p0: strayPins.map((g) => `GPIO${g}`).join(", ") })}
             </p>
           ) : null}
           {narrow ? (
@@ -291,18 +292,18 @@ export function Troubleshoot({ device, onYamlChanged, stream }: { device: Troubl
 
       {diagActive && plan.uart ? (
         <section class="surface flex flex-col gap-3 p-4" data-testid="uart-autodetect">
-          <h3 class="font-display text-lg font-semibold">Auto-détection UART</h3>
+          <h3 class="font-display text-lg font-semibold">{t("troubleshoot.uart_auto_detection")}</h3>
           <p class="text-sm text-base-content/65">
-            Écoute seule sur GPIO{plan.uart.rx} et GPIO{plan.uart.tx}, débits {plan.uart.bauds.join(", ")} en rotation (4 s chacun){diagUart?.testing ? ` · en cours : ${diagUart.testing} bauds` : ""}.
+            {t("troubleshoot.listen_only_gpio_gpio_cycling", { rx: plan.uart.rx, tx: plan.uart.tx, p2: plan.uart.bauds.join(", "), p3: diagUart?.testing ? t("troubleshoot.now_testing_baud", { testing: diagUart.testing }) : "" })}
           </p>
           <div class="overflow-x-auto">
             <table class="w-full text-left text-sm">
               <thead class="text-xs uppercase text-base-content/50">
                 <tr>
-                  <th class="py-1 pr-3">RX sur</th>
-                  <th class="py-1 pr-3">Débit</th>
-                  <th class="py-1 pr-3 text-right">Octets</th>
-                  <th class="py-1 text-right">Trames</th>
+                  <th class="py-1 pr-3">{t("troubleshoot.rx")}</th>
+                  <th class="py-1 pr-3">{t("common.baud_rate")}</th>
+                  <th class="py-1 pr-3 text-right">{t("troubleshoot.bytes")}</th>
+                  <th class="py-1 text-right">{t("troubleshoot.frames")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -316,7 +317,7 @@ export function Troubleshoot({ device, onYamlChanged, stream }: { device: Troubl
                 ))}
               </tbody>
             </table>
-            {!diagUart ? <p class="text-sm text-base-content/55">En attente du capteur « Diag UART »…</p> : null}
+            {!diagUart ? <p class="text-sm text-base-content/55">{t("troubleshoot.waiting_diag_uart_sensor")}</p> : null}
           </div>
         </section>
       ) : null}
@@ -343,7 +344,7 @@ export function Troubleshoot({ device, onYamlChanged, stream }: { device: Troubl
                   </div>
                   {step.fix ? (
                     <button class="btn btn-sm ml-8 shrink-0 rounded-xl btn-primary sm:ml-0" type="button" disabled={busy} onClick={() => void applyFix(step.fix!)}>
-                      {step.fix.kind === "diagnostic" ? step.fix.label : "Appliquer la correction"}
+                      {step.fix.kind === "diagnostic" ? step.fix.label : t("troubleshoot.apply_fix")}
                     </button>
                   ) : null}
                 </li>
@@ -352,7 +353,7 @@ export function Troubleshoot({ device, onYamlChanged, stream }: { device: Troubl
           </section>
         );
       })}
-      {plan.notes.length && !diagActive ? <p class="text-xs text-base-content/55">Mode diagnostic : {plan.notes.join(" ")}</p> : null}
+      {plan.notes.length && !diagActive ? <p class="text-xs text-base-content/55">{t("troubleshoot.diagnostic_mode")} {plan.notes.join(" ")}</p> : null}
     </div>
   );
 }

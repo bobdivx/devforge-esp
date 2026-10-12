@@ -6,6 +6,7 @@ import {
   type ComponentTemplate,
 } from "../../lib/esp-components-catalog";
 import { suggestBoard, autoAllocatePins } from "../../lib/esp-pinout-engine";
+import { t } from "../../i18n";
 
 interface Props {
   onBack: () => void;
@@ -44,7 +45,7 @@ export function WizardByComponent({ onBack }: Props) {
             class="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-6 transition"
           >
             <ArrowLeft class="w-5 h-5" />
-            Retour
+            {t("common.back")}
           </button>
 
           <div class="bg-white rounded-2xl shadow-xl p-8">
@@ -72,37 +73,37 @@ export function WizardByComponent({ onBack }: Props) {
 
             {/* Carte recommandée */}
             <div class="mb-6">
-              <h3 class="font-bold text-gray-900 mb-3">Carte recommandée :</h3>
+              <h3 class="font-bold text-gray-900 mb-3">{t("common.recommended_board")}</h3>
               <div class="bg-indigo-100 text-indigo-900 px-6 py-4 rounded-lg font-bold text-xl">
                 {suggestedBoard === "esp32" ? "🚀 ESP32" : "💡 ESP8266"}
               </div>
               <p class="text-sm text-gray-600 mt-2">
-                Compatible avec : {selectedComponent.boards.map((b) => b.toUpperCase()).join(", ")}
+                {t("wizardByComponent.compatible", { p0: selectedComponent.boards.map((b) => b.toUpperCase()).join(", ") })}
               </p>
             </div>
 
             {/* Spécifications */}
             <div class="grid md:grid-cols-2 gap-4 mb-6">
               <div class="bg-gray-50 rounded-lg p-4">
-                <div class="text-sm text-gray-600">Protocole</div>
+                <div class="text-sm text-gray-600">{t("wizardByComponent.protocol")}</div>
                 <div class="font-bold text-gray-900">
                   {selectedComponent.protocol?.toUpperCase() || "Digital"}
                 </div>
               </div>
               <div class="bg-gray-50 rounded-lg p-4">
-                <div class="text-sm text-gray-600">Tension</div>
+                <div class="text-sm text-gray-600">{t("wizardByComponent.voltage")}</div>
                 <div class="font-bold text-gray-900">
                   {selectedComponent.voltage}
                 </div>
               </div>
               <div class="bg-gray-50 rounded-lg p-4">
-                <div class="text-sm text-gray-600">Consommation</div>
+                <div class="text-sm text-gray-600">{t("wizardByComponent.power_draw")}</div>
                 <div class="font-bold text-gray-900">
                   {selectedComponent.currentMa} mA
                 </div>
               </div>
               <div class="bg-gray-50 rounded-lg p-4">
-                <div class="text-sm text-gray-600">Broches requises</div>
+                <div class="text-sm text-gray-600">{t("wizardByComponent.required_pins")}</div>
                 <div class="font-bold text-gray-900">
                   {selectedComponent.pins.count} × {selectedComponent.pins.type}
                 </div>
@@ -114,7 +115,7 @@ export function WizardByComponent({ onBack }: Props) {
               <div class="mb-6">
                 <h3 class="font-bold text-gray-900 mb-3 flex items-center gap-2">
                   <Zap class="w-5 h-5 text-yellow-500" />
-                  Câblage automatique
+                  {t("wizardByComponent.automatic_wiring")}
                 </h3>
                 {pinout.assignments.map((assignment) => (
                   <div
@@ -139,7 +140,7 @@ export function WizardByComponent({ onBack }: Props) {
             {/* Warnings */}
             {pinout.warnings.length > 0 && (
               <div class="mb-6 bg-yellow-50 border-2 border-yellow-400 rounded-lg p-4">
-                <h4 class="font-bold text-yellow-900 mb-2">⚠️ Recommandations</h4>
+                <h4 class="font-bold text-yellow-900 mb-2">{t("wizardByComponent.recommendations")}</h4>
                 {pinout.warnings.map((warning, i) => (
                   <div key={i} class="text-yellow-800 text-sm">
                     • {warning}
@@ -151,7 +152,7 @@ export function WizardByComponent({ onBack }: Props) {
             {/* Code YAML */}
             {selectedComponent.yamlTemplate && (
               <div class="mb-6">
-                <h3 class="font-bold text-gray-900 mb-3">Code ESPHome :</h3>
+                <h3 class="font-bold text-gray-900 mb-3">{t("wizardByComponent.esphome_code")}</h3>
                 <pre class="bg-gray-900 text-green-400 p-4 rounded-lg text-sm overflow-x-auto font-mono">
                   {selectedComponent.yamlTemplate.trim()}
                 </pre>
@@ -161,10 +162,10 @@ export function WizardByComponent({ onBack }: Props) {
             {/* Actions */}
             <div class="flex gap-4">
               <button class="flex-1 bg-pink-600 text-white py-4 rounded-lg hover:bg-pink-700 transition font-bold">
-                Ajouter au projet
+                {t("wizardByComponent.add_project")}
               </button>
               <button class="flex-1 bg-orange-600 text-white py-4 rounded-lg hover:bg-orange-700 transition font-bold">
-                Télécharger le schéma
+                {t("wizardByComponent.download_diagram")}
               </button>
             </div>
           </div>
@@ -182,15 +183,15 @@ export function WizardByComponent({ onBack }: Props) {
           class="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-6 transition"
         >
           <ArrowLeft class="w-5 h-5" />
-          Retour
+          {t("common.back")}
         </button>
 
         <div class="text-center mb-8">
           <h2 class="text-3xl font-bold text-gray-900 mb-4">
-            Quel composant avez-vous ?
+            {t("wizardByComponent.which_component_do_you_have")}
           </h2>
           <p class="text-gray-600">
-            Cherchez par nom, type ou fonctionnalité
+            {t("wizardByComponent.search_by_name_type_feature")}
           </p>
         </div>
 
@@ -201,7 +202,7 @@ export function WizardByComponent({ onBack }: Props) {
             type="text"
             value={searchQuery}
             onInput={(e) => setSearchQuery(e.currentTarget.value)}
-            placeholder="DHT22, BME280, relais, température..."
+            placeholder={t("wizardByComponent.dht22_bme280_relay_temperature")}
             class="w-full pl-14 pr-6 py-4 rounded-xl border-2 border-gray-300 focus:border-pink-500 focus:ring-4 focus:ring-pink-200 transition text-lg"
           />
         </div>
@@ -241,8 +242,8 @@ export function WizardByComponent({ onBack }: Props) {
 
         {filteredComponents.length === 0 && searchQuery && (
           <div class="text-center text-gray-500 mt-12">
-            <p class="text-xl">Aucun composant trouvé pour "{searchQuery}"</p>
-            <p class="mt-2">Essayez un autre terme de recherche</p>
+            <p class="text-xl">{t("wizardByComponent.no_component_found", { searchQuery })}</p>
+            <p class="mt-2">{t("wizardByComponent.try_another_search_term")}</p>
           </div>
         )}
       </div>

@@ -12,6 +12,7 @@ import {
   type SessionPayload,
   type Tile,
 } from "../lib/spaces";
+import { t } from "../i18n";
 
 type Tone = "ok" | "warn" | "bad" | "muted";
 type Accent = "teal" | "sky" | "amber" | "rose" | "lime" | "slate";
@@ -64,10 +65,10 @@ const ACCENT_CLASS: Record<Accent, string> = {
 };
 
 function roleLabel(role: Role): string {
-  if (role === "admin") return "Administration";
-  if (role === "owner") return "Responsable";
-  if (role === "staff") return "Équipe";
-  return "Visiteur";
+  if (role === "admin") return t("common.administration");
+  if (role === "owner") return t("spaces.owner");
+  if (role === "staff") return t("common.team");
+  return t("spaces.visitor");
 }
 
 function TileGlyph({ title }: { title: string }) {
@@ -140,22 +141,22 @@ export function AppTile({
 
 export function Locked({ space }: { space: "admin" | "flotte" | "projets" }) {
   const title =
-    space === "admin" ? "Espace administration" : space === "flotte" ? "Espace appareils" : "Espace projets";
+    space === "admin" ? t("spaces.admin_area") : space === "flotte" ? t("spaces.devices_area") : t("spaces.projects_area");
   const detail =
     space === "admin"
-      ? "Réservé au compte plateforme."
-      : "Connectez-vous avec un compte équipe pour continuer.";
+      ? t("spaces.platform_account_only")
+      : t("spaces.sign_team_account_continue");
   return (
     <div class="surface p-6">
       <p class="page-kicker">{title}</p>
-      <h2 class="mt-1 font-display text-3xl font-bold">Accès réservé</h2>
+      <h2 class="mt-1 font-display text-3xl font-bold">{t("spaces.restricted_access")}</h2>
       <p class="mt-2 max-w-xl text-base-content/70">{detail}</p>
       <div class="mt-5 flex flex-wrap gap-2">
         <a class="btn btn-primary min-h-12 rounded-2xl px-5" href="/accueil">
-          Accueil
+          {t("common.home")}
         </a>
         <a class="btn btn-ghost min-h-12 rounded-2xl" href="/connexion">
-          Se connecter
+          {t("common.sign")}
         </a>
       </div>
     </div>
@@ -220,7 +221,7 @@ export function HomeSpaces() {
           }
         }
       } catch (err) {
-        if (!stopped) setError(err instanceof Error ? err.message : "Session injoignable.");
+        if (!stopped) setError(err instanceof Error ? err.message : t("spaces.session_unreachable"));
       } finally {
         if (!stopped) setLoading(false);
       }
@@ -231,24 +232,24 @@ export function HomeSpaces() {
     };
   }, []);
 
-  if (loading) return <Loading label="Ouverture des espaces…" />;
+  if (loading) return <Loading label={t("spaces.opening_spaces")} />;
 
   const role = roleOf(session);
 
   function statusOf(tile: Tile): { status: string; tone: Tone; locked: boolean } {
     const space = tile.href === "/admin" ? "admin" : tile.href === "/prod" || tile.href === "/lab" ? "projets" : "flotte";
     const locked = !canEnter(role, space);
-    if (locked) return { status: "Réservé", tone: "muted", locked: true };
+    if (locked) return { status: t("spaces.restricted"), tone: "muted", locked: true };
     if (tile.href === "/appareils" && stats) {
-      if (stats.alerting > 0) return { status: `${stats.alerting} alerte${stats.alerting > 1 ? "s" : ""}`, tone: "warn", locked: false };
-      if (stats.total === 0) return { status: "Aucun appareil", tone: "muted", locked: false };
+      if (stats.alerting > 0) return { status: t("spaces.text", { alerting: stats.alerting, p1: stats.alerting > 1 ? "s" : "" }), tone: "warn", locked: false };
+      if (stats.total === 0) return { status: t("spaces.no_devices"), tone: "muted", locked: false };
       return {
-        status: `${stats.online}/${stats.total} en ligne`,
+        status: t("spaces.online", { online: stats.online, total: stats.total }),
         tone: stats.online > 0 ? "ok" : "warn",
         locked: false,
       };
     }
-    if (tile.href === "/admin") return { status: "Plateforme", tone: "ok", locked: false };
+    if (tile.href === "/admin") return { status: t("common.platform"), tone: "ok", locked: false };
     return { status: tile.hint, tone: "ok", locked: false };
   }
 
@@ -257,7 +258,7 @@ export function HomeSpaces() {
       <Banner message={error} />
       <p class="text-sm text-base-content/65">
         {roleLabel(role)}
-        {session?.user ? ` · ${session.user.name}` : " — connectez-vous pour démarrer."}
+        {session?.user ? ` · ${session.user.name}` : t("spaces.sign_get_started")}
       </p>
 
       {session?.user && canEnter(role, "flotte") ? (
@@ -266,13 +267,13 @@ export function HomeSpaces() {
           class="surface flex items-center justify-between gap-4 p-5 transition hover:border-primary/40"
         >
           <div>
-            <p class="page-kicker">Action principale</p>
-            <p class="font-display text-2xl font-bold">Ajouter un ESP</p>
+            <p class="page-kicker">{t("spaces.main_action")}</p>
+            <p class="font-display text-2xl font-bold">{t("spaces.add_esp")}</p>
             <p class="mt-1 text-sm text-base-content/65">
-              Wizard guidé : carte → usage → câblage → flash USB.
+              {t("spaces.guided_wizard_board_use_wiring")}
             </p>
           </div>
-          <span class="btn btn-primary min-h-12 shrink-0 rounded-2xl px-5">Commencer</span>
+          <span class="btn btn-primary min-h-12 shrink-0 rounded-2xl px-5">{t("spaces.get_started")}</span>
         </a>
       ) : null}
 
@@ -293,10 +294,10 @@ export function HomeSpaces() {
       {!session?.user ? (
         <div class="flex flex-wrap gap-2">
           <a class="btn btn-primary min-h-12 rounded-2xl px-5" href="/connexion">
-            Se connecter
+            {t("common.sign")}
           </a>
           <a class="btn btn-ghost min-h-12 rounded-2xl" href="/demarrage">
-            Premier démarrage
+            {t("spaces.first_launch")}
           </a>
         </div>
       ) : null}

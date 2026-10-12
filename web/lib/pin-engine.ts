@@ -4,6 +4,7 @@
  */
 import type { EsphomeModel } from "./esphome-model";
 import { usedGpios } from "./esphome-model";
+import { t } from "../i18n";
 
 export type PinRole = "output" | "input" | "analog" | "pwm" | "sda" | "scl" | "uart_tx" | "uart_rx" | "onewire" | "spi_clk" | "spi_mosi" | "spi_miso" | "cs" | "any";
 
@@ -87,13 +88,13 @@ export function chipOf(model: Pick<EsphomeModel, "platform" | "variant"> | null 
 /** Avertissements en français pour une broche et un rôle. */
 export function pinWarnings(chip: ChipProfile, gpio: number, role: PinRole = "any"): string[] {
   const w: string[] = [];
-  if (chip.flash.includes(gpio)) w.push("réservée à la mémoire flash : ne pas utiliser");
-  if (chip.uart0.includes(gpio)) w.push("UART0 (logs et flash USB)");
-  if (chip.strapping.includes(gpio)) w.push("broche de démarrage (strapping) : l'état au boot compte");
-  if (chip.inputOnly.includes(gpio) && !["input", "analog", "uart_rx", "spi_miso"].includes(role)) w.push("entrée seule (pas de sortie ni de pull-up interne)");
-  if (role === "analog" && !chip.adc1.includes(gpio)) w.push(chip.adc2.includes(gpio) ? "ADC2 : inutilisable quand le Wi-Fi est actif" : "pas d'entrée analogique");
-  if (role === "pwm" && chip.noPwm?.includes(gpio)) w.push("pas de PWM sur cette broche");
-  if (chip.id === "ESP8266" && gpio === 17 && role !== "analog") w.push("A0 : entrée analogique uniquement");
+  if (chip.flash.includes(gpio)) w.push(t("pinEngine.reserved_flash_memory_don_t"));
+  if (chip.uart0.includes(gpio)) w.push(t("pinEngine.uart0_logs_usb_flashing"));
+  if (chip.strapping.includes(gpio)) w.push(t("pinEngine.boot_strapping_pin_its_state"));
+  if (chip.inputOnly.includes(gpio) && !["input", "analog", "uart_rx", "spi_miso"].includes(role)) w.push(t("pinEngine.input_only_no_output_no"));
+  if (role === "analog" && !chip.adc1.includes(gpio)) w.push(chip.adc2.includes(gpio) ? t("pinEngine.adc2_unusable_while_wi_fi") : t("pinEngine.no_analog_input"));
+  if (role === "pwm" && chip.noPwm?.includes(gpio)) w.push(t("pinEngine.no_pwm_pin"));
+  if (chip.id === "ESP8266" && gpio === 17 && role !== "analog") w.push(t("pinEngine.a0_analog_input_only"));
   return w;
 }
 

@@ -1,3 +1,4 @@
+import { t, formatFixed } from "../i18n";
 /**
  * Progression structurée d'une compilation ESPHome (ESP-IDF natif ou PlatformIO), à partir de la
  * sortie brute : phases, pourcentage global pondéré et monotone, détail courant, temps restant,
@@ -15,14 +16,14 @@ export interface PhaseDef {
 
 /** Ordre réel d'ESPHome : la génération du code précède la préparation de la toolchain. */
 export const COMPILE_PHASES: PhaseDef[] = [
-  { id: "config", label: "Lecture et validation de la config", weight: 3 },
-  { id: "external", label: "Composants externes", weight: 2 },
-  { id: "codegen", label: "Génération du code", weight: 3 },
-  { id: "toolchain", label: "Préparation des outils", weight: 17 },
-  { id: "compile", label: "Compilation C++", weight: 60 },
-  { id: "link", label: "Édition des liens", weight: 7 },
-  { id: "firmware", label: "Création du firmware", weight: 8 },
-  { id: "done", label: "Terminé", weight: 0 },
+  { id: "config", label: t("buildProgress.reading_validating_config"), weight: 3 },
+  { id: "external", label: t("buildProgress.external_components"), weight: 2 },
+  { id: "codegen", label: t("buildProgress.code_generation"), weight: 3 },
+  { id: "toolchain", label: t("buildProgress.preparing_tools"), weight: 17 },
+  { id: "compile", label: t("buildProgress.c_compilation"), weight: 60 },
+  { id: "link", label: t("buildProgress.linking"), weight: 7 },
+  { id: "firmware", label: t("buildProgress.creating_firmware"), weight: 8 },
+  { id: "done", label: t("common.done"), weight: 0 },
 ];
 
 export interface MemoryUse {
@@ -95,7 +96,7 @@ export function cleanBuildLog(raw: string, maxLines = 600): string[] {
       const kind = progressKind(line);
       if (kind === "pio") {
         pioCount += 1;
-        line = `${line}  (${pioCount} fichier${pioCount > 1 ? "s" : ""})`;
+        line = `${line}  (${t("buildProgress.files_count", { n: pioCount })})`;
       }
       if (kind && kind === lastKind && out.length) out[out.length - 1] = line;
       else out.push(line);
@@ -229,9 +230,9 @@ export function analyzeBuildLog(raw: string, options: AnalyzeOptions = {}): Anal
   let phaseProgress = 0;
   let detail = "";
   let download: Analysis["download"] = null;
-  if (phase === "config") detail = "Lecture du YAML et validation des composants";
-  if (phase === "external") detail = "Composants maison embarqués";
-  if (phase === "codegen") detail = "Génération du code C++";
+  if (phase === "config") detail = t("buildProgress.reading_yaml_validating_components");
+  if (phase === "external") detail = t("buildProgress.bundled_custom_components");
+  if (phase === "codegen") detail = t("buildProgress.generating_c_code");
   if (phase === "toolchain") {
     let step = 0;
     TOOLCHAIN_STEPS.forEach((re, i) => {
@@ -248,32 +249,32 @@ export function analyzeBuildLog(raw: string, options: AnalyzeOptions = {}): Anal
     const downloading = /^(Downloading|Unpacking)/.test(lastLine) || /Installing|Downloading/.test(lastLine);
     if (name && downloading) {
       download = { name, percent: pct ? Number(pct[1]) : null };
-      detail = `Téléchargement ${name}${download.percent != null ? ` — ${download.percent} %` : ""}`;
-    } else if (/cmake|-- /.test(lastLine)) detail = "Configuration du projet (CMake)";
-    else if (/Checking ESP-IDF|Processing/.test(lastLine)) detail = "Vérification des outils en cache";
-    else detail = name ? `Préparation : ${name}` : "Préparation des outils";
+      detail = t("buildProgress.downloading", { name, p1: download.percent != null ? ` — ${download.percent} %` : "" });
+    } else if (/cmake|-- /.test(lastLine)) detail = t("buildProgress.configuring_project_cmake");
+    else if (/Checking ESP-IDF|Processing/.test(lastLine)) detail = t("buildProgress.checking_cached_tools");
+    else detail = name ? t("buildProgress.preparing", { name }) : t("buildProgress.preparing_tools");
   }
   if (phase === "compile" && files) {
     phaseProgress = Math.min(files.estimated ? 0.97 : 1, files.done / Math.max(1, files.total));
     // eslint-disable-next-line no-control-regex
     const current = [...plain.matchAll(/(?:\[\d+\/\d+\] Building \w+ object |^Compiling \.(?:pio|pioenvs)\/)([^\s\u001b]+)(?=[\u001b\r\n])/gm)].pop();
     const file = current ? current[1].split("/").pop()!.replace(/\.(obj|o)$/, "") : "";
-    detail = `Compilation ${files.done}/${files.estimated ? "~" : ""}${files.total} fichiers${file ? ` · ${file}` : ""}`;
+    detail = t("buildProgress.compiling_files", { done: files.done, total: `${files.estimated ? "~" : ""}${files.total}`, file: file ? ` · ${file}` : "" });
   }
   if (phase === "link") {
     phaseProgress = 0.5;
-    detail = "Édition des liens du firmware";
+    detail = t("buildProgress.linking_firmware");
   }
   const ram = memory(text, "RAM");
   const flash = memory(text, "Flash");
   if (phase === "firmware") {
     const marks = [ram, flash, /Creating factory\.bin|Building .*firmware\.bin/.test(text), /Created: .*ota\.bin|firmware\.bin\b.*created/i.test(text)];
     phaseProgress = marks.filter(Boolean).length / marks.length;
-    detail = flash ? `Firmware : ${(flash.used / 1024).toFixed(0)} Ko (${flash.percent} % de la flash)` : "Création de l’image du firmware";
+    detail = flash ? t("buildProgress.firmware_kb_flash", { p0: formatFixed(flash.used / 1024, 0), percent: flash.percent }) : t("buildProgress.creating_firmware_image");
   }
   if (phase === "done") {
     phaseProgress = 1;
-    detail = flash ? `Firmware prêt : ${(flash.used / 1024).toFixed(0)} Ko` : "Firmware prêt";
+    detail = flash ? t("buildProgress.firmware_ready_kb", { p0: formatFixed(flash.used / 1024, 0) }) : t("buildProgress.firmware_ready");
   }
 
   return {
@@ -372,13 +373,13 @@ export class BuildTracker {
 // ---------------------------------------------------------------- flash USB / OTA
 
 export const FLASH_PHASES: PhaseDef[] = [
-  { id: "connect", label: "Connexion", weight: 10 },
-  { id: "erase", label: "Effacement", weight: 10 },
-  { id: "write", label: "Écriture", weight: 60 },
-  { id: "verify", label: "Vérification", weight: 8 },
-  { id: "reboot", label: "Redémarrage", weight: 4 },
-  { id: "online", label: "En ligne", weight: 8 },
-  { id: "done", label: "Terminé", weight: 0 },
+  { id: "connect", label: t("buildProgress.connecting"), weight: 10 },
+  { id: "erase", label: t("buildProgress.erasing"), weight: 10 },
+  { id: "write", label: t("buildProgress.writing"), weight: 60 },
+  { id: "verify", label: t("buildProgress.verifying"), weight: 8 },
+  { id: "reboot", label: t("buildProgress.rebooting"), weight: 4 },
+  { id: "online", label: t("common.online"), weight: 8 },
+  { id: "done", label: t("common.done"), weight: 0 },
 ];
 
 export function formatDuration(sec: number | null | undefined): string {

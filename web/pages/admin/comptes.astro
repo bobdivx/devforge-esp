@@ -3,10 +3,6 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import { UsersAdmin } from "../../islands/UsersAdmin";
 ---
 
-<BaseLayout
-  title="Comptes"
-  kicker="Administration"
-  lede="Utilisateurs de la plateforme."
->
+<BaseLayout titleKey="pages.accounts.title" kickerKey="pages.admin.kicker" ledeKey="pages.accounts.lede">
   <UsersAdmin client:load />
 </BaseLayout>

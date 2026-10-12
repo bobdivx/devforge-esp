@@ -14,6 +14,7 @@ import { getComponentShape } from "../lib/component-shapes";
 import type { EsphomeModel } from "../lib/esphome-model";
 import { genericPads, schemaFromModel, type SchemaGraph, type SchemaModule, type SchemaPin } from "../lib/schema-model";
 import { pinWarnings, chipOf } from "../lib/pin-engine";
+import { t } from "../i18n";
 
 const FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
 const KIND_LABEL: Record<SchemaModule["kind"], string> = {
@@ -21,23 +22,23 @@ const KIND_LABEL: Record<SchemaModule["kind"], string> = {
   uart: "UART",
   spi: "SPI",
   one_wire: "1-Wire",
-  gpio_in: "Entrée GPIO",
-  relay: "Relais",
-  analog: "Analogique",
+  gpio_in: t("interactiveBoardV3.gpio_input"),
+  relay: t("interactiveBoardV3.relay"),
+  analog: t("interactiveBoardV3.analog"),
   pwm: "PWM",
-  led_strip: "LED adressables",
+  led_strip: t("interactiveBoardV3.addressable_leds"),
   i2s: "I²S",
   generic: "GPIO",
 };
 const DOMAIN_FR: Record<string, string> = {
   sensor: "capteur",
-  binary_sensor: "capteur binaire",
+  binary_sensor: t("interactiveBoardV3.binary_sensor"),
   switch: "interrupteur",
-  light: "lumière",
+  light: t("interactiveBoardV3.light"),
   output: "sortie",
   fan: "ventilateur",
   cover: "volet",
-  display: "écran",
+  display: t("interactiveBoardV3.display"),
   button: "bouton",
   number: "nombre",
   select: "choix",
@@ -134,7 +135,7 @@ function layoutDesktop(g: SchemaGraph, extra: number[] = []): Layout {
     }
   }
   const viewH = Math.max(boardY + boardH + 40, ...placed.map((m) => m.y + m.h + 30));
-  return { pads, boardTitle: variant?.title || `${g.chipLabel} · broches utilisées`, boardX, boardY, boardW, boardH, padY, padX, modules: placed, viewW, viewH };
+  return { pads, boardTitle: variant?.title || t("interactiveBoardV3.pins_use", { chipLabel: g.chipLabel }), boardX, boardY, boardW, boardH, padY, padX, modules: placed, viewW, viewH };
 }
 
 function pinPoint(m: Layout["modules"][number], i: number) {
@@ -238,7 +239,7 @@ function DesktopSchema({ g, hover, setHover, showPower, activity, probed = [] }:
   }
   let under = 0;
   return (
-    <svg class="board-stage__svg schema-v3" viewBox={`0 0 ${L.viewW} ${L.viewH}`} style={{ width: `${L.viewW}px`, maxWidth: "none" }} role="img" aria-label={`Schéma de câblage ${L.boardTitle}`}>
+    <svg class="board-stage__svg schema-v3" viewBox={`0 0 ${L.viewW} ${L.viewH}`} style={{ width: `${L.viewW}px`, maxWidth: "none" }} role="img" aria-label={t("interactiveBoardV3.wiring_diagram", { boardTitle: L.boardTitle })}>
       {/* Carte */}
       <rect x={L.boardX} y={L.boardY} width={L.boardW} height={L.boardH} rx="10" fill="#14171c" stroke="#2c323c" stroke-width="2" />
       <rect x={L.boardX + 40} y={L.boardY + 14} width={L.boardW - 80} height="36" rx="3" fill="#8b9098" />
@@ -381,7 +382,7 @@ function DesktopSchema({ g, hover, setHover, showPower, activity, probed = [] }:
               <g>
                 <rect x={m.x + 12} y={m.y + m.h - 26} width="186" height="18" rx="4" fill="#fef3c7" stroke="#b45309" />
                 <text x={m.x + 105} y={m.y + m.h - 13} text-anchor="middle" fill="#92400e" font-size="12" font-family={FONT} font-weight="700">
-                  pull-up 4,7 kΩ DATA↔VCC
+                  {t("interactiveBoardV3.4_7_k_pull_up_2")}
                 </text>
               </g>
             ) : null}
@@ -399,12 +400,12 @@ function MobileSchema({ g }: { g: SchemaGraph }) {
   return (
     <div class="flex flex-col gap-3">
       <p class="text-sm font-semibold">
-        {variant?.title || g.chipLabel} · {g.gpios.length} broche{g.gpios.length > 1 ? "s" : ""} utilisée{g.gpios.length > 1 ? "s" : ""}
+        {t("interactiveBoardV3.use", { p0: variant?.title || g.chipLabel, length: g.gpios.length, p2: g.gpios.length > 1 ? "s" : "", p3: g.gpios.length > 1 ? "s" : "" })}
       </p>
       {g.modules.map((m) => {
         const h = 64 + m.pins.length * 30;
         return (
-          <svg key={m.id} class="board-stage__svg" viewBox={`0 0 360 ${h}`} role="img" aria-label={`Câblage ${m.title}`}>
+          <svg key={m.id} class="board-stage__svg" viewBox={`0 0 360 ${h}`} role="img" aria-label={t("interactiveBoardV3.wiring", { title: m.title })}>
             <rect x="0.5" y="0.5" width="359" height={h - 1} rx="12" fill="#fff" stroke="#cbd5e1" />
             <text x="14" y="24" fill="#0f172a" font-size="16" font-weight="700" font-family="DM Sans, sans-serif">
               {m.title.slice(0, 26)}
@@ -437,7 +438,7 @@ function MobileSchema({ g }: { g: SchemaGraph }) {
             })}
             {m.pullup ? (
               <text x="206" y={h - 8} text-anchor="middle" fill="#92400e" font-size="12" font-family={FONT} font-weight="700">
-                pull-up 4,7 kΩ DATA ↔ VCC
+                {t("interactiveBoardV3.4_7_k_pull_up")}
               </text>
             ) : null}
           </svg>
@@ -461,20 +462,19 @@ export function InteractiveBoardV3({ model, mobileView, activity, probed }: { mo
   }, []);
   const mobile = mobileView ?? narrow;
   if (!g.modules.length) {
-    return <p class="rounded-2xl bg-base-200 p-4 text-sm">Aucun périphérique câblé dans le YAML (seulement la carte {g.chipLabel}).</p>;
+    return <p class="rounded-2xl bg-base-200 p-4 text-sm">{t("interactiveBoardV3.no_peripherals_wired_yaml_just", { chipLabel: g.chipLabel })}</p>;
   }
   return (
     <div class="board-stage" data-testid="schema-v3">
       {mobile ? null : (
         <label class="mb-2 flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
           <input type="checkbox" class="toggle toggle-sm toggle-primary" checked={showPower} onChange={() => setShowPower(!showPower)} />
-          Afficher l’alimentation
+          {t("interactiveBoardV3.show_power_wiring")}
         </label>
       )}
       {mobile ? <MobileSchema g={g} /> : <DesktopSchema g={g} hover={hover} setHover={setHover} showPower={showPower} activity={activity} probed={probed} />}
       <p class="board-stage__hint">
-        {g.modules.length} module{g.modules.length > 1 ? "s" : ""} · {g.buses.map((b) => b.label).join(" · ") || "GPIO directs"} — schéma dérivé du YAML ESPHome
-        {mobile ? "" : " (survolez un fil ou une broche)"}.
+        {t("interactiveBoardV3.diagram_derived_from_esphome_yaml", { length: g.modules.length, p1: g.modules.length > 1 ? "s" : "", p2: g.buses.map((b) => b.label).join(" · ") || "GPIO directs", p3: mobile ? "" : t("interactiveBoardV3.hover_wire_pin") })}
       </p>
     </div>
   );

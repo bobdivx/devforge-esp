@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 /**
  * Catalogue enrichi des composants ESP compatibles
  * Avec détection de conflits de broches et suggestions automatiques
@@ -39,7 +40,7 @@ export const COMPONENTS_CATALOG: ComponentTemplate[] = [
     id: "dht22",
     name: "DHT22",
     category: "sensor",
-    description: "Capteur de température et humidité précis (-40 à 80°C)",
+    description: t("espComponentsCatalog.accurate_temperature_humidity_sensor_40"),
     icon: "🌡️",
     pins: { type: "digital", count: 1 },
     protocol: "digital",
@@ -65,7 +66,7 @@ sensor:
     id: "ds18b20",
     name: "DS18B20",
     category: "sensor",
-    description: "Sonde de température étanche 1-Wire (-55 à 125°C)",
+    description: t("espComponentsCatalog.waterproof_1_wire_temperature_probe"),
     icon: "🌡️",
     pins: { type: "1-wire", count: 1 },
     protocol: "1-wire",
@@ -89,7 +90,7 @@ sensor:
     id: "bme280",
     name: "BME280",
     category: "sensor",
-    description: "Capteur environnemental I2C : température, humidité, pression",
+    description: t("espComponentsCatalog.i2c_environmental_sensor_temperature_hum"),
     icon: "🌦️",
     pins: { type: "i2c", count: 2, specific: [21, 22] }, // SDA=21, SCL=22 sur ESP32
     protocol: "i2c",
@@ -121,7 +122,7 @@ sensor:
     id: "scd40",
     name: "SCD40",
     category: "sensor",
-    description: "Capteur CO2, température et humidité I2C (Sensirion)",
+    description: t("espComponentsCatalog.i2c_co2_temperature_humidity_sensor"),
     icon: "💨",
     pins: { type: "i2c", count: 2, specific: [21, 22] },
     protocol: "i2c",
@@ -152,7 +153,7 @@ sensor:
     id: "hlk-ld2451",
     name: "HI-LINK LD2451",
     category: "sensor",
-    description: "Radar 24 GHz véhicules : distance, angle et vitesse (jusqu’à 5 cibles mobiles), UART 115200 bauds",
+    description: t("espComponentsCatalog.24_ghz_vehicle_radar_distance"),
     icon: "📡",
     pins: { type: "uart", count: 2, specific: [16, 17] }, // RX=GPIO16, TX=GPIO17
     protocol: "uart",
@@ -192,7 +193,7 @@ sensor:
       speed:
         name: "Radar - Vitesse"
 `,
-    arduinoLibrary: "LD2451 (inclus dans firmware DevForge)",
+    arduinoLibrary: t("espComponentsCatalog.ld2451_bundled_devforge_firmware"),
     datasheet: "https://drive.google.com/file/d/1CYgZTaL4ab7rtGJjfAFKnTUZW3EpU28J",
   },
   
@@ -200,7 +201,7 @@ sensor:
     id: "hlk-ld2450",
     name: "HI-LINK LD2450",
     category: "sensor",
-    description: "Radar de présence 24GHz multi-cibles avec tracking 3D (ancienne version)",
+    description: t("espComponentsCatalog.24ghz_multi_target_presence_radar"),
     icon: "📡",
     pins: { type: "uart", count: 2 },
     protocol: "uart",
@@ -228,7 +229,7 @@ sensor:
     id: "pir-hc-sr501",
     name: "PIR HC-SR501",
     category: "sensor",
-    description: "Détecteur de mouvement infrarouge passif",
+    description: t("espComponentsCatalog.passive_infrared_motion_detector"),
     icon: "👁️",
     pins: { type: "digital", count: 1 },
     protocol: "digital",
@@ -249,9 +250,9 @@ binary_sensor:
   // === ACTIONNEURS ===
   {
     id: "relay-1ch",
-    name: "Relais 1 canal",
+    name: t("espComponentsCatalog.1_channel_relay"),
     category: "actuator",
-    description: "Relais 5V pour contrôle ON/OFF (lampe, pompe, etc.)",
+    description: t("espComponentsCatalog.5v_relay_off_control_lamp"),
     icon: "🔌",
     pins: { type: "digital", count: 1 },
     protocol: "digital",
@@ -273,7 +274,7 @@ switch:
     id: "servo-sg90",
     name: "Servo SG90",
     category: "actuator",
-    description: "Servo-moteur 180° pour actionnement mécanique",
+    description: t("espComponentsCatalog.180_servo_motor_mechanical_actuation"),
     icon: "⚙️",
     pins: { type: "pwm", count: 1 },
     protocol: "pwm",
@@ -299,7 +300,7 @@ output:
     id: "led-ws2812",
     name: "LED WS2812B",
     category: "actuator",
-    description: "LED RGB adressable (NeoPixel)",
+    description: t("espComponentsCatalog.addressable_rgb_led_neopixel"),
     icon: "💡",
     pins: { type: "digital", count: 1 },
     protocol: "digital",
@@ -321,9 +322,9 @@ light:
   // === AFFICHAGES ===
   {
     id: "oled-ssd1306",
-    name: "Écran OLED SSD1306",
+    name: t("espComponentsCatalog.ssd1306_oled_display"),
     category: "display",
-    description: "Afficheur OLED I2C 128x64 monochrome",
+    description: t("espComponentsCatalog.128x64_monochrome_i2c_oled_display"),
     icon: "📺",
     pins: { type: "i2c", count: 2, specific: [21, 22] },
     protocol: "i2c",
@@ -351,7 +352,7 @@ display:
     id: "rfid-rc522",
     name: "RFID RC522",
     category: "communication",
-    description: "Lecteur RFID/NFC 13.56MHz",
+    description: t("espComponentsCatalog.13_56mhz_rfid_nfc_reader"),
     icon: "💳",
     pins: { type: "spi", count: 4 },
     protocol: "spi",
@@ -380,7 +381,7 @@ binary_sensor:
     id: "hx711",
     name: "HX711 Load Cell",
     category: "sensor",
-    description: "Capteur de poids / balance avec cellule de charge",
+    description: t("espComponentsCatalog.weight_scale_sensor_load_cell"),
     icon: "⚖️",
     pins: { type: "digital", count: 2 }, // DT + SCK
     protocol: "digital",

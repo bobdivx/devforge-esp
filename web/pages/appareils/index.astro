@@ -3,10 +3,6 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import { FleetModern } from "../../islands/FleetModern";
 ---
 
-<BaseLayout
-  title="Appareils"
-  kicker="Appareils"
-  lede="Une carte est en ligne si elle a publié sur le courtier MQTT ou envoyé son heartbeat HTTPS (YAML ESPHome généré ici) depuis moins de 2 min. Son adresse IP s’affiche dès qu’elle la remonte."
->
+<BaseLayout titleKey="pages.devices.title" kickerKey="pages.devices.kicker" ledeKey="pages.devices.lede">
   <FleetModern client:load />
 </BaseLayout>

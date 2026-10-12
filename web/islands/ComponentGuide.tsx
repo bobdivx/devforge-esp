@@ -32,6 +32,7 @@ import { InteractiveBoardV3 } from "./InteractiveBoardV3";
 import { generateEsphomeYaml } from "../lib/esphome-yaml";
 import { parseEsphomeYaml } from "../lib/esphome-model";
 import { schemaFromModel } from "../lib/schema-model";
+import { t } from "../i18n";
 
 const ROLE_COLOR = WIRE_COLORS;
 
@@ -216,7 +217,7 @@ export function ComponentWiringSchema({
 }) {
   const family = familyOf(board);
   const text = useMemo(
-    () => yaml || generateEsphomeYaml({ name: "Schéma", deviceKey: "schema", board: family, componentIds, pins }),
+    () => yaml || generateEsphomeYaml({ name: t("common.wiring"), deviceKey: "schema", board: family, componentIds, pins }),
     [yaml, family, componentIds.join(","), JSON.stringify(pins || {})],
   );
   const model = useMemo(() => parseEsphomeYaml(text), [text]);
@@ -226,14 +227,14 @@ export function ComponentWiringSchema({
       <InteractiveBoardV3 model={model} />
       {graph.modules.length ? (
         <details class="mt-4 overflow-x-auto">
-          <summary class="cursor-pointer text-sm font-semibold">Tableau des connexions ({graph.modules.reduce((n, m) => n + m.pins.length, 0)} fils)</summary>
+          <summary class="cursor-pointer text-sm font-semibold">{t("componentGuide.connection_table_wires", { p0: graph.modules.reduce((n, m) => n + m.pins.length, 0) })}</summary>
           <table class="table table-sm">
             <thead>
               <tr>
                 <th>Module</th>
-                <th>Broche module</th>
-                <th>Rôle</th>
-                <th>Côté ESP</th>
+                <th>{t("componentGuide.module_pin")}</th>
+                <th>{t("common.role")}</th>
+                <th>{t("componentGuide.esp_side")}</th>
               </tr>
             </thead>
             <tbody>
@@ -287,8 +288,8 @@ export function ComponentPicker({
   }
 
   const chips: { id: ComponentCategory | "all" | "popular"; title: string }[] = [
-    { id: "popular", title: "Populaires" },
-    { id: "all", title: "Tous" },
+    { id: "popular", title: t("componentGuide.popular") },
+    { id: "all", title: t("common.all") },
     ...COMPONENT_CATEGORIES.filter((c) => !hideInfra || (c.id !== "bus" && c.id !== "network")).map((c) => ({ id: c.id, title: c.title })),
   ];
 
@@ -311,14 +312,14 @@ export function ComponentPicker({
         <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-base-content/45" aria-hidden="true" />
         <input
           class="input input-bordered min-h-11 w-full rounded-2xl bg-base-100 pl-10"
-          placeholder="Rechercher un composant (DS18B20, BME280…)"
+          placeholder={t("componentGuide.search_component_ds18b20_bme280")}
           value={query}
           onInput={(e) => setQuery((e.currentTarget as HTMLInputElement).value)}
         />
       </label>
 
       <p class="text-sm text-base-content/65">
-        Choisissez vos modules — le guide affiche ensuite le schéma de câblage. Référence complète :{" "}
+        {t("componentGuide.pick_your_modules_guide_then")}{" "}
         <a class="link link-primary inline-flex items-center gap-1" href={ESPHOME_COMPONENTS_INDEX} target="_blank" rel="noreferrer">
           esphome.io/components <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
         </a>
@@ -347,7 +348,7 @@ export function ComponentPicker({
                 <p class="text-sm text-base-content/75">{item.summary}</p>
               </div>
               <span class={`quick-btn ${active ? "quick-btn-primary" : "quick-btn-ghost"}`}>
-                {active ? "Sélectionné" : "Ajouter"}
+                {active ? t("common.selected") : t("common.add")}
               </span>
             </button>
           );
@@ -356,13 +357,13 @@ export function ComponentPicker({
 
       {!list.length ? (
         <p class="rounded-2xl bg-base-200/80 px-4 py-6 text-center text-sm text-base-content/65">
-          Aucun composant pour cette recherche. Essayez « dallas », « i2c » ou « relais ».
+          {t("componentGuide.no_component_matches_try_dallas")}
         </p>
       ) : null}
 
       {selected.length ? (
         <div class="surface flex flex-col gap-2 p-4">
-          <p class="font-medium">Sélection ({selected.length})</p>
+          <p class="font-medium">{t("common.selection", { length: selected.length })}</p>
           <div class="flex flex-wrap gap-2">
             {selected.map((id) => {
               const c = componentById(id);
@@ -410,7 +411,7 @@ export function WiringGuide({
                   <p class="text-sm text-base-content/65">{c.summary}</p>
                 </div>
                 <a class="btn btn-ghost btn-sm min-h-10 gap-1 rounded-xl" href={c.docsUrl} target="_blank" rel="noreferrer">
-                  Doc ESPHome <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
+                  {t("componentGuide.esphome_docs")} <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
               </div>
               {c.wires.length ? (
@@ -428,13 +429,13 @@ export function WiringGuide({
                   })}
                 </ul>
               ) : (
-                <p class="mt-2 text-sm text-base-content/65">Pas de câblage GPIO — réglage logiciel uniquement.</p>
+                <p class="mt-2 text-sm text-base-content/65">{t("componentGuide.no_gpio_wiring_software_setting")}</p>
               )}
             </section>
           ))}
         </div>
       ) : (
-        <p class="text-sm text-base-content/65">Aucun composant : vous pouvez flasher un nœud générique (heartbeat / MQTT).</p>
+        <p class="text-sm text-base-content/65">{t("componentGuide.no_component_you_can_flash")}</p>
       )}
 
       {tips.length ? (
@@ -480,7 +481,7 @@ export function ComponentsCatalog() {
           ))}
         </select>
         <a class="btn btn-outline min-h-11 rounded-2xl" href="/appareils/flash">
-          Continuer vers le flash
+          {t("componentGuide.continue_flashing")}
         </a>
       </div>
 
@@ -488,7 +489,7 @@ export function ComponentsCatalog() {
       <WiringGuide board={board} boardId={boardId} componentIds={selected} />
 
       <p class="text-xs text-base-content/55">
-        Catalogue DevForgeESP ({ESP_COMPONENTS.length} modules guidés). Les fiches détaillées restent sur{" "}
+        {t("componentGuide.devforgeesp_catalog_guided_modules_detai", { length: ESP_COMPONENTS.length })}{" "}
         <a class="link" href={ESPHOME_COMPONENTS_INDEX} target="_blank" rel="noreferrer">
           ESPHome Components
         </a>

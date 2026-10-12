@@ -2,6 +2,7 @@
 import { Check, Copy, ExternalLink, Eye, EyeOff, Home, KeyRound, Loader2 } from "lucide-preact";
 import { useEffect, useState } from "preact/hooks";
 import { apiJson } from "../lib/spaces";
+import { t } from "../i18n";
 
 interface HaEntry {
   entryId: string;
@@ -33,7 +34,7 @@ interface KeyReveal {
 
 function entitiesText(n: number | null | undefined) {
   if (n == null) return "";
-  return `${n} entité${n > 1 ? "s" : ""}`;
+  return t("homeAssistantPanel.text", { n, p1: n > 1 ? "s" : "" });
 }
 
 /**
@@ -59,7 +60,7 @@ export function HomeAssistantPanel({ deviceId, deviceName, compact = false }: { 
     let alive = true;
     apiJson<HaStatus>(`${base}/home-assistant`, { cache: "no-store" })
       .then((s) => alive && setStatus(s))
-      .catch((e) => alive && setStatusError(e instanceof Error ? e.message : "Home Assistant indisponible."));
+      .catch((e) => alive && setStatusError(e instanceof Error ? e.message : t("homeAssistantPanel.home_assistant_unavailable")));
     return () => {
       alive = false;
     };
@@ -77,14 +78,14 @@ export function HomeAssistantPanel({ deviceId, deviceName, compact = false }: { 
       setResult(out);
       setStatus((s) => ({ ...(s || { configured: true }), entry: out.entry, discovery: null }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Ajout impossible.");
+      setError(e instanceof Error ? e.message : t("homeAssistantPanel.couldn_t_add"));
     } finally {
       setBusy(false);
     }
   }
 
   async function revealKey() {
-    if (!window.confirm("Afficher la clé de chiffrement de l’API native ? Elle donne le contrôle complet de l’appareil : ne la partagez pas.")) return;
+    if (!window.confirm(t("homeAssistantPanel.show_native_api_encryption_key"))) return;
     setKeyBusy(true);
     setKeyError("");
     try {
@@ -92,7 +93,7 @@ export function HomeAssistantPanel({ deviceId, deviceName, compact = false }: { 
       setReveal(out);
       setShown(true);
     } catch (e) {
-      setKeyError(e instanceof Error ? e.message : "Clé indisponible.");
+      setKeyError(e instanceof Error ? e.message : t("homeAssistantPanel.key_unavailable"));
     } finally {
       setKeyBusy(false);
     }
@@ -118,13 +119,13 @@ export function HomeAssistantPanel({ deviceId, deviceName, compact = false }: { 
       <div class="surface flex flex-wrap items-center gap-3 p-4" data-testid="ha-live">
         <Home class="h-5 w-5 text-teal" aria-hidden="true" />
         <div class="min-w-0 flex-1 text-sm">
-          <p class="font-medium">Pas encore dans Home Assistant</p>
+          <p class="font-medium">{t("homeAssistantPanel.not_home_assistant_yet")}</p>
           <p class="text-base-content/65">
-            {status.discovery ? "Home Assistant l’a découvert et attend la clé : DevForge peut terminer l’ajout." : "DevForge peut l’ajouter avec la bonne clé, sans copier-coller."}
+            {status.discovery ? t("homeAssistantPanel.home_assistant_discovered_waiting_key") : t("homeAssistantPanel.devforge_can_add_right_key")}
           </p>
         </div>
         <a class="btn btn-primary min-h-11 rounded-2xl" href="?onglet=reglages#home-assistant">
-          Ajouter à Home Assistant
+          {t("homeAssistantPanel.add_home_assistant")}
         </a>
       </div>
     );
@@ -139,14 +140,14 @@ export function HomeAssistantPanel({ deviceId, deviceName, compact = false }: { 
 
       {!status && !statusError ? (
         <p class="flex items-center gap-2 text-sm text-base-content/60">
-          <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" /> Vérification dans Home Assistant…
+          <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" /> {t("homeAssistantPanel.checking_home_assistant")}
         </p>
       ) : null}
       {statusError ? <p class="text-sm text-error">{statusError}</p> : null}
 
       {status && !status.configured ? (
         <p class="text-sm text-base-content/70">
-          Aucune connexion Home Assistant : configurez-la dans <a class="link" href="/admin/home-assistant">Admin → Home Assistant</a>, ou utilisez la clé ci-dessous.
+          {t("homeAssistantPanel.no_home_assistant_connection_set")} <a class="link" href="/admin/home-assistant">{t("homeAssistantPanel.admin_home_assistant")}</a>{t("homeAssistantPanel.use_key_below")}
         </p>
       ) : null}
 
@@ -155,11 +156,11 @@ export function HomeAssistantPanel({ deviceId, deviceName, compact = false }: { 
           <p class="flex items-center gap-2 font-medium text-teal">
             <Check class="h-4 w-4" aria-hidden="true" />
             {result?.status === "added"
-              ? `${result.name || deviceName} ajouté à Home Assistant${entry.entities != null ? ` : ${entitiesText(entry.entities)}` : ""}`
-              : `Déjà dans Home Assistant${entry.entities != null ? ` (${entitiesText(entry.entities)})` : ""}`}
+              ? t("homeAssistantPanel.added_home_assistant", { p0: result.name || deviceName, p1: entry.entities != null ? ` : ${entitiesText(entry.entities)}` : "" })
+              : t("homeAssistantPanel.already_home_assistant", { p0: entry.entities != null ? ` (${entitiesText(entry.entities)})` : "" })}
           </p>
           <a class="link mt-1 inline-flex items-center gap-1" href={entry.link} target="_blank" rel="noopener noreferrer">
-            Ouvrir « {entry.title || deviceName} » dans Home Assistant <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
+            {t("homeAssistantPanel.open_home_assistant", { p0: entry.title || deviceName })} <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
           </a>
         </div>
       ) : null}
@@ -168,12 +169,12 @@ export function HomeAssistantPanel({ deviceId, deviceName, compact = false }: { 
         <div class="flex flex-col gap-2">
           <p class="text-sm text-base-content/70">
             {status.discovery
-              ? "Home Assistant a découvert cet appareil et attend sa clé de chiffrement. Un clic : DevForge termine l’ajout avec la clé du firmware actuel."
-              : "Un clic : DevForge déclare l’appareil dans Home Assistant (intégration ESPHome, port 6053) avec la clé du firmware actuel."}
+              ? t("homeAssistantPanel.home_assistant_discovered_device_waiting")
+              : t("homeAssistantPanel.one_click_devforge_registers_device")}
           </p>
           <button class="btn btn-primary min-h-12 w-full rounded-2xl sm:w-fit" type="button" disabled={busy} onClick={() => void add()}>
             {busy ? <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" /> : <Home class="h-4 w-4" aria-hidden="true" />}
-            {busy ? "Ajout en cours…" : "Ajouter à Home Assistant"}
+            {busy ? t("homeAssistantPanel.adding") : t("homeAssistantPanel.add_home_assistant")}
           </button>
           {error ? (
             <p class="rounded-2xl bg-error/10 p-3 text-sm text-error" role="alert">
@@ -184,14 +185,14 @@ export function HomeAssistantPanel({ deviceId, deviceName, compact = false }: { 
       ) : null}
 
       <details class="rounded-2xl border border-base-content/10 p-3" open={Boolean(reveal)}>
-        <summary class="cursor-pointer text-sm font-medium">Afficher la clé de chiffrement (secours)</summary>
+        <summary class="cursor-pointer text-sm font-medium">{t("homeAssistantPanel.show_encryption_key_fallback")}</summary>
         <div class="mt-3 flex flex-col gap-2 text-sm">
           {!reveal ? (
             <>
-              <p class="text-base-content/65">Si l’ajout automatique échoue, collez cette clé dans Home Assistant → Paramètres → Appareils et services → ESPHome.</p>
+              <p class="text-base-content/65">{t("homeAssistantPanel.if_automatic_adding_fails_paste")}</p>
               <button class="btn btn-outline min-h-11 w-fit rounded-2xl" type="button" disabled={keyBusy} onClick={() => void revealKey()}>
                 {keyBusy ? <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" /> : <KeyRound class="h-4 w-4" aria-hidden="true" />}
-                Afficher la clé de chiffrement
+                {t("homeAssistantPanel.show_encryption_key")}
               </button>
               {keyError ? <p class="text-error">{keyError}</p> : null}
             </>
@@ -201,23 +202,23 @@ export function HomeAssistantPanel({ deviceId, deviceName, compact = false }: { 
                 <code class="min-w-0 flex-1 break-all rounded-xl bg-base-200 px-3 py-2 font-mono text-xs" data-testid="ha-key">
                   {shown ? reveal.key : "•".repeat(44)}
                 </code>
-                <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" onClick={() => setShown((v) => !v)} aria-label={shown ? "Masquer la clé" : "Montrer la clé"}>
+                <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" onClick={() => setShown((v) => !v)} aria-label={shown ? t("homeAssistantPanel.hide_key") : t("homeAssistantPanel.show_key")}>
                   {shown ? <EyeOff class="h-4 w-4" aria-hidden="true" /> : <Eye class="h-4 w-4" aria-hidden="true" />}
                 </button>
                 <button class="btn btn-outline min-h-11 rounded-2xl" type="button" onClick={() => void copy()}>
                   {copied ? <Check class="h-4 w-4" aria-hidden="true" /> : <Copy class="h-4 w-4" aria-hidden="true" />}
-                  {copied ? "Copiée" : "Copier"}
+                  {copied ? t("homeAssistantPanel.copied") : t("common.copy")}
                 </button>
               </div>
-              <p class="text-base-content/65">À coller dans Home Assistant → ESPHome (champ « Clé de chiffrement »).</p>
+              <p class="text-base-content/65">{t("homeAssistantPanel.paste_into_home_assistant_esphome")}</p>
               <p class={reveal.verified.device ? "text-teal" : "text-warning"}>
                 {reveal.verified.device
-                  ? "✓ Vérifiée à l’instant : la carte accepte cette clé (c’est celle du firmware en service)."
-                  : `Non vérifiée sur la carte (${reveal.verified.deviceStatus || "injoignable"}) : c’est la clé enregistrée pour les compilations DevForge.`}
-                {reveal.verified.lastBuild ? (reveal.verified.lastBuild.same ? " Identique au dernier firmware compilé." : " ⚠ Différente du dernier firmware compilé : recompilez et flashez.") : ""}
+                  ? t("homeAssistantPanel.just_verified_board_accepts_key")
+                  : t("homeAssistantPanel.not_verified_board_key_saved", { p0: reveal.verified.deviceStatus || "injoignable" })}
+                {reveal.verified.lastBuild ? (reveal.verified.lastBuild.same ? t("homeAssistantPanel.same_as_latest_built_firmware") : t("homeAssistantPanel.differs_from_latest_built_firmware")) : ""}
               </p>
               <button class="btn btn-ghost min-h-11 w-fit rounded-2xl" type="button" onClick={() => setReveal(null)}>
-                Masquer
+                {t("homeAssistantPanel.hide")}
               </button>
             </>
           )}

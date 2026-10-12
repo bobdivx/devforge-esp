@@ -5,6 +5,7 @@
  */
 import type { Bus, EsphomeModel, ModelComponent } from "./esphome-model";
 import { EXPECTED_BAUD, UART_TEST_BAUDS } from "./diagnostic-yaml";
+import { t } from "../i18n";
 
 export type StepState = "ok" | "warn" | "fail" | "wait";
 
@@ -239,7 +240,7 @@ function uartSection(model: EsphomeModel, bus: Bus, snap: LiveSnapshot, diag: Di
   const baud = bus.baud ?? null;
   const settled = snap.liveForMs >= SETTLE_MS;
   const steps: Step[] = [];
-  const swap: Fix | undefined = rx != null && tx != null ? { kind: "uart", label: "Inverser rx_pin et tx_pin", busId: bus.id, rx: tx, tx: rx } : undefined;
+  const swap: Fix | undefined = rx != null && tx != null ? { kind: "uart", label: t("troubleshoot.swap_rx_pin_tx_pin_2"), busId: bus.id, rx: tx, tx: rx } : undefined;
   const altBaud = (b: number | null) => (EXPECTED_BAUD[platform] && EXPECTED_BAUD[platform] !== b ? EXPECTED_BAUD[platform] : UART_TEST_BAUDS.find((x) => x !== b && x !== 9600) ?? 256000);
 
   // Compteurs : capteurs de diagnostic du composant, sinon son résumé dans les logs.
@@ -269,78 +270,78 @@ function uartSection(model: EsphomeModel, bus: Bus, snap: LiveSnapshot, diag: Di
     const best = bestUartSetting(diag, [rx, tx]);
     steps.push(
       onRx > 0
-        ? { id: "dir", title: "Sens TX → RX", state: "ok", detail: `Le module émet bien vers GPIO${rx} (RX de l'ESP) : ${onRx} octets.` }
+        ? { id: "dir", title: t("troubleshoot.tx_rx_direction"), state: "ok", detail: t("troubleshoot.module_does_transmit_gpio_esp", { rx, onRx }) }
         : onTx > 0
-          ? { id: "dir", title: "Sens TX → RX", state: "fail", detail: `Activité détectée sur GPIO${tx} alors que le RX est configuré sur GPIO${rx} : inverser ?`, action: "Inverser rx_pin et tx_pin", fix: swap }
-          : { id: "dir", title: "Sens TX → RX", state: settled ? "fail" : "wait", detail: settled ? `Aucun octet ni sur GPIO${rx} ni sur GPIO${tx}.` : "Écoute des deux broches…", action: settled ? "Vérifier l'alimentation 5 V, la masse commune et le fil TX du module." : undefined },
+          ? { id: "dir", title: t("troubleshoot.tx_rx_direction"), state: "fail", detail: t("common.activity_detected_gpio_while_rx", { tx, rx }), action: t("troubleshoot.swap_rx_pin_tx_pin_2"), fix: swap }
+          : { id: "dir", title: t("troubleshoot.tx_rx_direction"), state: settled ? "fail" : "wait", detail: settled ? t("troubleshoot.no_bytes_gpio_gpio", { rx, tx }) : t("troubleshoot.listening_both_pins"), action: settled ? t("troubleshoot.check_5_v_supply_common") : undefined },
     );
     const tested = new Set(diag.combos.filter((c) => c.bytes > 0 || c.frames > 0).map((c) => c.baud));
     steps.push(
       best
         ? best.rx === rx && best.baud === baud
-          ? { id: "auto", title: "Auto-détection", state: "ok", detail: `Réglage actuel confirmé : RX GPIO${rx}, ${baud} bauds, ${best.frames} trames valides.` }
+          ? { id: "auto", title: t("troubleshoot.auto_detection"), state: "ok", detail: t("troubleshoot.current_setting_confirmed_rx_gpio", { rx, baud, frames: best.frames }) }
           : {
               id: "auto",
-              title: "Auto-détection",
+              title: t("troubleshoot.auto_detection"),
               state: "fail",
-              detail: `Trames valides avec RX GPIO${best.rx}, TX GPIO${best.tx}, ${best.baud} bauds (${best.frames} trames).`,
-              action: `Passer à RX GPIO${best.rx} / TX GPIO${best.tx} à ${best.baud} bauds`,
-              fix: { kind: "uart", label: "Appliquer ce réglage", busId: bus.id, rx: best.rx, tx: best.tx, baud: best.baud },
+              detail: t("troubleshoot.valid_frames_rx_gpio_tx", { rx: best.rx, tx: best.tx, baud: best.baud, frames: best.frames }),
+              action: t("troubleshoot.switch_rx_gpio_tx_gpio", { rx: best.rx, tx: best.tx, baud: best.baud }),
+              fix: { kind: "uart", label: t("troubleshoot.apply_setting"), busId: bus.id, rx: best.rx, tx: best.tx, baud: best.baud },
             }
-        : { id: "auto", title: "Auto-détection", state: tested.size >= 2 || settled ? "warn" : "wait", detail: `Essai des débits ${diag.combos.map((c) => c.baud).filter((b, i, a) => a.indexOf(b) === i).join(", ")} sur les deux broches${diag.testing ? ` (en cours : ${diag.testing})` : ""} ; aucune trame reconnue pour l'instant.` },
+        : { id: "auto", title: t("troubleshoot.auto_detection"), state: tested.size >= 2 || settled ? "warn" : "wait", detail: t("troubleshoot.trying_baud_both_pins_no", { p0: diag.combos.map((c) => c.baud).filter((b, i, a) => a.indexOf(b) === i).join(", "), p1: diag.testing ? t("troubleshoot.now_testing", { testing: diag.testing }) : "" }) },
     );
   } else if (bytes == null) {
     steps.push({
       id: "bytes",
-      title: "Octets reçus",
+      title: t("troubleshoot.bytes_received"),
       state: settled ? "warn" : "wait",
-      detail: settled ? "Ce composant ne publie pas de compteur d'octets." : "Lecture des compteurs…",
-      action: settled ? "Lancer le mode diagnostic : écoute des deux broches et auto-détection du débit." : undefined,
-      fix: settled ? { kind: "diagnostic", label: "Lancer le mode diagnostic" } : undefined,
+      detail: settled ? t("troubleshoot.component_doesn_t_publish_byte") : t("troubleshoot.reading_counters"),
+      action: settled ? t("troubleshoot.start_diagnostic_mode_listen_both") : undefined,
+      fix: settled ? { kind: "diagnostic", label: t("common.start_diagnostic_mode") } : undefined,
     });
   } else {
     const flowing = (recent ?? 0) > 0 || (recent == null && bytes > 0);
     steps.push(
       flowing
-        ? { id: "bytes", title: "Octets reçus", state: "ok", detail: `${bytes} octets reçus${recent != null ? ` (+${recent} récemment)` : ""}.` }
+        ? { id: "bytes", title: t("troubleshoot.bytes_received"), state: "ok", detail: t("troubleshoot.bytes_received_2", { bytes, p1: recent != null ? t("troubleshoot.recently", { recent }) : "" }) }
         : {
             id: "bytes",
-            title: "Octets reçus",
+            title: t("troubleshoot.bytes_received"),
             state: settled ? "fail" : "wait",
-            detail: settled ? `Aucun octet reçu sur GPIO${rx ?? "?"}${bytes ? ` depuis un moment (${bytes} au total)` : ""}.` : "En attente des premiers octets…",
-            action: settled ? "Vérifier : TX du module → RX de l'ESP, masse commune, alimentation 5 V. Fils croisés à l'envers ? Inverser rx_pin et tx_pin." : undefined,
+            detail: settled ? t("troubleshoot.no_bytes_received_gpio", { p0: rx ?? "?", p1: bytes ? t("troubleshoot.while_total", { bytes }) : "" }) : t("troubleshoot.waiting_first_bytes"),
+            action: settled ? t("troubleshoot.check_module_tx_esp_rx") : undefined,
             fix: settled ? swap : undefined,
           },
     );
     if (ok != null) {
       steps.push(
         ok > 0
-          ? { id: "frames", title: "Trames valides", state: "ok", detail: `${ok} trames décodées.` }
+          ? { id: "frames", title: t("troubleshoot.valid_frames"), state: "ok", detail: t("troubleshoot.frames_decoded", { ok }) }
           : bytes > 0
-            ? { id: "frames", title: "Trames valides", state: settled ? "fail" : "wait", detail: "Des octets arrivent mais aucune trame n'est reconnue : débit probablement incorrect.", action: `Essayer ${altBaud(baud)} bauds`, fix: { kind: "uart", label: `Passer à ${altBaud(baud)} bauds`, busId: bus.id, baud: altBaud(baud) } }
-            : { id: "frames", title: "Trames valides", state: "wait", detail: "Pas encore d'octets à décoder." },
+            ? { id: "frames", title: t("troubleshoot.valid_frames"), state: settled ? "fail" : "wait", detail: t("troubleshoot.bytes_are_coming_but_no"), action: t("troubleshoot.try_baud_2", { p0: altBaud(baud) }), fix: { kind: "uart", label: t("troubleshoot.switch_baud_2", { p0: altBaud(baud) }), busId: bus.id, baud: altBaud(baud) } }
+            : { id: "frames", title: t("troubleshoot.valid_frames"), state: "wait", detail: t("troubleshoot.no_bytes_decode_yet") },
       );
     }
     if (ok != null && bad != null && ok + bad > 0) {
       const ratio = bad / (ok + bad);
       steps.push(
         ratio <= 0.05
-          ? { id: "bad", title: "Trames invalides", state: "ok", detail: `${bad} invalide(s) sur ${ok + bad} (${Math.round(ratio * 100)} %).` }
-          : { id: "bad", title: "Trames invalides", state: ratio > 0.5 ? "fail" : "warn", detail: `${bad} invalide(s) sur ${ok + bad} (${Math.round(ratio * 100)} %).`, action: "Raccourcir les fils, relier les masses, éloigner des sources de parasites ; vérifier le débit." },
+          ? { id: "bad", title: t("troubleshoot.invalid_frames"), state: "ok", detail: t("troubleshoot.invalid_out", { bad, p1: ok + bad, p2: Math.round(ratio * 100) }) }
+          : { id: "bad", title: t("troubleshoot.invalid_frames"), state: ratio > 0.5 ? "fail" : "warn", detail: t("troubleshoot.invalid_out", { bad, p1: ok + bad, p2: Math.round(ratio * 100) }), action: t("troubleshoot.shorten_wires_connect_grounds_move") },
       );
     }
     steps.push(
       flowing
-        ? { id: "dir", title: "Sens TX → RX", state: "ok", detail: `TX du module → GPIO${rx} (RX de l'ESP) : correct.` }
-        : { id: "dir", title: "Sens TX → RX", state: settled ? "warn" : "wait", detail: `Le TX du module doit aller sur GPIO${rx} (RX de l'ESP) et son RX sur GPIO${tx}.`, action: settled ? "Inverser rx_pin et tx_pin, ou lancer le mode diagnostic pour voir où il émet." : undefined, fix: settled ? swap : undefined },
+        ? { id: "dir", title: t("troubleshoot.tx_rx_direction"), state: "ok", detail: t("troubleshoot.module_tx_gpio_esp_rx", { rx }) }
+        : { id: "dir", title: t("troubleshoot.tx_rx_direction"), state: settled ? "warn" : "wait", detail: t("troubleshoot.module_tx_must_go_gpio", { rx, tx }), action: settled ? t("troubleshoot.swap_rx_pin_tx_pin") : undefined, fix: settled ? swap : undefined },
     );
   }
 
   const expected = EXPECTED_BAUD[platform];
   steps.push(
     expected && baud !== expected
-      ? { id: "baud", title: "Débit", state: "warn", detail: `${baud ?? "?"} bauds configurés ; ${platform} parle d'habitude à ${expected} bauds.`, action: `Essayer ${expected} bauds`, fix: { kind: "uart", label: `Passer à ${expected} bauds`, busId: bus.id, baud: expected } }
-      : { id: "baud", title: "Débit", state: "ok", detail: `${baud ?? "?"} bauds${expected ? " (valeur attendue)" : ""}.` },
+      ? { id: "baud", title: t("common.baud_rate"), state: "warn", detail: t("troubleshoot.baud_configured_usually_talks_at", { p0: baud ?? "?", platform, expected }), action: t("troubleshoot.try_baud", { expected }), fix: { kind: "uart", label: t("troubleshoot.switch_baud", { expected }), busId: bus.id, baud: expected } }
+      : { id: "baud", title: t("common.baud_rate"), state: "ok", detail: t("troubleshoot.baud", { p0: baud ?? "?", p1: expected ? t("troubleshoot.expected_value") : "" }) },
   );
 
   // Profil radar (LD2451) : réglage renvoyé par le composant.
@@ -348,14 +349,14 @@ function uartSection(model: EsphomeModel, bus: Bus, snap: LiveSnapshot, diag: Di
   const cfgText = valueOf(snap, cfg);
   if (typeof cfgText === "string" && cfgText) {
     const failed = /echec|échec|fail|sans reponse|sans réponse/i.test(cfgText);
-    steps.push({ id: "profile", title: "Profil du radar", state: failed ? "fail" : "ok", detail: cfgText, action: failed ? `Le radar n'acquitte pas : vérifier le fil TX de l'ESP (GPIO${tx}) → RX du radar.` : undefined });
+    steps.push({ id: "profile", title: t("troubleshoot.radar_profile"), state: failed ? "fail" : "ok", detail: cfgText, action: failed ? t("troubleshoot.radar_doesn_t_acknowledge_check", { tx }) : undefined });
   }
 
   return {
     id: `uart-${bus.id ?? "0"}`,
     kind: "uart",
-    title: `UART · ${consumers.find((c) => c.domain === "component")?.platform.toUpperCase() || label(consumers[0] ?? ({ platform: "périphérique" } as ModelComponent))}`,
-    subtitle: `RX GPIO${rx ?? "?"} · TX GPIO${tx ?? "?"} · ${baud ?? "?"} bauds`,
+    title: `UART · ${consumers.find((c) => c.domain === "component")?.platform.toUpperCase() || label(consumers[0] ?? ({ platform: t("common.peripheral") } as ModelComponent))}`,
+    subtitle: t("troubleshoot.rx_gpio_tx_gpio_baud", { p0: rx ?? "?", p1: tx ?? "?", p2: baud ?? "?" }),
     steps,
   };
 }
@@ -369,28 +370,28 @@ function i2cSection(model: EsphomeModel, bus: Bus, snap: LiveSnapshot): Section 
   if (scan == null) {
     steps.push({
       id: "scan",
-      title: "Scan du bus",
+      title: t("troubleshoot.bus_scan"),
       state: settled ? "warn" : "wait",
-      detail: settled ? "Aucun résultat de scan dans les logs." : "Lecture des logs de démarrage…",
-      action: settled ? "Lancer le mode diagnostic (scan: true) pour lister les adresses présentes." : undefined,
-      fix: settled ? { kind: "diagnostic", label: "Lancer le mode diagnostic" } : undefined,
+      detail: settled ? t("troubleshoot.no_scan_results_logs") : t("troubleshoot.reading_boot_logs"),
+      action: settled ? t("troubleshoot.start_diagnostic_mode_scan_true") : undefined,
+      fix: settled ? { kind: "diagnostic", label: t("common.start_diagnostic_mode") } : undefined,
     });
   } else if (!scan.length) {
-    steps.push({ id: "scan", title: "Scan du bus", state: "fail", detail: "Aucun périphérique ne répond sur le bus.", action: `SDA (GPIO${bus.sda?.gpio ?? "?"}) et SCL (GPIO${bus.scl?.gpio ?? "?"}) inversés ? Alimentation 3,3 V et masse ? Pull-up 4,7 kΩ si le module n'en a pas.` });
+    steps.push({ id: "scan", title: t("troubleshoot.bus_scan"), state: "fail", detail: t("troubleshoot.no_device_answers_bus"), action: t("troubleshoot.sda_gpio_scl_gpio_swapped", { p0: bus.sda?.gpio ?? "?", p1: bus.scl?.gpio ?? "?" }) });
   } else {
-    steps.push({ id: "scan", title: "Scan du bus", state: "ok", detail: `Adresse(s) trouvée(s) : ${scan.join(", ")}.` });
+    steps.push({ id: "scan", title: t("troubleshoot.bus_scan"), state: "ok", detail: t("troubleshoot.address_es_found", { p0: scan.join(", ") }) });
   }
   for (const c of comps) {
     const expected = hex2(c.address || DEFAULT_I2C[c.platform] || "");
     const name = label(c);
     if (scan && expected && /^0x/.test(expected)) {
-      if (scan.includes(expected)) steps.push({ id: `addr-${c.domain}-${c.index}`, title: `Adresse ${name}`, state: "ok", detail: `${expected} présente sur le bus.` });
+      if (scan.includes(expected)) steps.push({ id: `addr-${c.domain}-${c.index}`, title: t("troubleshoot.address", { name }), state: "ok", detail: t("troubleshoot.present_bus", { expected }) });
       else {
         const other = scan.find((a) => !comps.some((x) => hex2(x.address || DEFAULT_I2C[x.platform] || "") === a));
         steps.push(
           other
-            ? { id: `addr-${c.domain}-${c.index}`, title: `Adresse ${name}`, state: "fail", detail: `Adresse ${other} trouvée au lieu de ${expected}.`, action: `Utiliser l'adresse ${other}`, fix: { kind: "i2c_address", label: `Passer à ${other}`, component: { domain: c.domain, platform: c.platform, index: c.index }, address: other } }
-            : { id: `addr-${c.domain}-${c.index}`, title: `Adresse ${name}`, state: "fail", detail: `${expected} absente du bus.`, action: "Vérifier le câblage et l'alimentation de ce module." },
+            ? { id: `addr-${c.domain}-${c.index}`, title: t("troubleshoot.address", { name }), state: "fail", detail: t("troubleshoot.address_found_instead", { other, expected }), action: t("troubleshoot.use_address", { other }), fix: { kind: "i2c_address", label: t("troubleshoot.switch", { other }), component: { domain: c.domain, platform: c.platform, index: c.index }, address: other } }
+            : { id: `addr-${c.domain}-${c.index}`, title: t("troubleshoot.address", { name }), state: "fail", detail: t("troubleshoot.missing_from_bus", { expected }), action: t("troubleshoot.check_module_wiring_power") },
         );
       }
     }
@@ -399,8 +400,8 @@ function i2cSection(model: EsphomeModel, bus: Bus, snap: LiveSnapshot): Section 
       const v = valueOf(snap, e);
       steps.push(
         typeof v === "number" && Number.isFinite(v)
-          ? { id: `val-${c.domain}-${c.index}`, title: `Mesure ${name}`, state: "ok", detail: `${Math.round(v * 100) / 100}${e.unit ? ` ${e.unit}` : ""}.` }
-          : { id: `val-${c.domain}-${c.index}`, title: `Mesure ${name}`, state: settled ? "warn" : "wait", detail: settled ? "Pas de valeur valide." : "En attente d'une mesure…" },
+          ? { id: `val-${c.domain}-${c.index}`, title: t("troubleshoot.reading", { name }), state: "ok", detail: `${Math.round(v * 100) / 100}${e.unit ? ` ${e.unit}` : ""}.` }
+          : { id: `val-${c.domain}-${c.index}`, title: t("troubleshoot.reading", { name }), state: settled ? "warn" : "wait", detail: settled ? t("troubleshoot.no_valid_value") : t("troubleshoot.waiting_reading") },
       );
     }
   }
@@ -415,13 +416,13 @@ function oneWireSection(model: EsphomeModel, bus: Bus, snap: LiveSnapshot): Sect
   const steps: Step[] = [];
   const pin = bus.pin?.gpio ?? bus.pins[0]?.gpio ?? null;
   if (found == null) {
-    steps.push({ id: "probes", title: "Sondes détectées", state: settled ? "warn" : "wait", detail: settled ? "Liste des sondes inconnue." : "Lecture…", action: settled ? "Lancer le mode diagnostic pour lister les adresses du bus." : undefined, fix: settled ? { kind: "diagnostic", label: "Lancer le mode diagnostic" } : undefined });
+    steps.push({ id: "probes", title: t("troubleshoot.probes_detected"), state: settled ? "warn" : "wait", detail: settled ? t("troubleshoot.probe_list_unknown") : t("common.loading_2"), action: settled ? t("troubleshoot.start_diagnostic_mode_list_bus") : undefined, fix: settled ? { kind: "diagnostic", label: t("common.start_diagnostic_mode") } : undefined });
   } else if (!found.length) {
-    steps.push({ id: "probes", title: "Sondes détectées", state: "fail", detail: `Aucune sonde sur GPIO${pin ?? "?"}.`, action: "Ajouter une pull-up de 4,7 kΩ entre DATA et 3,3 V ; vérifier l'ordre des fils (rouge 3,3 V, noir masse, jaune DATA)." });
+    steps.push({ id: "probes", title: t("troubleshoot.probes_detected"), state: "fail", detail: t("troubleshoot.no_probe_gpio", { p0: pin ?? "?" }), action: t("troubleshoot.add_4_7_k_pull") });
   } else {
-    steps.push({ id: "probes", title: "Sondes détectées", state: found.length >= comps.length ? "ok" : "warn", detail: `${found.length} sonde(s) : ${found.join(", ")}${comps.length > found.length ? ` (${comps.length} attendue(s))` : ""}.`, action: comps.length > found.length ? "Une sonde manque : vérifier sa soudure et la pull-up 4,7 kΩ." : undefined });
+    steps.push({ id: "probes", title: t("troubleshoot.probes_detected"), state: found.length >= comps.length ? "ok" : "warn", detail: t("troubleshoot.text", { length: found.length, p1: found.join(", "), p2: comps.length > found.length ? t("troubleshoot.expected", { length: comps.length }) : "" }), action: comps.length > found.length ? t("troubleshoot.probe_missing_check_its_soldering") : undefined });
   }
-  steps.push({ id: "pullup", title: "Pull-up DATA", state: found?.length ? "ok" : "warn", detail: found?.length ? "Le bus répond : pull-up en place." : "Le 1-Wire exige une résistance de 4,7 kΩ entre DATA et 3,3 V." });
+  steps.push({ id: "pullup", title: t("troubleshoot.data_pull_up"), state: found?.length ? "ok" : "warn", detail: found?.length ? t("troubleshoot.bus_answers_pull_up_place") : t("troubleshoot.1_wire_needs_4_7") });
   for (const c of comps) {
     const e = c.name ? findEntity(snap, (x) => x.name === c.name) : undefined;
     const v = valueOf(snap, e);
@@ -429,7 +430,7 @@ function oneWireSection(model: EsphomeModel, bus: Bus, snap: LiveSnapshot): Sect
     steps.push(
       typeof v === "number" && v !== 85 && v !== -127 && Number.isFinite(v)
         ? { id: `val-${c.index}`, title: label(c), state: "ok", detail: `${Math.round(v * 10) / 10}${e.unit ? ` ${e.unit}` : ""}.` }
-        : { id: `val-${c.index}`, title: label(c), state: settled ? "warn" : "wait", detail: v === 85 || v === -127 ? `Valeur ${v} : lecture ratée (alimentation ou pull-up).` : "Pas encore de mesure." },
+        : { id: `val-${c.index}`, title: label(c), state: settled ? "warn" : "wait", detail: v === 85 || v === -127 ? t("troubleshoot.value_failed_reading_power_pull", { v }) : t("troubleshoot.no_reading_yet") },
     );
   }
   return { id: `ow-${bus.id ?? "0"}`, kind: "one_wire", title: `1-Wire · ${comps.map(label).join(", ") || "bus"}`, subtitle: `DATA GPIO${pin ?? "?"}`, steps };
@@ -442,25 +443,25 @@ function gpioSection(model: EsphomeModel, snap: LiveSnapshot): Section | null {
   const steps: Step[] = comps.map((c) => {
     const gpio = c.pins.find((p) => p.gpio != null)?.gpio;
     const name = label(c);
-    const kind = c.platform === "adc" ? "Entrée analogique" : /ledc|pwm/.test(c.platform) ? "PWM" : c.domain === "binary_sensor" ? "Entrée" : "Sortie";
+    const kind = c.platform === "adc" ? t("troubleshoot.analog_input") : /ledc|pwm/.test(c.platform) ? "PWM" : c.domain === "binary_sensor" ? t("troubleshoot.input") : t("troubleshoot.output");
     const e = c.name ? findEntity(snap, (x) => x.name === c.name) : undefined;
     const v = valueOf(snap, e);
     const id = `gpio-${c.domain}-${c.index}`;
     const title = `${name} · ${kind} GPIO${gpio}`;
     if (!e) {
       return c.domain === "output"
-        ? { id, title, state: "ok" as StepState, detail: "Sortie pilotée par une lumière ou un ventilateur : pas d'état propre." }
-        : { id, title, state: (settled ? "warn" : "wait") as StepState, detail: settled ? "Entité absente de la carte : le firmware flashé correspond-il au YAML ?" : "Lecture…" };
+        ? { id, title, state: "ok" as StepState, detail: t("troubleshoot.output_driven_by_light_fan") }
+        : { id, title, state: (settled ? "warn" : "wait") as StepState, detail: settled ? t("troubleshoot.entity_missing_from_board_does") : t("common.loading_2") };
     }
-    if (v == null) return { id, title, state: (settled ? "warn" : "wait") as StepState, detail: "Pas encore de valeur." };
+    if (v == null) return { id, title, state: (settled ? "warn" : "wait") as StepState, detail: t("troubleshoot.no_value_yet") };
     if (c.platform === "adc" && typeof v === "number") {
       const sat = v >= 3.1 || v <= 0.02;
-      return { id, title, state: (sat ? "warn" : "ok") as StepState, detail: `${Math.round(v * 1000) / 1000}${e.unit ? ` ${e.unit}` : ""}`, action: sat ? (v <= 0.02 ? "Entrée à la masse : vérifier le pont diviseur et le fil." : "Entrée saturée : utiliser attenuation: 12db ou un pont diviseur.") : undefined };
+      return { id, title, state: (sat ? "warn" : "ok") as StepState, detail: `${Math.round(v * 1000) / 1000}${e.unit ? ` ${e.unit}` : ""}`, action: sat ? (v <= 0.02 ? t("troubleshoot.input_at_ground_check_voltage") : t("troubleshoot.input_saturated_use_attenuation_12db")) : undefined };
     }
-    const text = typeof v === "boolean" ? (c.domain === "binary_sensor" ? (v ? "Actif" : "Inactif") : v ? "Allumé" : "Éteint") : typeof v === "object" ? ((v as { on?: boolean }).on ? "Allumé" : "Éteint") : String(v);
-    return { id, title, state: "ok" as StepState, detail: `État en direct : ${text}.` };
+    const text = typeof v === "boolean" ? (c.domain === "binary_sensor" ? (v ? t("troubleshoot.active") : t("troubleshoot.inactive")) : v ? t("common.on") : t("common.off")) : typeof v === "object" ? ((v as { on?: boolean }).on ? t("common.on") : t("common.off")) : String(v);
+    return { id, title, state: "ok" as StepState, detail: t("troubleshoot.live_state", { text }) };
   });
-  return { id: "gpio", kind: "gpio", title: "GPIO, analogique et PWM", subtitle: `${comps.length} broche(s) directe(s)`, steps };
+  return { id: "gpio", kind: "gpio", title: t("troubleshoot.gpio_analog_pwm"), subtitle: t("troubleshoot.direct", { length: comps.length }), steps };
 }
 
 function powerSection(snap: LiveSnapshot): Section {
@@ -468,19 +469,19 @@ function powerSection(snap: LiveSnapshot): Section {
   const live = snap.status === "prêt";
   steps.push(
     live
-      ? { id: "api", title: "Connexion à la carte", state: "ok", detail: "API native en direct." }
-      : { id: "api", title: "Connexion à la carte", state: snap.status === "connexion" || snap.status === "connecté" ? "wait" : "fail", detail: snap.status === "sans-adresse" ? "Adresse IP inconnue." : `État : ${snap.status}.`, action: snap.status === "connexion" ? undefined : "Vérifier que la carte est alimentée et sur le Wi-Fi ; détecter son adresse depuis l'onglet Live." },
+      ? { id: "api", title: t("troubleshoot.board_connection"), state: "ok", detail: t("troubleshoot.native_api_live") }
+      : { id: "api", title: t("troubleshoot.board_connection"), state: snap.status === "connexion" || snap.status === "connecté" ? "wait" : "fail", detail: snap.status === "sans-adresse" ? t("troubleshoot.ip_address_unknown") : t("troubleshoot.status", { status: snap.status }), action: snap.status === "connexion" ? undefined : t("troubleshoot.check_that_board_powered_wi") },
   );
   const rssiE = findEntity(snap, (e) => e.domain === "sensor" && (/wifi_signal|signal_wi/.test(e.objectId) || /signal wi-?fi|wifi signal|rssi/.test(norm(e.name))));
   const rssi = numberOf(snap, rssiE);
   steps.push(
     rssi == null
-      ? { id: "rssi", title: "Signal Wi-Fi (RSSI)", state: live && snap.liveForMs >= SETTLE_MS ? "warn" : "wait", detail: rssiE ? "En attente de la mesure (toutes les 60 s)." : "Pas de capteur wifi_signal.", fix: rssiE ? undefined : { kind: "diagnostic", label: "Lancer le mode diagnostic" } }
+      ? { id: "rssi", title: t("troubleshoot.wi_fi_signal_rssi"), state: live && snap.liveForMs >= SETTLE_MS ? "warn" : "wait", detail: rssiE ? t("troubleshoot.waiting_reading_every_60") : t("troubleshoot.no_wifi_signal_sensor"), fix: rssiE ? undefined : { kind: "diagnostic", label: t("common.start_diagnostic_mode") } }
       : rssi >= -70
-        ? { id: "rssi", title: "Signal Wi-Fi (RSSI)", state: "ok", detail: `${Math.round(rssi)} dBm : bon.` }
+        ? { id: "rssi", title: t("troubleshoot.wi_fi_signal_rssi"), state: "ok", detail: t("troubleshoot.dbm_good", { p0: Math.round(rssi) }) }
         : rssi >= -85
-          ? { id: "rssi", title: "Signal Wi-Fi (RSSI)", state: "warn", detail: `${Math.round(rssi)} dBm : faible.`, action: "Rapprocher la carte du point d'accès ou orienter l'antenne." }
-          : { id: "rssi", title: "Signal Wi-Fi (RSSI)", state: "fail", detail: `${Math.round(rssi)} dBm : très faible, déconnexions probables.`, action: "Rapprocher la carte du point d'accès, ou ajouter un répéteur." },
+          ? { id: "rssi", title: t("troubleshoot.wi_fi_signal_rssi"), state: "warn", detail: t("troubleshoot.dbm_weak", { p0: Math.round(rssi) }), action: t("troubleshoot.move_board_closer_access_point_2") }
+          : { id: "rssi", title: t("troubleshoot.wi_fi_signal_rssi"), state: "fail", detail: t("troubleshoot.dbm_very_weak_disconnects_likely", { p0: Math.round(rssi) }), action: t("troubleshoot.move_board_closer_access_point") },
   );
   const upE = findEntity(snap, (e) => e.domain === "sensor" && /uptime/.test(e.objectId + norm(e.name)));
   const up = numberOf(snap, upE);
@@ -488,19 +489,19 @@ function powerSection(snap: LiveSnapshot): Section {
   const rebooted = hist.some(([, v], i) => i > 0 && v < hist[i - 1][1]);
   steps.push(
     up == null
-      ? { id: "uptime", title: "Uptime", state: "wait", detail: upE ? "En attente…" : "Pas de capteur uptime (ajouté par le mode diagnostic)." }
+      ? { id: "uptime", title: "Uptime", state: "wait", detail: upE ? t("common.waiting") : t("troubleshoot.no_uptime_sensor_added_by") }
       : rebooted
-        ? { id: "uptime", title: "Uptime", state: "warn", detail: `La carte a redémarré pendant l'observation (uptime ${Math.round(up)} s).`, action: "Redémarrages : alimentation trop faible (câble USB, 5 V), ou plantage (voir les logs)." }
-        : { id: "uptime", title: "Uptime", state: "ok", detail: `${up >= 3600 ? `${Math.floor(up / 3600)} h ${Math.floor((up % 3600) / 60)} min` : `${Math.round(up)} s`} sans redémarrage.` },
+        ? { id: "uptime", title: "Uptime", state: "warn", detail: t("troubleshoot.board_rebooted_while_being_observed", { p0: Math.round(up) }), action: t("troubleshoot.reboots_power_supply_too_weak") }
+        : { id: "uptime", title: "Uptime", state: "ok", detail: t("troubleshoot.without_reboot", { p0: up >= 3600 ? `${Math.floor(up / 3600)} h ${Math.floor((up % 3600) / 60)} min` : `${Math.round(up)} s` }) },
   );
   const reasonE = findEntity(snap, /cause du redemarrage|reset reason|reset_reason/, "text_sensor");
   const reason = valueOf(snap, reasonE);
   if (typeof reason === "string" && reason) {
     const brown = /brownout/i.test(reason);
     const crash = /panic|exception|watchdog|wdt/i.test(reason);
-    steps.push({ id: "reset", title: "Cause du dernier redémarrage", state: brown ? "fail" : crash ? "warn" : "ok", detail: reason, action: brown ? "Chute de tension : alimentation 5 V plus solide, câble plus court, condensateur près du module." : crash ? "Plantage : consulter les logs juste avant le redémarrage." : undefined });
+    steps.push({ id: "reset", title: t("troubleshoot.last_reboot_cause"), state: brown ? "fail" : crash ? "warn" : "ok", detail: reason, action: brown ? t("troubleshoot.brownout_sturdier_5_v_supply") : crash ? t("troubleshoot.crash_check_logs_right_before") : undefined });
   }
-  return { id: "power", kind: "power", title: "Alimentation et réseau", subtitle: "RSSI, uptime, redémarrages", steps };
+  return { id: "power", kind: "power", title: t("troubleshoot.power_network"), subtitle: t("troubleshoot.rssi_uptime_reboots"), steps };
 }
 
 /** Checklist complète : alimentation d'abord, puis un bloc par bus et les GPIO directs. */

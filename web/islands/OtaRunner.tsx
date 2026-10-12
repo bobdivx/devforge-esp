@@ -1,13 +1,14 @@
 /** @jsxImportSource preact */
 /** Barre de progression compact « compilation → OTA » (bandeau de mise à jour, dépannage). */
 import type { OtaPhase } from "../lib/use-compile-ota";
+import { t } from "../i18n";
 
 const LABEL: Record<OtaPhase, string> = {
   idle: "",
-  compiling: "Compilation",
-  ota: "Mise à jour OTA",
-  done: "Terminé",
-  failed: "Échec",
+  compiling: t("otaRunner.build"),
+  ota: t("common.ota_update"),
+  done: t("common.done"),
+  failed: t("common.failed"),
 };
 
 export function OtaProgress({ phase, progress, message, error, logs }: { phase: OtaPhase; progress: number; message: string; error: string; logs: string[] }) {

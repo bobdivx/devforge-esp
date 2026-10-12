@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { LiveTile } from "../components/LiveTile";
 import { EmptyState } from "../components/EmptyState";
 import EsphomeWizard from "./EsphomeWizard";
+import { t } from "../i18n";
 
 interface Device {
   id: string;
@@ -58,7 +59,7 @@ export default function CataloguePage() {
       if (filterBrand) params.set("brand", filterBrand);
       
       const response = await fetch(`/api/esphome/catalog?${params}`);
-      if (!response.ok) throw new Error("Erreur lors du chargement du catalogue");
+      if (!response.ok) throw new Error(t("cataloguePage.couldn_t_load_catalog"));
       
       const data = await response.json();
       setDevices(data.devices || []);
@@ -85,7 +86,7 @@ export default function CataloguePage() {
   async function loadDeviceDetail(slug: string) {
     try {
       const response = await fetch(`/api/esphome/devices/${slug}`);
-      if (!response.ok) throw new Error("Appareil introuvable");
+      if (!response.ok) throw new Error(t("common.device_not_found"));
       
       const device = await response.json();
       setSelectedDevice(device);
@@ -169,9 +170,9 @@ export default function CataloguePage() {
       {/* Header */}
       <div class="bg-gradient-to-r from-primary to-secondary text-primary-content">
         <div class="container mx-auto px-4 py-12">
-          <h1 class="text-5xl font-bold mb-4">📚 Catalogue ESPHome</h1>
+          <h1 class="text-5xl font-bold mb-4">{t("common.esphome_catalog")}</h1>
           <p class="text-xl opacity-90 mb-6">
-            Découvrez des centaines de configurations prêtes à l'emploi pour vos projets ESP
+            {t("cataloguePage.discover_hundreds_ready_use_configuratio")}
           </p>
           
           {stats && (
@@ -180,7 +181,7 @@ export default function CataloguePage() {
                 <div class="stat-figure text-primary">
                   <span class="text-4xl">📱</span>
                 </div>
-                <div class="stat-title">Appareils</div>
+                <div class="stat-title">{t("common.devices")}</div>
                 <div class="stat-value text-primary">{stats.devices}</div>
               </div>
               
@@ -188,7 +189,7 @@ export default function CataloguePage() {
                 <div class="stat-figure text-secondary">
                   <span class="text-4xl">🔧</span>
                 </div>
-                <div class="stat-title">Composants</div>
+                <div class="stat-title">{t("common.components")}</div>
                 <div class="stat-value text-secondary">{stats.components}</div>
               </div>
               
@@ -196,7 +197,7 @@ export default function CataloguePage() {
                 <div class="stat-figure text-accent">
                   <span class="text-4xl">🏭</span>
                 </div>
-                <div class="stat-title">Fabricants</div>
+                <div class="stat-title">{t("cataloguePage.manufacturers")}</div>
                 <div class="stat-value text-accent">{stats.brands}</div>
               </div>
             </div>
@@ -211,11 +212,11 @@ export default function CataloguePage() {
             <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div class="form-control">
                 <label class="label">
-                  <span class="label-text">🔍 Recherche</span>
+                  <span class="label-text">{t("cataloguePage.search")}</span>
                 </label>
                 <input
                   type="text"
-                  placeholder="Nom, marque..."
+                  placeholder={t("cataloguePage.name_brand")}
                   class="input input-bordered"
                   value={searchQuery}
                   onInput={(e) => setSearchQuery((e.target as HTMLInputElement).value)}
@@ -224,14 +225,14 @@ export default function CataloguePage() {
               
               <div class="form-control">
                 <label class="label">
-                  <span class="label-text">🏭 Fabricant</span>
+                  <span class="label-text">{t("cataloguePage.manufacturer")}</span>
                 </label>
                 <select
                   class="select select-bordered"
                   value={filterBrand}
                   onChange={(e) => setFilterBrand((e.target as HTMLSelectElement).value)}
                 >
-                  <option value="">Tous</option>
+                  <option value="">{t("common.all")}</option>
                   {brands.map(brand => (
                     <option key={brand} value={brand}>{brand}</option>
                   ))}
@@ -240,14 +241,14 @@ export default function CataloguePage() {
               
               <div class="form-control">
                 <label class="label">
-                  <span class="label-text">💻 Puce</span>
+                  <span class="label-text">{t("cataloguePage.chip")}</span>
                 </label>
                 <select
                   class="select select-bordered"
                   value={filterChip}
                   onChange={(e) => setFilterChip((e.target as HTMLSelectElement).value)}
                 >
-                  <option value="">Toutes</option>
+                  <option value="">{t("cataloguePage.all")}</option>
                   <option value="esp32">ESP32</option>
                   <option value="esp8266">ESP8266</option>
                   <option value="esp32-c3">ESP32-C3</option>
@@ -268,7 +269,7 @@ export default function CataloguePage() {
                     setFilterChip("");
                   }}
                 >
-                  Réinitialiser
+                  {t("cataloguePage.reset")}
                 </button>
               </div>
             </div>
@@ -281,8 +282,8 @@ export default function CataloguePage() {
         {devices.length === 0 ? (
           <EmptyState
             icon="📦"
-            title="Aucun appareil trouvé"
-            message="Essayez de modifier vos filtres ou lancez la synchronisation depuis Admin."
+            title={t("common.no_devices_found")}
+            message={t("cataloguePage.try_changing_your_filters_run")}
           />
         ) : (
           <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
@@ -352,7 +353,7 @@ export default function CataloguePage() {
             
             {selectedDevice.components && selectedDevice.components.length > 0 && (
               <div class="mb-4">
-                <h4 class="font-semibold mb-2">🔧 Composants utilisés</h4>
+                <h4 class="font-semibold mb-2">{t("cataloguePage.components_used")}</h4>
                 <div class="flex flex-wrap gap-2">
                   {selectedDevice.components.map(comp => (
                     <div key={comp.id} class="badge badge-lg badge-outline gap-2">
@@ -367,7 +368,7 @@ export default function CataloguePage() {
             
             {selectedDevice.yaml_content && (
               <div class="mb-4">
-                <h4 class="font-semibold mb-2">📄 Configuration YAML</h4>
+                <h4 class="font-semibold mb-2">{t("cataloguePage.yaml_configuration")}</h4>
                 <pre class="bg-base-200 p-4 rounded-lg overflow-x-auto text-xs">
                   <code>{selectedDevice.yaml_content}</code>
                 </pre>
@@ -397,23 +398,23 @@ export default function CataloguePage() {
                 }}
               >
                 <span>🚀</span>
-                Créer depuis ce modèle
+                {t("cataloguePage.create_from_template")}
               </button>
               <button class="btn" onClick={handleCloseDetail}>
-                Fermer
+                {t("common.close")}
               </button>
             </div>
             
             <div class="mt-4 text-xs opacity-60">
               <p>
-                Licence {selectedDevice.license} • 
+                {t("cataloguePage.license", { license: selectedDevice.license })} 
                 <a
                   href="https://github.com/esphome/esphome-devices"
                   target="_blank"
                   rel="noopener noreferrer"
                   class="link"
                 >
-                  Catalogue ESPHome Devices
+                  {t("cataloguePage.esphome_devices_catalog")}
                 </a>
               </p>
             </div>

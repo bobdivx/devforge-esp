@@ -3,10 +3,6 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import { AdminHomeModern } from "../../islands/AdminHomeModern";
 ---
 
-<BaseLayout
-  title="Administration"
-  kicker="Plateforme"
-  lede="Comptes, courtier MQTT, Home Assistant, défauts firmware et artefacts."
->
+<BaseLayout titleKey="pages.admin.title" kickerKey="pages.admin.platform" ledeKey="pages.admin.lede">
   <AdminHomeModern client:load />
 </BaseLayout>

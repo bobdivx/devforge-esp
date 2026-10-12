@@ -29,6 +29,7 @@ import {
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatDuration, type MemoryUse, type PhaseDef } from "../lib/build-progress";
+import { t, formatFixed } from "../i18n";
 
 export type ProgressStatus = "queued" | "running" | "success" | "failed";
 
@@ -207,7 +208,7 @@ function MemoryBar({ label, use }: { label: string; use: MemoryUse }) {
       <div class="bp-mem-head">
         <span>{label}</span>
         <span class="tabular-nums">
-          {(use.used / 1024).toFixed(0)} / {(use.total / 1024).toFixed(0)} Ko · {use.percent.toFixed(1)} %
+          {t("buildProgress.kb", { p0: formatFixed(use.used / 1024, 0), p1: formatFixed(use.total / 1024, 0), p2: formatFixed(use.percent, 1) })}
         </span>
       </div>
       <div class="bp-mem-track">
@@ -239,15 +240,15 @@ export function LogsPanel({ logs, forceOpen }: { logs: string[]; forceOpen: bool
   return (
     <details class="bp-logs" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>
-        <span>{open ? "Masquer les logs" : "Voir les logs"}</span>
-        <span class="bp-logs-count">{logs.length} lignes</span>
+        <span>{open ? t("buildProgress.hide_logs") : t("buildProgress.show_logs")}</span>
+        <span class="bp-logs-count">{logs.length} {t("buildProgress.lines")}</span>
       </summary>
       <div class="bp-logs-body">
         <button type="button" class="btn btn-ghost btn-xs rounded-lg bp-logs-copy" onClick={() => void copy()} disabled={!logs.length}>
-          <ClipboardCopy size={14} aria-hidden="true" /> {copied ? "Copié" : "Copier"}
+          <ClipboardCopy size={14} aria-hidden="true" /> {copied ? t("common.copied") : t("common.copy")}
         </button>
         <pre ref={box} aria-label="Logs">
-          {logs.length ? logs.join("\n") : "En attente des logs…"}
+          {logs.length ? logs.join("\n") : t("buildProgress.waiting_logs")}
         </pre>
       </div>
     </details>
@@ -261,7 +262,7 @@ export function BuildProgress({ view }: { view: ProgressView }) {
   const current = view.phases[Math.max(0, Math.min(view.phases.length - 1, view.phaseIndex))];
   const done = view.status === "success";
   const failed = view.status === "failed";
-  const headline = view.status === "queued" ? "En file d’attente sur le serveur…" : done ? view.successText || "Terminé" : failed ? `Échec : ${current?.label ?? ""}` : current?.label ?? "";
+  const headline = view.status === "queued" ? t("buildProgress.queued_server") : done ? view.successText || t("common.done") : failed ? t("buildProgress.failed", { p0: current?.label ?? "" }) : current?.label ?? "";
 
   return (
     <section class={`bp is-${view.status} bp-${view.kind}`} aria-live="polite" aria-busy={view.status === "running"}>
@@ -278,13 +279,13 @@ export function BuildProgress({ view }: { view: ProgressView }) {
           </h3>
           <p class="bp-detail">{failed ? view.errorMessage || view.detail : view.detail || "\u00a0"}</p>
           <p class="bp-times">
-            <span>Écoulé : {formatDuration(elapsed)}</span>
-            {view.status === "running" ? <span>Restant : {eta != null ? (eta < 5 ? "presque fini" : `≈ ${formatDuration(eta)}`) : "estimation…"}</span> : null}
+            <span>{t("buildProgress.elapsed")} {formatDuration(elapsed)}</span>
+            {view.status === "running" ? <span>{t("buildProgress.remaining")} {eta != null ? (eta < 5 ? t("buildProgress.almost_done") : `≈ ${formatDuration(eta)}`) : t("buildProgress.estimating")}</span> : null}
           </p>
         </div>
       </div>
 
-      <ol class="bp-steps" aria-label="Étapes">
+      <ol class="bp-steps" aria-label={t("common.steps")}>
         {view.phases.map((p, i) => {
           const state = done || i < view.phaseIndex ? "done" : i === view.phaseIndex ? (failed ? "failed" : "current") : "todo";
           const Icon = state === "failed" ? XCircle : state === "done" && p.id !== "done" ? Check : ICONS[p.id] || Cpu;
@@ -301,7 +302,7 @@ export function BuildProgress({ view }: { view: ProgressView }) {
 
       {view.firstBuild && view.status === "running" && view.kind === "compile" ? (
         <p class="bp-note">
-          <Download size={15} aria-hidden="true" /> Première compilation : téléchargement des outils une seule fois, environ 5 min. Les suivantes prennent moins d’une minute ou deux.
+          <Download size={15} aria-hidden="true" /> {t("buildProgress.first_build_tools_are_downloaded")}
         </p>
       ) : null}
 
@@ -316,7 +317,7 @@ export function BuildProgress({ view }: { view: ProgressView }) {
         <div class="bp-error" role="alert">
           <AlertTriangle size={18} aria-hidden="true" />
           <div>
-            <p class="bp-error-title">{view.kind === "compile" ? "La compilation a échoué" : "Le flash a échoué"}</p>
+            <p class="bp-error-title">{view.kind === "compile" ? t("buildProgress.build_failed") : t("buildProgress.flash_failed")}</p>
             {view.errorLine ? <code class="bp-error-line">{view.errorLine}</code> : null}
             {view.errorMessage && view.errorMessage !== view.errorLine ? <p class="bp-error-msg">{view.errorMessage}</p> : null}
           </div>

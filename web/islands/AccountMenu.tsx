@@ -1,6 +1,7 @@
 /** @jsxImportSource preact */
 import { useEffect, useState } from "preact/hooks";
 import { apiJson, type SessionPayload } from "../lib/spaces";
+import { t } from "../i18n";
 
 function initialsOf(name: string, email: string): string {
   const source = name.trim() || email.split("@")[0] || "?";
@@ -16,9 +17,9 @@ function avatarOf(email: string): string {
 
 function roleLabel(role: string): string {
   if (role === "admin") return "Admin";
-  if (role === "owner") return "Responsable";
-  if (role === "staff") return "Équipe";
-  return "Visiteur";
+  if (role === "owner") return t("accountMenu.owner");
+  if (role === "staff") return t("common.team");
+  return t("accountMenu.visitor");
 }
 
 export function AccountMenu() {
@@ -45,7 +46,7 @@ export function AccountMenu() {
       <a
         class="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-base-300 bg-base-100 text-xs font-bold text-base-content/70"
         href="/connexion"
-        aria-label="Se connecter"
+        aria-label={t("common.sign")}
       >
         ?
       </a>
@@ -65,7 +66,7 @@ export function AccountMenu() {
       <button
         type="button"
         class="grid h-9 w-9 place-items-center overflow-hidden rounded-full border border-base-300 bg-teal text-xs font-bold text-white"
-        aria-label={`Compte de ${user.name}`}
+        aria-label={t("accountMenu.account_of", { name: user.name })}
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
@@ -83,11 +84,11 @@ export function AccountMenu() {
           <div class="mt-3 flex flex-col gap-1">
             {user.role === "admin" ? (
               <a class="rounded-xl px-2 py-2 text-sm hover:bg-base-200" href="/admin">
-                Administration
+                {t("common.administration")}
               </a>
             ) : null}
             <button type="button" class="rounded-xl px-2 py-2 text-left text-sm hover:bg-base-200" onClick={logout}>
-              Se déconnecter
+              {t("accountMenu.sign_out")}
             </button>
           </div>
         </div>

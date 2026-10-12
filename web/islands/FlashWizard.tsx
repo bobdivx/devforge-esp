@@ -36,6 +36,7 @@ import {
   variantsFor,
   type BoardVariantId,
 } from "../lib/esp-boards";
+import { t } from "../i18n";
 
 function Field({ label, children }: { label: string; children: ComponentChildren }) {
   return (
@@ -103,7 +104,7 @@ function WiringSchema({
             {board}
           </text>
           <text x="58" y="92" fill="#94a3b8" font-size="11" font-family="DM Sans, sans-serif">
-            Profil sans sonde Dallas
+            {t("flashWizard.profile_without_dallas_probe")}
           </text>
           <g class="flash-usb">
             <rect x={is8266 ? 92 : 98} y="148" width="56" height="18" rx="4" fill="#0ea5e9" />
@@ -112,7 +113,7 @@ function WiringSchema({
             </text>
           </g>
           <text x="240" y="90" fill="#475569" font-size="12" font-family="DM Sans, sans-serif">
-            Branchez uniquement l’USB pour flasher DFESP.
+            {t("flashWizard.just_plug_usb_flash_dfesp")}
           </text>
         </svg>
       </div>
@@ -165,7 +166,7 @@ function WiringSchema({
             DS18B20
           </text>
           <text x="386" y="164" fill="#64748b" font-size="10" font-family="DM Sans, sans-serif">
-            sonde Dallas
+            {t("flashWizard.dallas_probe")}
           </text>
         </g>
 
@@ -186,7 +187,7 @@ function WiringSchema({
         </g>
 
         <text x="36" y="248" fill="#64748b" font-size="11" font-family="DM Sans, sans-serif">
-          Résistance 4,7 kΩ entre 3V3 et DATA recommandée.
+          {t("flashWizard.4_7_k_resistor_between")}
         </text>
       </svg>
     </div>
@@ -258,14 +259,14 @@ export function FlashWizard(props: FlashWizardProps) {
   async function identifyChip() {
     setDetectingChip(true);
     setChipError(null);
-    props.onStatus("Identification de la carte…");
+    props.onStatus(t("flashWizard.identifying_board_2"));
     try {
       const detected = await detectEspChip();
       if (detected.ok) {
         setChipAuto(detected.family);
         setChipName(detected.name);
         applyBoard(detected.family, DEFAULT_VARIANT[detected.family]);
-        props.onStatus(`Carte ${detected.name} détectée`);
+        props.onStatus(t("flashWizard.board_detected_2", { name: detected.name }));
         go("board");
       } else {
         setChipAuto(null);
@@ -288,7 +289,7 @@ export function FlashWizard(props: FlashWizardProps) {
       setProbe(result);
       if (result.ok) {
         setInstallerOpened(null);
-        props.onStatus(`USB prêt · ${result.name}`);
+        props.onStatus(t("flashWizard.usb_ready", { name: result.name }));
         setProbing(false);
         await identifyChip();
         return;
@@ -320,7 +321,7 @@ export function FlashWizard(props: FlashWizardProps) {
     syncWifi();
     props.onBusy(true);
     props.onError(null);
-    setStatus("Préparation…");
+    setStatus(t("common.getting_ready"));
     setProgress(null);
     setHeardCount(0);
     go("flash");
@@ -357,27 +358,27 @@ export function FlashWizard(props: FlashWizardProps) {
       setHeardCount(heard.length);
       await props.onHeard(heard);
       const message = heard.length
-        ? `${heard.length} sonde${heard.length > 1 ? "s" : ""} détectée${heard.length > 1 ? "s" : ""} sur le bus.`
+        ? t("flashWizard.detected_bus", { length: heard.length, p1: heard.length > 1 ? "s" : "", p2: heard.length > 1 ? "s" : "" })
         : localSsid.trim()
-          ? "La carte rejoint le Wi-Fi. Les sondes s’annoncent toutes seules."
-          : `Ouvrez le réseau ${portalName(props.deviceKey)} pour saisir le Wi-Fi.`;
+          ? t("flashWizard.board_joining_wi_fi_probes")
+          : t("flashWizard.open_network_enter_wi_fi", { p0: portalName(props.deviceKey) });
       setDoneMessage(message);
       setProgress(100);
-      setStatus("Flash terminé.");
+      setStatus(t("flashWizard.flash_done"));
       go("done");
     } catch (err) {
       const name = err instanceof DOMException ? err.name : "";
       if (name === "NotFoundError") {
-        setStatus("Aucun port choisi.");
-        props.onStatus("Aucun port choisi.");
+        setStatus(t("flashWizard.no_port_selected"));
+        props.onStatus(t("flashWizard.no_port_selected"));
         setProbe({
           ok: false,
           reason: "cancelled",
-          message: "Aucun port série choisi. Vérifiez le driver USB, puis réessayez.",
+          message: t("common.no_serial_port_selected_check"),
         });
         go("drivers");
       } else {
-        const message = err instanceof Error ? err.message : "Flash impossible.";
+        const message = err instanceof Error ? err.message : t("flashWizard.flash_failed");
         props.onError(message);
         setStatus(message);
         go("config");
@@ -389,7 +390,7 @@ export function FlashWizard(props: FlashWizardProps) {
 
   return (
     <div class="flash-wizard">
-      <nav class="flash-wizard__steps" aria-label="Étapes du flash DFESP">
+      <nav class="flash-wizard__steps" aria-label={t("flashWizard.dfesp_flash_steps")}>
         {WIZARD_STEPS.map((item, index) => {
           const state = index < stepIndex ? "is-done" : index === stepIndex ? "is-active" : "";
           return (
@@ -403,10 +404,9 @@ export function FlashWizard(props: FlashWizardProps) {
 
       {step === "drivers" ? (
         <div class="flash-wizard__panel flex flex-col gap-3" key="drivers">
-          <h3 class="font-display text-xl font-medium">Port USB</h3>
+          <h3 class="font-display text-xl font-medium">{t("flashWizard.usb_port")}</h3>
           <p class="text-sm text-base-content/65">
-            Machine : <span class="font-medium">{osLabel(hostOs)}</span>. Branchez la carte DFESP, puis vérifiez le port —
-            on identifiera ensuite automatiquement ESP32 ou ESP8266.
+            {t("flashWizard.computer")} <span class="font-medium">{osLabel(hostOs)}</span>{t("flashWizard.plug_dfesp_board_then_check")}
           </p>
 
           {!serialOk.ok ? (
@@ -417,8 +417,7 @@ export function FlashWizard(props: FlashWizardProps) {
 
           {usbReady && probe && probe.ok ? (
             <p class="rounded-box border border-success/25 bg-success/10 px-3 py-2 text-sm text-success">
-              Driver OK — {probe.name} détecté
-              {probe.vendorId ? ` (USB 0x${probe.vendorId.toString(16)})` : ""}.
+              {t("flashWizard.driver_ok_detected", { name: probe.name, p1: probe.vendorId ? ` (USB 0x${probe.vendorId.toString(16)})` : "" })}
             </p>
           ) : null}
 
@@ -430,13 +429,13 @@ export function FlashWizard(props: FlashWizardProps) {
 
           {detectingChip ? (
             <p class="rounded-box border border-info/25 bg-info/10 px-3 py-2 text-sm text-info" role="status">
-              Identification de la carte en cours…
+              {t("flashWizard.identifying_board")}
             </p>
           ) : null}
 
           {installerOpened ? (
             <p class="rounded-box border border-info/25 bg-info/10 px-3 py-2 text-sm text-info">
-              Installateur ouvert : {installerOpened}. Terminez l’installation, rebranchez la carte, puis cliquez sur « Revérifier ».
+              {t("flashWizard.installer_opened_finish_install_plug", { installerOpened })}
             </p>
           ) : null}
 
@@ -451,14 +450,14 @@ export function FlashWizard(props: FlashWizardProps) {
             ) : (
               <Usb size={18} aria-hidden="true" />
             )}
-            {usbReady ? "Revérifier et détecter la carte" : "Vérifier le port USB"}
+            {usbReady ? t("flashWizard.check_again_detect_board") : t("flashWizard.check_usb_port")}
           </button>
 
           {showDriverInstallers && (hostOs === "windows" || hostOs === "mac" || hostOs === "linux" || hostOs === "unknown") ? (
             <div class="flex flex-col gap-2">
-              <h4 class="text-sm font-medium">Installer le driver manquant</h4>
+              <h4 class="text-sm font-medium">{t("flashWizard.install_missing_driver")}</h4>
               <p class="text-sm text-base-content/65">
-                {driverHint("unknown", hostOs)} Souvent CH340 ou CP210x selon la puce USB de la carte.
+                {t("flashWizard.usually_ch340_cp210x_depending_board", { p0: driverHint("unknown", hostOs) })}
               </p>
               <ul class="flex flex-col gap-2">
                 {driverPackages
@@ -486,12 +485,12 @@ export function FlashWizard(props: FlashWizardProps) {
           ) : null}
 
           {!probe && serialOk.ok ? (
-            <p class="text-sm text-base-content/60">Les liens d’installation n’apparaissent que si le port USB n’est pas reconnu.</p>
+            <p class="text-sm text-base-content/60">{t("flashWizard.install_links_only_show_up")}</p>
           ) : null}
 
           {hostOs === "android" || hostOs === "ios" ? (
             <p class="text-sm text-base-content/70">
-              Le flash USB se fait depuis un ordinateur (Chrome ou Edge). Sur téléphone, utilisez plutôt le programme Arduino en secours.
+              {t("flashWizard.usb_flashing_happens_from_computer")}
             </p>
           ) : null}
 
@@ -502,12 +501,12 @@ export function FlashWizard(props: FlashWizardProps) {
               disabled={!usbReady || detectingChip}
               onClick={() => void (chipAuto ? go("board") : identifyChip())}
             >
-              Continuer
+              {t("common.continue")}
               <ChevronRight size={18} aria-hidden="true" />
             </button>
             {!usbReady ? (
               <button class="btn btn-ghost min-h-11" type="button" onClick={() => go("board")}>
-                Choisir la carte à la main
+                {t("flashWizard.pick_board_by_hand")}
               </button>
             ) : null}
           </div>
@@ -517,21 +516,21 @@ export function FlashWizard(props: FlashWizardProps) {
       {step === "board" ? (
         <div class="flash-wizard__panel flex flex-col gap-3" key="board">
           <h3 class="font-display text-xl font-medium">
-            {chipAuto ? "Carte détectée" : "Quelle carte branchez-vous ?"}
+            {chipAuto ? t("flashWizard.board_detected") : t("flashWizard.which_board_are_you_plugging")}
           </h3>
           {chipAuto && chipName ? (
             <p class="rounded-box border border-success/25 bg-success/10 px-3 py-2 text-sm text-success">
-              {chipName} reconnue automatiquement — schéma et broche adaptés.
+              {t("flashWizard.recognized_automatically_wiring_pin_adju", { chipName })}
             </p>
           ) : (
             <p class="text-sm text-base-content/65">
               {chipError
-                ? `${chipError} Choisissez le type à la main.`
-                : "Le type se lit sur la puce via USB après le test du port. Vous pouvez aussi choisir à la main."}
+                ? t("flashWizard.pick_type_by_hand", { chipError })
+                : t("flashWizard.type_read_from_chip_over")}
             </p>
           )}
           <label class="flex flex-col gap-1.5 text-sm">
-            <span class="font-medium">Modèle de carte</span>
+            <span class="font-medium">{t("flashWizard.board_model")}</span>
             <select
               class="select select-bordered min-h-11 w-full bg-base-100"
               value={boardVariant}
@@ -548,7 +547,7 @@ export function FlashWizard(props: FlashWizardProps) {
               ))}
             </select>
             <span class="text-xs text-base-content/60">
-              {BOARD_VARIANTS.find((item) => item.id === boardVariant)?.subtitle} L’USB identifie la puce, pas le connecteur : un WROOM-32B 30 broches n’a pas le même silkscreen qu’un DevKitC 38 broches.
+              {t("flashWizard.usb_identifies_chip_not_connector", { subtitle: BOARD_VARIANTS.find((item) => item.id === boardVariant)?.subtitle })}
             </span>
           </label>
 
@@ -577,13 +576,13 @@ export function FlashWizard(props: FlashWizardProps) {
           </div>
 
           <p class="text-sm text-base-content/65">
-            Ensuite, choisissez vos capteurs / actionneurs — le profil et le schéma se mettent à jour tout seuls.
+            {t("flashWizard.next_pick_your_sensors_actuators")}
           </p>
 
           <div class="flex flex-wrap gap-2">
             <button class="btn btn-ghost min-h-11" type="button" onClick={() => go("drivers")}>
               <ChevronLeft size={18} aria-hidden="true" />
-              Retour
+              {t("common.back")}
             </button>
             {!chipAuto ? (
               <button
@@ -593,11 +592,11 @@ export function FlashWizard(props: FlashWizardProps) {
                 onClick={() => void identifyChip()}
               >
                 {detectingChip ? <span class="loading loading-spinner loading-sm" aria-hidden="true" /> : <RefreshCw size={18} aria-hidden="true" />}
-                Détecter via USB
+                {t("common.detect_over_usb")}
               </button>
             ) : null}
             <button class="btn btn-primary min-h-11" type="button" onClick={() => go("components")}>
-              Continuer
+              {t("common.continue")}
               <ChevronRight size={18} aria-hidden="true" />
             </button>
           </div>
@@ -606,17 +605,17 @@ export function FlashWizard(props: FlashWizardProps) {
 
       {step === "components" ? (
         <div class="flash-wizard__panel flex flex-col gap-3" key="components">
-          <h3 class="font-display text-xl font-medium">Quels composants branchez-vous ?</h3>
+          <h3 class="font-display text-xl font-medium">{t("flashWizard.which_components_are_you_plugging")}</h3>
           <p class="text-sm text-base-content/65">
-            Guide pas à pas inspiré des familles{" "}
+            {t("flashWizard.step_by_step_guide_inspired")}{" "}
             <a class="link link-primary" href="https://esphome.io/components/" target="_blank" rel="noreferrer">
               ESPHome Components
             </a>
-            . Sélectionnez un ou plusieurs modules.
+            {t("flashWizard.select_one_more_modules")}
           </p>
           <ComponentPicker board={props.board} selected={props.componentIds} onChange={applyComponents} compact />
           <p class="text-sm text-base-content/65">
-            Profil déduit :{" "}
+            {t("flashWizard.inferred_profile")}{" "}
             <span class="font-medium">
               {DEVICE_PROFILES.find((p) => p.id === props.profile)?.title ?? props.profile}
             </span>
@@ -624,13 +623,13 @@ export function FlashWizard(props: FlashWizardProps) {
           <div class="flex flex-wrap gap-2">
             <button class="btn btn-ghost min-h-11" type="button" onClick={() => go("board")}>
               <ChevronLeft size={18} aria-hidden="true" />
-              Retour
+              {t("common.back")}
             </button>
             <button class="btn btn-outline min-h-11" type="button" onClick={() => applyComponents([])}>
-              Aucun (générique)
+              {t("flashWizard.none_generic")}
             </button>
             <button class="btn btn-primary min-h-11" type="button" onClick={() => go("wiring")}>
-              Voir le câblage
+              {t("common.see_wiring")}
               <ChevronRight size={18} aria-hidden="true" />
             </button>
           </div>
@@ -639,9 +638,9 @@ export function FlashWizard(props: FlashWizardProps) {
 
       {step === "wiring" ? (
         <div class="flash-wizard__panel flex flex-col gap-3" key="wiring">
-          <h3 class="font-display text-xl font-medium">Câblage {props.board}</h3>
+          <h3 class="font-display text-xl font-medium">{t("common.wiring_2")} {props.board}</h3>
           <p class="text-sm text-base-content/65">
-            Suivez le schéma pour chaque module sélectionné, puis branchez l’USB pour flasher.
+            {t("flashWizard.follow_diagram_each_selected_module")}
           </p>
           <WiringGuide board={props.board} boardId={boardVariant} componentIds={props.componentIds} />
           {needsDallas && !props.componentIds.includes("ds18b20") ? (
@@ -650,10 +649,10 @@ export function FlashWizard(props: FlashWizardProps) {
           <div class="flex flex-wrap gap-2">
             <button class="btn btn-ghost min-h-11" type="button" onClick={() => go("components")}>
               <ChevronLeft size={18} aria-hidden="true" />
-              Retour
+              {t("common.back")}
             </button>
             <button class="btn btn-primary min-h-11" type="button" onClick={() => go("config")}>
-              Câblage OK
+              {t("common.wiring_done")}
               <ChevronRight size={18} aria-hidden="true" />
             </button>
           </div>
@@ -662,15 +661,15 @@ export function FlashWizard(props: FlashWizardProps) {
 
       {step === "config" ? (
         <div class="flash-wizard__panel flex flex-col gap-3" key="config">
-          <h3 class="font-display text-xl font-medium">Réglages de cette carte</h3>
+          <h3 class="font-display text-xl font-medium">{t("flashWizard.board_settings")}</h3>
           <p class="text-sm text-base-content/65">
-            Identifiant <span class="font-medium">{props.deviceKey}</span>
+            {t("flashWizard.identifier")} <span class="font-medium">{props.deviceKey}</span>
             {props.mqttHost ? ` · courtier ${props.mqttHost}` : " · courtier local (127.0.0.1)"}
             {" · "}
-            profil {DEVICE_PROFILES.find((p) => p.id === props.profile)?.title ?? props.profile}
+            {t("flashWizard.profile", { p0: DEVICE_PROFILES.find((p) => p.id === props.profile)?.title ?? props.profile })}
           </p>
           {needsDallas ? (
-            <Field label="Broche data (Dallas)">
+            <Field label={t("flashWizard.data_pin_dallas")}>
               <select
                 class="select select-bordered min-h-11 w-full bg-base-100"
                 value={props.gpio}
@@ -691,7 +690,7 @@ export function FlashWizard(props: FlashWizardProps) {
           ) : (
             <WiringSchema board={props.board} gpio={props.gpio} showDallas={needsDallas} />
           )}
-          <Field label="Période de mesure (secondes)">
+          <Field label={t("flashWizard.measurement_period_seconds")}>
             <input
               class="input input-bordered min-h-11 w-full bg-base-100"
               type="number"
@@ -705,10 +704,10 @@ export function FlashWizard(props: FlashWizardProps) {
           <div class="rounded-box border border-base-300 p-3">
             <div class="mb-2 flex items-center gap-2 text-sm font-medium">
               <Wifi size={16} aria-hidden="true" />
-              Wi-Fi du site (optionnel)
+              {t("flashWizard.site_wi_fi_optional")}
             </div>
             <p class="mb-3 text-sm text-base-content/65">
-              Si vide, la carte ouvre {props.network || portalName(props.deviceKey)} pour la saisie sur place.
+              {t("flashWizard.if_empty_board_opens_so", { p0: props.network || portalName(props.deviceKey) })}
             </p>
             <form
               class="flex flex-col gap-3"
@@ -725,7 +724,7 @@ export function FlashWizard(props: FlashWizardProps) {
                   onInput={(event) => setLocalSsid((event.currentTarget as HTMLInputElement).value)}
                 />
               </Field>
-              <Field label="Mot de passe">
+              <Field label={t("common.password")}>
                 <input
                   class="input input-bordered min-h-11 w-full bg-base-100"
                   type="password"
@@ -741,11 +740,11 @@ export function FlashWizard(props: FlashWizardProps) {
           <div class="flex flex-wrap gap-2">
             <button class="btn btn-ghost min-h-11" type="button" disabled={props.busy} onClick={() => go("wiring")}>
               <ChevronLeft size={18} aria-hidden="true" />
-              Retour
+              {t("common.back")}
             </button>
             <button class="btn btn-primary min-h-11" type="button" disabled={props.busy} onClick={() => void runFlash()}>
               <Usb size={18} aria-hidden="true" />
-              Flasher maintenant
+              {t("flashWizard.flash_now")}
             </button>
           </div>
         </div>
@@ -753,13 +752,13 @@ export function FlashWizard(props: FlashWizardProps) {
 
       {step === "flash" ? (
         <div class="flash-wizard__panel flex flex-col gap-4" key="flash">
-          <h3 class="font-display text-xl font-medium">Écriture en cours</h3>
-          <p class="text-sm text-base-content/70">{status || "Connexion…"}</p>
+          <h3 class="font-display text-xl font-medium">{t("flashWizard.writing")}</h3>
+          <p class="text-sm text-base-content/70">{status || t("flashWizard.connecting")}</p>
           <div class="flash-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress ?? undefined}>
             <div class={`flash-progress__bar ${progress == null ? "is-indeterminate" : ""}`} style={progress == null ? undefined : { width: `${progress}%` }} />
           </div>
           <WiringSchema board={props.board} gpio={props.gpio} showDallas={needsDallas} />
-          <p class="text-sm text-base-content/65">Ne débranchez pas l’USB pendant l’écriture.</p>
+          <p class="text-sm text-base-content/65">{t("flashWizard.don_t_unplug_usb_while")}</p>
         </div>
       ) : null}
 
@@ -767,12 +766,12 @@ export function FlashWizard(props: FlashWizardProps) {
         <div class="flash-wizard__panel flex flex-col gap-3" key="done">
           <div class="flex items-center gap-2 text-success">
             <Check size={22} aria-hidden="true" />
-            <h3 class="font-display text-xl font-medium text-base-content">Carte DFESP prête</h3>
+            <h3 class="font-display text-xl font-medium text-base-content">{t("flashWizard.dfesp_board_ready")}</h3>
           </div>
           <p class="text-sm text-base-content/75">{doneMessage}</p>
           {heardCount ? (
             <p class="rounded-box border border-success/25 bg-success/10 px-3 py-2 text-sm text-success">
-              {heardCount} adresse{heardCount > 1 ? "s" : ""} enregistrée{heardCount > 1 ? "s" : ""}. Nommez-les si besoin.
+              {t("flashWizard.saved_name_them_if_needed", { heardCount, p1: heardCount > 1 ? "s" : "", p2: heardCount > 1 ? "s" : "" })}
             </p>
           ) : null}
           <button
@@ -784,7 +783,7 @@ export function FlashWizard(props: FlashWizardProps) {
               go("board");
             }}
           >
-            Reprogrammer
+            {t("flashWizard.reflash")}
           </button>
         </div>
       ) : null}

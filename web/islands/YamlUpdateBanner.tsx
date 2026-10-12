@@ -10,6 +10,7 @@ import { apiJson } from "../lib/spaces";
 import { applyUpdates, lineDiff, pendingUpdates } from "../lib/yaml-updates";
 import { useCompileAndOta, type OtaDevice } from "../lib/use-compile-ota";
 import { OtaProgress } from "./OtaRunner";
+import { t } from "../i18n";
 
 export function DiffView({ before, after }: { before: string; after: string }) {
   const lines = useMemo(() => lineDiff(before, after), [before, after]);
@@ -46,13 +47,13 @@ export function YamlUpdateBanner({ device, yaml, onSaved }: { device: OtaDevice;
       const labels = updates.map((u) => `${u.label} v${u.from}→v${u.to}`).join(", ");
       const r = await apiJson<{ version: number }>(`/api/devices/${encodeURIComponent(device.id)}/yaml`, {
         method: "PUT",
-        body: JSON.stringify({ yaml: next, source: "update", note: `Mise à jour : ${labels}` }),
+        body: JSON.stringify({ yaml: next, source: "update", note: t("yamlUpdateBanner.update", { labels }) }),
       });
       setSaved({ version: r.version, yaml: next, labels });
       setOpen(false);
       await onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Enregistrement impossible.");
+      setError(err instanceof Error ? err.message : t("common.couldn_t_save"));
     } finally {
       setSaving(false);
     }
@@ -63,15 +64,15 @@ export function YamlUpdateBanner({ device, yaml, onSaved }: { device: OtaDevice;
       <div class="surface flex flex-col gap-3 p-4" data-testid="yaml-update-saved">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <p class="text-sm">
-            <span class="font-semibold">Version {saved.version} enregistrée</span> ({saved.labels}). Il reste à la compiler et à l’envoyer à la carte.
+            <span class="font-semibold">{t("yamlUpdateBanner.version_saved", { version: saved.version })}</span> {t("yamlUpdateBanner.still_needs_built_sent_board", { labels: saved.labels })}
           </p>
           <div class="flex gap-2">
             <button class="btn btn-primary btn-sm rounded-xl" type="button" disabled={ota.busy || ota.phase === "done"} onClick={() => void ota.run(saved.yaml)}>
-              {ota.busy ? "En cours…" : "Compiler et mettre à jour en OTA"}
+              {ota.busy ? t("yamlUpdateBanner.progress") : t("yamlUpdateBanner.build_update_over_ota")}
             </button>
             {ota.busy ? null : (
               <button class="btn btn-ghost btn-sm rounded-xl" type="button" onClick={() => setSaved(null)}>
-                Plus tard
+                {t("yamlUpdateBanner.later")}
               </button>
             )}
           </div>
@@ -91,18 +92,18 @@ export function YamlUpdateBanner({ device, yaml, onSaved }: { device: OtaDevice;
           <div class="text-sm">
             {updates.map((u) => (
               <p key={u.id} class="font-semibold">
-                Mise à jour disponible pour {u.label} : {u.summary}
+                {t("yamlUpdateBanner.update_available", { label: u.label, summary: u.summary })}
               </p>
             ))}
-            <p class="text-base-content/65">Vos broches, noms et réglages sont conservés : seules les clés manquantes sont ajoutées. Une nouvelle version est créée dans l’historique.</p>
+            <p class="text-base-content/65">{t("yamlUpdateBanner.your_pins_names_settings_are")}</p>
           </div>
         </div>
         <div class="flex gap-2">
           <button class="btn btn-ghost btn-sm rounded-xl" type="button" onClick={() => setOpen(!open)} aria-expanded={open}>
-            {open ? "Masquer" : "Voir les changements"}
+            {open ? t("yamlUpdateBanner.hide") : t("yamlUpdateBanner.see_changes")}
           </button>
           <button class="btn btn-primary btn-sm rounded-xl" type="button" disabled={saving} onClick={() => void apply()}>
-            {saving ? "…" : "Appliquer"}
+            {saving ? "…" : t("yamlUpdateBanner.apply")}
           </button>
         </div>
       </div>

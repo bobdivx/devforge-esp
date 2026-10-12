@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 /**
  * Lecture de la liste des appareils et calcul de l'état « en ligne » côté page Appareils.
  *
@@ -60,9 +61,9 @@ export function isDeviceOnline(device: FleetDevice, now = Date.now()): boolean {
 export function presenceLabel(presence: Presence): string {
   if (presence === "mqtt") return "MQTT";
   if (presence === "heartbeat") return "Heartbeat";
-  if (presence === "ip") return "IP locale";
-  if (presence === "recent") return "Vu récemment";
-  return "Hors ligne";
+  if (presence === "ip") return t("fleet.local_ip");
+  if (presence === "recent") return t("common.seen_recently");
+  return t("fleet.offline");
 }
 
 export function fleetStats(devices: FleetDevice[], now = Date.now()) {

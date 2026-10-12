@@ -3,10 +3,6 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 import { HomeDashboardModern } from "../islands/HomeDashboardModern";
 ---
 
-<BaseLayout
-  title="Accueil"
-  kicker="DevForgeESP"
-  lede="Statut des cartes en production et au lab, courtier MQTT, et lien Home Assistant."
->
+<BaseLayout titleKey="pages.home.title" ledeKey="pages.home.lede">
   <HomeDashboardModern client:load />
 </BaseLayout>

@@ -1,9 +1,10 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { AuthForm } from "../islands/AuthForm";
+import { t } from "../i18n";
 ---
 
-<BaseLayout title="Connexion" bare>
+<BaseLayout titleKey="pages.login.title" bare>
   <div class="auth-shell enter">
     <a href="/accueil" class="flex items-center gap-2.5 transition-opacity hover:opacity-80">
       <span class="grid h-10 w-10 place-items-center rounded-2xl bg-teal-soft font-display text-sm font-bold text-teal">
@@ -13,21 +14,16 @@ import { AuthForm } from "../islands/AuthForm";
     </a>
     <section class="auth-card" aria-labelledby="auth-title">
       <header class="mb-6 text-center">
-        <h1 id="auth-title" class="font-display text-2xl font-bold tracking-tight sm:text-[1.65rem]">
-          Connexion
-        </h1>
+        <h1 id="auth-title" class="font-display text-2xl font-bold tracking-tight sm:text-[1.65rem]" data-i18n="pages.login.title">{t("pages.login.title")}</h1>
         <p class="mt-2 text-sm leading-relaxed text-base-content/60">
-          Retrouvez vos appareils ESP. Première fois ?{" "}
-          <a class="font-medium text-primary underline-offset-2 hover:underline" href="/demarrage">
-            Créer l’admin
-          </a>
-          .
+          <span data-i18n="pages.login.lede">{t("pages.login.lede")}</span>{" "}
+          <a class="font-medium text-primary underline-offset-2 hover:underline" href="/demarrage" data-i18n="pages.login.create_admin">{t("pages.login.create_admin")}</a>.
         </p>
       </header>
       <AuthForm client:load mode="login" />
     </section>
     <p class="text-center text-sm text-base-content/50">
-      <a class="underline-offset-2 hover:text-primary hover:underline" href="/accueil">Retour à l’accueil</a>
+      <a class="underline-offset-2 hover:text-primary hover:underline" href="/accueil" data-i18n="pages.back_home">{t("pages.back_home")}</a>
     </p>
   </div>
 </BaseLayout>
