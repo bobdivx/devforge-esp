@@ -20,6 +20,7 @@ import { deviceWiring, wiredComponents, WIRING_SOURCE_LABEL } from "../lib/devic
 import { chartSeries } from "../lib/device-chart";
 import { YamlUpdateBanner } from "./YamlUpdateBanner";
 import { Troubleshoot } from "./Troubleshoot";
+import { HomeAssistantPanel } from "./HomeAssistantPanel";
 
 interface DeskItem {
   at: string;
@@ -407,9 +408,11 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
         <NativeStatus state={native.state} onRetry={native.retry} onDetect={native.retry} />
       ) : null}
 
+      {desk && isEsphome && tab === "live" ? <HomeAssistantPanel deviceId={desk.id} deviceName={desk.name} compact /> : null}
       {desk && isEsphome && tab === "live" ? <EsphomeLive state={native.state} command={native.command} /> : null}
       {desk && isEsphome && tab === "donnees" ? <EsphomeData state={native.state} /> : null}
       {desk && isEsphome && tab === "logs" ? <EsphomeLogs state={native.state} /> : null}
+      {desk && isEsphome && tab === "reglages" ? <HomeAssistantPanel deviceId={desk.id} deviceName={desk.name} /> : null}
       {desk && isEsphome && tab === "reglages" ? <EsphomeSettings state={native.state} command={native.command} /> : null}
       {desk && tab === "depannage" ? (
         isEsphome && desk.esphomeYaml ? (

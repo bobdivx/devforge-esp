@@ -287,3 +287,19 @@ export function existingSession(deviceId) {
 export function closeAllNativeSessions() {
   for (const s of [...sessions.values()]) s.close();
 }
+
+/**
+ * La carte accepte-t-elle la clé enregistrée ? (poignée de main Noise réussie avec deviceApiKey).
+ * Réutilise la session ouverte si elle est prête ; sinon en ouvre une, attend au plus `timeoutMs`,
+ * et la ferme si personne ne la regarde. Renvoie aussi l'identité de la carte (MAC, nom).
+ */
+export async function probeNativeKey(deviceId, ip, { timeoutMs = 8000, factory, port = 6053 } = {}) {
+  const key = await deviceApiKey(deviceId);
+  const had = sessions.get(deviceId);
+  const s = await nativeSession(deviceId, ip, { factory, port });
+  const started = Date.now();
+  while (s.status !== "prêt" && Date.now() - started < timeoutMs) await new Promise((r) => setTimeout(r, 200));
+  const out = { ok: s.status === "prêt" && s.key === key, status: s.status, error: s.error, info: s.deviceInfo };
+  if (s !== had && !s.subscribers.size) s.close();
+  return out;
+}

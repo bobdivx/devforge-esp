@@ -18,6 +18,7 @@ import {
 } from "./device-yaml.mjs";
 import { callDevice, detectCandidates, hostOf, isAllowedNativePath, resolvePrivateHost } from "./device-native.mjs";
 import { existingSession, nativeSession } from "./esphome-native.mjs";
+import { handleDeviceHomeAssistantRoute } from "./device-home-assistant.mjs";
 import { componentFiles, componentsUsedBy, listLocalComponents, localComponentsDir } from "./esphome-local-components.mjs";
 import { zipStore } from "./zip-store.mjs";
 import {
@@ -614,6 +615,21 @@ async function routeTurso(req, res, next) {
       res.end(zip);
       return;
     }
+
+    // Home Assistant : ajout par config flow, situation dans HA, clé de chiffrement (secours).
+    if (
+      await handleDeviceHomeAssistantRoute(req, res, path, method, {
+        requireFleetSession,
+        assertDeviceAccess,
+        isAdmin,
+        findDeviceRow,
+        nativeHostOf,
+        readJson,
+        json,
+        peekInfo: (id) => existingSession(id)?.deviceInfo || null,
+      })
+    )
+      return;
 
     // API native ESPHome : flux SSE (entités, états, historique borné, logs) et commandes.
     const esStream = path.match(/^\/api\/devices\/([^/]+)\/esphome\/stream$/);

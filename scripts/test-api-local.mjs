@@ -487,6 +487,35 @@ await test("API native ESPHome : flux SSE protégé, session Noise, entités, é
   srv.close();
 });
 
+await test("Home Assistant et clé de chiffrement : 401 sans session, 403 invité, ajout réservé admin, clé sur confirmation et no-store", async () => {
+  const { encrypt } = await import("./crypto.mjs");
+  for (const [m, u, b] of [["GET", "/api/devices/x/home-assistant"], ["POST", "/api/devices/x/home-assistant", {}], ["POST", "/api/devices/x/esphome/encryption-key", { confirm: true }]]) {
+    assert.equal((await call(m, u, { body: b })).status, 401, `${m} ${u}`);
+  }
+  await identity.createUser({ name: "Invité", email: "guest@example.test", password: "motdepasse-guest-1", role: "guest" });
+  const g = await identity.login("guest@example.test", "motdepasse-guest-1");
+  const guestCookie = `dfesp_session=${g.token || g}`;
+  const created = await call("POST", "/api/devices", { cookie: staffCookie, body: { name: "Radar HA", profile: "custom", meta: { firmware: "esphome" } } });
+  const id = created.json.id;
+  assert.equal((await call("POST", `/api/devices/${id}/esphome/encryption-key`, { cookie: guestCookie, body: { confirm: true } })).status, 403);
+  assert.equal((await call("GET", `/api/devices/${id}/home-assistant`, { cookie: guestCookie })).status, 403);
+  assert.equal((await call("POST", `/api/devices/${id}/home-assistant`, { cookie: staffCookie, body: {} })).status, 403, "ajout HA réservé admin");
+  assert.equal((await call("POST", `/api/devices/${id}/esphome/encryption-key`, { cookie: staffCookie, body: {} })).status, 400, "confirmation requise");
+  assert.equal((await call("POST", `/api/devices/${id}/esphome/encryption-key`, { cookie: staffCookie, body: { confirm: true } })).status, 404, "jamais compilé");
+  const key = randomBytes(32).toString("base64");
+  const now = new Date().toISOString();
+  await store.db().execute({ sql: "INSERT INTO esphome_device_secrets (device_id, ota_password_encrypted, api_key_encrypted, created_at, updated_at) VALUES (?,?,?,?,?)", args: [id, encrypt("ota"), encrypt(key), now, now] });
+  const r = await call("POST", `/api/devices/${id}/esphome/encryption-key`, { cookie: staffCookie, body: { confirm: true } });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.key, key);
+  assert.match(r.headers["cache-control"], /no-store/);
+  assert.equal(r.json.verified.device, false, "sans adresse : non vérifiée sur la carte");
+  assert.equal((await call("GET", `/api/devices/${id}/esphome/encryption-key`, { cookie: staffCookie })).status, 405);
+  const st = await call("GET", `/api/devices/${id}/home-assistant`, { cookie: staffCookie });
+  assert.equal(st.status, 200);
+  assert.ok(!st.text.includes(key));
+});
+
 await test("Migrer vers ESPHome : radar51 reste en MQTT, OTA à jeton unique, confirmation puis retour possible", async () => {
   const { mkdirSync, writeFileSync } = await import("node:fs");
   const artifacts = join(dir, "artifacts");

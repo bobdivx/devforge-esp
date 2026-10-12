@@ -9,7 +9,7 @@
     "preview": "node scripts/with-env.mjs node scripts/stack.mjs preview",
     "typecheck": "tsc --noEmit -p web/tsconfig.json",
     "firmware:build": "node scripts/build-firmware.mjs",
-    "test": "node scripts/build-shared.mjs --check && node scripts/test-links.mjs && node scripts/test-stages.mjs && node scripts/test-setup-cards.mjs && node scripts/test-compile-guards.mjs && node scripts/test-esphome-model.mjs && node scripts/test-esphome-components.mjs && node scripts/test-schema-model.mjs && node scripts/test-build-progress.mjs && node scripts/test-wizard-unit.mjs && node scripts/test-api-local.mjs"
+    "test": "node scripts/build-shared.mjs --check && node scripts/test-links.mjs && node scripts/test-stages.mjs && node scripts/test-setup-cards.mjs && node scripts/test-compile-guards.mjs && node scripts/test-esphome-model.mjs && node scripts/test-esphome-components.mjs && node scripts/test-schema-model.mjs && node scripts/test-build-progress.mjs && node scripts/test-wizard-unit.mjs && node scripts/test-api-local.mjs && node scripts/test-home-assistant.mjs"
   },
   "dependencies": {
     "@2colors/esphome-native-api": "^1.3.6",
