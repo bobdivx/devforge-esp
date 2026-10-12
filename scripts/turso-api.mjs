@@ -259,6 +259,15 @@ function compileJobJson(job) {
         return null;
       }
     })(),
+    // En attente du verrou : quelle compilation passe avant (appareil, depuis combien de temps).
+    waiting: (() => {
+      if (status !== "pending" || !job.wait_json) return null;
+      try {
+        return JSON.parse(String(job.wait_json));
+      } catch {
+        return null;
+      }
+    })(),
   };
 }
 
@@ -292,6 +301,7 @@ function isApiPath(path) {
     path === "/api/admin/wifi-secrets" ||
     path.startsWith("/api/admin/wifi-secrets/") ||
     path === "/api/admin/firmwares" ||
+    path === "/api/admin/esphome/unlock" ||
     path === "/api/admin/firmware/build" ||
     path.startsWith("/api/admin/firmwares/") ||
     path === "/api/admin/users" ||
@@ -378,6 +388,13 @@ async function routeTurso(req, res, next) {
         features: ["appareils", "wifi-networks", "provisioning", "esphome-yaml-wizard", "heartbeat", "native-relay", "detect", "firmware-2.3", "device-yaml", "esphome-reference", "esphome-native", "migrate-esphome", "esphome-local-components"],
         // Composants maison embarqués dans l'image (compilés en `type: local`, sans GitHub).
         esphomeComponents: { dir: localComponentsDir() || null, components: listLocalComponents() },
+        // Garde-fous de compilation : jobs orphelins nettoyés au démarrage, verrou (sans détail des jobs).
+        compiler: await import("./esphome-compiler.mjs")
+          .then(async (m) => {
+            await m.compilerReady;
+            return m.compilerHealth();
+          })
+          .catch(() => null),
       });
       return;
     }
@@ -1171,6 +1188,58 @@ async function routeTurso(req, res, next) {
     
     // ===== COMPILATION ESPHOME =====
     
+    if (path === "/api/esphome/compile/status" && method === "GET") {
+      await requireFleetSession(req);
+      const { compileStatus } = await import("./esphome-compiler.mjs");
+      json(res, 200, await compileStatus(), { "cache-control": "no-store" });
+      return;
+    }
+
+    // Job actif (ou le plus récent) d'un appareil : la fiche reprend l'affichage au retour.
+    if (path === "/api/esphome/compile/active" && method === "GET") {
+      const session = await requireFleetSession(req);
+      const ref = new URL(req.url || "/", "http://local").searchParams.get("deviceId") || "";
+      const row = ref ? await findDeviceRow(ref) : null;
+      if (!row) {
+        json(res, 404, { error: "Appareil inconnu." });
+        return;
+      }
+      assertDeviceAccess(session, row);
+      const found = await db().execute({
+        sql: "SELECT * FROM esphome_compile_jobs WHERE device_id = ? ORDER BY CASE WHEN status IN ('pending','compiling') THEN 0 ELSE 1 END, created_at DESC LIMIT 1",
+        args: [String(row.id)],
+      });
+      const job = found.rows[0];
+      json(res, 200, job ? compileJobJson(job) : null, { "cache-control": "no-store" });
+      return;
+    }
+
+    const jobCancel = path.match(/^\/api\/esphome\/compile\/([^/]+)\/cancel$/);
+    if (jobCancel && method === "POST") {
+      const session = await requireFleetSession(req);
+      const { getEsphomeJob } = await import("./turso-store.mjs");
+      const job = await getEsphomeJob(decodeURIComponent(jobCancel[1]));
+      if (!job) {
+        json(res, 404, { error: "Job introuvable" });
+        return;
+      }
+      if (job.device_id) {
+        const row = await findDeviceRow(String(job.device_id));
+        if (row) assertDeviceAccess(session, row);
+      }
+      const { cancelCompileJob } = await import("./esphome-compiler.mjs");
+      const cancelled = await cancelCompileJob(String(job.id), "Annulé");
+      json(res, 200, { ok: true, cancelled });
+      return;
+    }
+
+    if (path === "/api/admin/esphome/unlock" && method === "POST") {
+      await requireAdmin(req);
+      const { unlockCompilations } = await import("./esphome-compiler.mjs");
+      json(res, 200, await unlockCompilations());
+      return;
+    }
+
     const jobStatus = path.match(/^\/api\/esphome\/compile\/([^/]+)$/);
     if (jobStatus && method === "GET") {
       await requireFleetSession(req);

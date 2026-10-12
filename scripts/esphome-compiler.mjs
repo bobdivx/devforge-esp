@@ -19,40 +19,105 @@ import { getAllWifiSecretsDecrypted, getWifiSecret, findDeviceRow } from "./turs
 import { resolveDevforgeComponents, usesDevforgeComponents } from "./shared/esphome-yaml.mjs";
 import { listLocalComponents, localComponentsDir } from "./esphome-local-components.mjs";
 import { BuildTracker, cleanBuildLog } from "./shared/build-progress.mjs";
+import {
+  INSTANCE_ID,
+  LOCK_REFRESH_MS,
+  describeLock,
+  forceReleaseLock,
+  readLock,
+  refreshLock,
+  releaseLock,
+  staleReason,
+  tryAcquireLock,
+} from "./compile-lock.mjs";
 
 const WORK_DIR = process.env.DFESP_ESPHOME_WORK_DIR || "/tmp/esphome-builds";
 export const ARTIFACTS_DIR = process.env.DFESP_ESPHOME_ARTIFACTS_DIR || "/app/esphome-artifacts";
 const ESPHOME_BIN = process.env.ESPHOME_BIN || "/opt/esphome-venv/bin/esphome";
 const PLATFORMIO_DIR = process.env.PLATFORMIO_CORE_DIR || "/app/.platformio";
 const COMPILE_TIMEOUT = Number(process.env.ESPHOME_COMPILE_TIMEOUT_MS) || 1200000; // 20 minutes par défaut
-let currentCompilation = null;
-let lockFileHandle = null;
+/** Watchdog : aucune ligne de log pendant ce délai → processus tué, job en échec. */
+const WATCHDOG_MS = Number(process.env.ESPHOME_WATCHDOG_MS) || 300000;
+const QUEUE_POLL_MS = Number(process.env.DFESP_QUEUE_POLL_MS) || 2000;
+export const LOCK_PATH = join(PLATFORMIO_DIR, ".compile.lock");
+export const INTERRUPTED = "Interrompu par une mise à jour de l'application";
+export const STALLED = "Bloqué (aucune sortie depuis 5 min)";
+const ACTIVE_STATUSES = "('pending', 'compiling', 'queued', 'running')";
+const BOOT_AT = new Date().toISOString();
 
-// Remettre en pending les jobs bloqués en "compiling" au démarrage
-async function resetStuckJobs() {
+/** Jobs de CETTE instance : en attente du verrou ou en cours (processus ESPHome). */
+const active = new Map();
+const health = { bootAt: BOOT_AT, instance: INSTANCE_ID, orphansCleaned: 0, staleLockTaken: false };
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function killTree(child, signal) {
   try {
-    await ensureTurso();
-    const result = await db().execute({
-      sql: "SELECT id, started_at FROM esphome_compile_jobs WHERE status = 'compiling'",
-      args: [],
-    });
-    
-    for (const row of result.rows) {
-      const startedAt = new Date(String(row.started_at));
-      const elapsed = Date.now() - startedAt.getTime();
-      
-      // Si démarré il y a plus de 30 min, considérer comme bloqué
-      if (elapsed > 1800000) {
-        console.log(`♻️  Job ${row.id} bloqué depuis ${Math.round(elapsed / 60000)} min → remise en pending`);
-        await db().execute({
-          sql: "UPDATE esphome_compile_jobs SET status = 'pending', progress = 0 WHERE id = ?",
-          args: [String(row.id)],
-        });
-      }
+    // Groupe de processus (ESPHome lance PlatformIO, gcc…) : on tue tout le groupe.
+    process.kill(-child.pid, signal);
+  } catch {
+    try {
+      child.kill(signal);
+    } catch {
+      /* déjà terminé */
     }
-  } catch (error) {
-    console.error("⚠️  Erreur reset stuck jobs:", error.message);
   }
+}
+
+function controller(jobId, deviceId) {
+  return {
+    jobId,
+    deviceId,
+    state: "waiting",
+    reason: null,
+    child: null,
+    abort(reason) {
+      if (!this.reason) this.reason = reason;
+      const child = this.child;
+      if (child && child.exitCode === null && child.signalCode === null) {
+        killTree(child, "SIGTERM");
+        setTimeout(() => {
+          if (child.exitCode === null && child.signalCode === null) killTree(child, "SIGKILL");
+        }, 5000).unref();
+      }
+    },
+  };
+}
+
+async function failJob(jobId, message) {
+  await db().execute({
+    sql: `UPDATE esphome_compile_jobs SET status = 'failed', error = ?, completed_at = ?, wait_json = NULL WHERE id = ? AND status IN ${ACTIVE_STATUSES}`,
+    args: [String(message).slice(0, 500), new Date().toISOString(), jobId],
+  });
+}
+
+/**
+ * Au démarrage : tout job « en attente » ou « en cours » d'une autre instance (ancien conteneur
+ * blue-green tué) ou antérieur au démarrage passe en échec — l'UI propose « Relancer ».
+ * Un verrou abandonné est aussi supprimé tout de suite.
+ */
+export async function cleanupOrphanJobs() {
+  await ensureTurso();
+  const result = await db().execute({
+    sql: `SELECT id FROM esphome_compile_jobs WHERE status IN ${ACTIVE_STATUSES} AND (instance IS NULL OR instance != ? OR created_at < ?)`,
+    args: [INSTANCE_ID, BOOT_AT],
+  });
+  let cleaned = 0;
+  for (const row of result.rows) {
+    const id = String(row.id);
+    if (active.has(id)) continue;
+    await failJob(id, INTERRUPTED);
+    cleaned += 1;
+    console.log(`♻️  Job ${id} orphelin (instance arrêtée) → échec « ${INTERRUPTED} »`);
+  }
+  health.orphansCleaned += cleaned;
+  const lock = await readLock(LOCK_PATH);
+  const reason = lock ? staleReason(lock) : null;
+  if (lock && reason) {
+    await forceReleaseLock(LOCK_PATH);
+    health.staleLockTaken = true;
+    console.log(`🔓 Verrou de compilation abandonné supprimé au démarrage (${reason}, job ${lock.jobId || "?"})`);
+  }
+  return cleaned;
 }
 
 // Purger les anciens builds et jobs échoués
@@ -98,53 +163,12 @@ async function cleanupOldBuilds() {
   }
 }
 
-// Acquérir le verrou PlatformIO (partagé entre conteneurs blue-green)
-async function acquirePlatformIOLock() {
-  const lockPath = join(PLATFORMIO_DIR, ".compile.lock");
-  await mkdir(PLATFORMIO_DIR, { recursive: true });
-  
-  let attempts = 0;
-  while (attempts < 120) { // 10 min max d'attente
-    try {
-      // Ouvrir en mode exclusif (échoue si déjà ouvert)
-      lockFileHandle = await open(lockPath, "wx");
-      await lockFileHandle.writeFile(`${process.pid}\n${new Date().toISOString()}\n`);
-      console.log(`🔒 Verrou PlatformIO acquis (PID ${process.pid})`);
-      return true;
-    } catch (error) {
-      if (error.code === "EEXIST") {
-        // Fichier existe, attendre
-        attempts++;
-        await new Promise((resolve) => setTimeout(resolve, 5000));
-      } else {
-        throw error;
-      }
-    }
-  }
-  
-  throw new Error("Impossible d'acquérir le verrou PlatformIO après 10 min");
-}
-
-// Libérer le verrou
-async function releasePlatformIOLock() {
-  if (lockFileHandle) {
-    try {
-      await lockFileHandle.close();
-      const lockPath = join(PLATFORMIO_DIR, ".compile.lock");
-      await rm(lockPath, { force: true });
-      console.log("🔓 Verrou PlatformIO libéré");
-    } catch (error) {
-      console.error("⚠️  Erreur libération verrou:", error.message);
-    }
-    lockFileHandle = null;
-  }
-}
-
 // Exécuter au démarrage du module (désactivable pour les tests unitaires)
-if (!process.env.DFESP_NO_COMPILER_BOOT) {
-  void resetStuckJobs();
-  void cleanupOldBuilds();
-}
+export const compilerReady = process.env.DFESP_NO_COMPILER_BOOT
+  ? Promise.resolve()
+  : cleanupOrphanJobs()
+      .catch((err) => console.error("⚠️  Nettoyage des jobs orphelins:", err.message))
+      .then(() => cleanupOldBuilds());
 
 // Purger mots de passe des logs de compilation
 function sanitizeLogs(logs) {
@@ -245,15 +269,100 @@ dfesp_device_token: ${yamlQuote(deviceToken || "none")}
 `;
 }
 
-// Libérer verrou à l'arrêt
-process.on("SIGTERM", async () => {
-  await releasePlatformIOLock();
-  process.exit(0);
-});
-process.on("SIGINT", async () => {
-  await releasePlatformIOLock();
-  process.exit(0);
-});
+/**
+ * Arrêt (SIGTERM du déploiement blue-green, SIGINT) : les compilations en cours sont arrêtées et
+ * marquées « Interrompu par une mise à jour », le verrou est libéré, avant de quitter.
+ * Appelé par serve.mjs ; borné dans le temps (le conteneur a ~10 s avant SIGKILL).
+ */
+export async function shutdownCompiler(reason = INTERRUPTED, timeoutMs = 6000) {
+  const jobs = [...active.values()];
+  for (const ctl of jobs) ctl.abort(reason);
+  const end = Date.now() + timeoutMs;
+  while (active.size && Date.now() < end) await sleep(100);
+  for (const ctl of active.values()) {
+    await failJob(ctl.jobId, reason).catch(() => undefined);
+    await releaseLock(LOCK_PATH, { jobId: ctl.jobId }).catch(() => undefined);
+  }
+  return jobs.length;
+}
+
+/** Annule un job (bouton Annuler, relance du même appareil). */
+export async function cancelCompileJob(jobId, reason = "Annulé") {
+  const ctl = active.get(jobId);
+  if (ctl) {
+    ctl.abort(reason);
+    if (ctl.state === "waiting") await failJob(jobId, reason).catch(() => undefined);
+    return true;
+  }
+  const row = (await db().execute({ sql: `SELECT id FROM esphome_compile_jobs WHERE id = ? AND status IN ${ACTIVE_STATUSES}`, args: [jobId] })).rows[0];
+  if (!row) return false;
+  await failJob(jobId, reason);
+  return true;
+}
+
+/** Déblocage administrateur : libère le verrou, puis annule les jobs orphelins (hors jobs vivants ici). */
+export async function unlockCompilations() {
+  const lock = await forceReleaseLock(LOCK_PATH);
+  if (lock) console.log(`🔓 Verrou de compilation libéré par un administrateur (job ${lock.jobId || "?"})`);
+  const rows = (await db().execute(`SELECT id FROM esphome_compile_jobs WHERE status IN ${ACTIVE_STATUSES}`)).rows;
+  let cancelled = 0;
+  for (const row of rows) {
+    const id = String(row.id);
+    if (active.has(id)) continue;
+    await failJob(id, "Débloqué par un administrateur");
+    cancelled += 1;
+  }
+  return { lockReleased: Boolean(lock), cancelled };
+}
+
+function parseJson(text) {
+  try {
+    return text ? JSON.parse(String(text)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Verrou + file d'attente + jobs récents (GET /api/esphome/compile/status). */
+export async function compileStatus() {
+  await ensureTurso();
+  const lock = describeLock(await readLock(LOCK_PATH));
+  const rows = (
+    await db().execute({
+      sql: `
+      SELECT j.id, j.device_id, j.status, j.progress, j.error, j.created_at, j.started_at, j.completed_at, j.instance, j.wait_json, j.progress_json, d.name AS device_name
+      FROM esphome_compile_jobs j LEFT JOIN devices d ON d.id = j.device_id
+      WHERE j.status IN ${ACTIVE_STATUSES} OR j.created_at >= ?
+      ORDER BY j.created_at DESC LIMIT 12`,
+      args: [new Date(Date.now() - 86_400_000).toISOString()],
+    })
+  ).rows;
+  const jobs = rows.map((r) => {
+    const info = parseJson(r.progress_json);
+    const status = String(r.status) === "completed" ? "success" : String(r.status);
+    return {
+      id: String(r.id),
+      deviceId: r.device_id ? String(r.device_id) : null,
+      deviceName: r.device_name ? String(r.device_name) : null,
+      status,
+      progress: Math.round(Number(info?.globalProgress ?? r.progress ?? 0)),
+      phase: info?.phase || null,
+      error: r.error ? String(r.error) : null,
+      createdAt: r.created_at ? String(r.created_at) : null,
+      startedAt: r.started_at ? String(r.started_at) : null,
+      completedAt: r.completed_at ? String(r.completed_at) : null,
+      waiting: status === "pending" ? parseJson(r.wait_json) : null,
+      local: active.has(String(r.id)),
+    };
+  });
+  return { instance: INSTANCE_ID, lock, queue: jobs.filter((j) => j.status === "pending" || j.status === "compiling"), jobs };
+}
+
+/** Résumé public (sans détail des jobs) pour /api/health. */
+export async function compilerHealth() {
+  const lock = await readLock(LOCK_PATH).catch(() => null);
+  return { bootAt: health.bootAt, orphansCleaned: health.orphansCleaned, staleLockTaken: health.staleLockTaken, active: active.size, lockHeld: Boolean(lock) };
+}
 
 export async function createCompileJob(options) {
   await ensureTurso();
@@ -274,14 +383,22 @@ export async function createCompileJob(options) {
   await db().execute({
     sql: `
       INSERT INTO esphome_compile_jobs
-      (id, device_id, user_id, yaml_content, chip, status, progress, created_at)
-      VALUES (?, ?, ?, ?, ?, 'pending', 0, ?)
+      (id, device_id, user_id, yaml_content, chip, status, progress, created_at, instance)
+      VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, ?)
     `,
-    args: [id, deviceId, userId, yamlContent, chip, now],
+    args: [id, deviceId, userId, yamlContent, chip, now, INSTANCE_ID],
   });
+
+  // Un seul job actif par appareil : relancer annule proprement le précédent.
+  if (deviceId) {
+    const previous = (
+      await db().execute({ sql: `SELECT id FROM esphome_compile_jobs WHERE device_id = ? AND id != ? AND status IN ${ACTIVE_STATUSES}`, args: [deviceId, id] })
+    ).rows;
+    for (const row of previous) await cancelCompileJob(String(row.id), "Remplacé par une nouvelle compilation");
+  }
   
   // Lancer la compilation en arrière-plan
-  compileInBackground(id, yamlContent, chip, { wifiId, manualWifi });
+  void compileInBackground(id, yamlContent, chip, { wifiId, manualWifi }, deviceId);
   
   return { id, status: "pending" };
 }
@@ -313,32 +430,56 @@ export async function getCompileJob(id) {
   };
 }
 
-async function compileInBackground(jobId, yamlContent, chip, secretsOptions = {}) {
-  // File d'attente : une seule compilation à la fois
-  while (currentCompilation) {
-    await new Promise((resolve) => setTimeout(resolve, 5000));
+async function holderInfo(holder) {
+  if (!holder) return null;
+  let deviceName = null;
+  if (holder.deviceId) {
+    const row = await findDeviceRow(String(holder.deviceId)).catch(() => null);
+    deviceName = row ? String(row.name) : null;
   }
-  
-  currentCompilation = jobId;
-  
+  const since = Date.parse(holder.acquiredAt || "");
+  return {
+    holderJobId: holder.jobId || null,
+    holderDeviceId: holder.deviceId || null,
+    holderDeviceName: deviceName,
+    holderSinceSec: Number.isFinite(since) ? Math.max(0, Math.round((Date.now() - since) / 1000)) : null,
+  };
+}
+
+async function compileInBackground(jobId, yamlContent, chip, secretsOptions = {}, deviceId = null) {
+  const owner = { jobId, deviceId };
+  const ctl = controller(jobId, deviceId);
+  active.set(jobId, ctl);
+  let refresher = null;
   try {
-    // Acquérir verrou PlatformIO (partagé entre conteneurs)
-    await acquirePlatformIOLock();
-    
-    await compile(jobId, yamlContent, chip, secretsOptions);
+    // File d'attente explicite : un seul build à la fois sur le cache PlatformIO partagé.
+    const waitingSince = new Date().toISOString();
+    for (;;) {
+      if (ctl.reason) throw new Error(ctl.reason);
+      const attempt = await tryAcquireLock(LOCK_PATH, owner);
+      if (attempt.ok) break;
+      const info = await holderInfo(attempt.holder);
+      await db()
+        .execute({
+          sql: "UPDATE esphome_compile_jobs SET wait_json = ? WHERE id = ? AND status = 'pending'",
+          args: [JSON.stringify({ ...info, waitingSince }), jobId],
+        })
+        .catch(() => undefined);
+      await sleep(QUEUE_POLL_MS);
+    }
+    ctl.state = "running";
+    await db().execute({ sql: "UPDATE esphome_compile_jobs SET wait_json = NULL WHERE id = ?", args: [jobId] }).catch(() => undefined);
+    console.log(`🔒 Verrou de compilation pris par ${jobId} (${INSTANCE_ID})`);
+    refresher = setInterval(() => void refreshLock(LOCK_PATH, owner).catch(() => undefined), LOCK_REFRESH_MS);
+    refresher.unref?.();
+    await compile(jobId, yamlContent, chip, secretsOptions, ctl);
   } catch (error) {
     console.error(`❌ Compilation ${jobId} interrompue:`, error.message);
-    try {
-      await db().execute({
-        sql: "UPDATE esphome_compile_jobs SET status = 'failed', error = ?, completed_at = ? WHERE id = ?",
-        args: [String(error.message || "Erreur").slice(0, 500), new Date().toISOString(), jobId],
-      });
-    } catch {
-      /* ignore */
-    }
+    await failJob(jobId, ctl.reason || error.message || "Erreur").catch(() => undefined);
   } finally {
-    await releasePlatformIOLock();
-    currentCompilation = null;
+    if (refresher) clearInterval(refresher);
+    if (await releaseLock(LOCK_PATH, owner).catch(() => false)) console.log(`🔓 Verrou de compilation libéré (${jobId})`);
+    active.delete(jobId);
   }
 }
 
@@ -409,7 +550,7 @@ export function storedLogs(raw) {
   return sanitizeLogs(cleanBuildLog(raw, 600).join("\n")).slice(-40000);
 }
 
-async function compile(jobId, yamlContent, chip, secretsOptions = {}) {
+async function compile(jobId, yamlContent, chip, secretsOptions = {}, ctl = controller(jobId, null)) {
   await ensureTurso();
   const connection = db();
   
@@ -438,7 +579,7 @@ async function compile(jobId, yamlContent, chip, secretsOptions = {}) {
   
   // Marquer comme démarré
   await connection.execute({
-    sql: "UPDATE esphome_compile_jobs SET status = 'compiling', started_at = ?, progress = 10 WHERE id = ?",
+    sql: "UPDATE esphome_compile_jobs SET status = 'compiling', started_at = ?, progress = 10 WHERE id = ? AND status = 'pending'",
     args: [now, jobId],
   });
   
@@ -450,28 +591,34 @@ async function compile(jobId, yamlContent, chip, secretsOptions = {}) {
   let snapshot = tracker.update("", Date.now());
   
   try {
-    // Lancer ESPHome compile
+    if (ctl.reason) throw new Error(ctl.reason);
+    // Lancer ESPHome compile (groupe de processus à part : on peut tuer PlatformIO avec).
     const esphome = spawn(ESPHOME_BIN, ["compile", configPath], {
       cwd: buildDir,
+      detached: true,
       env: {
         ...process.env,
         PLATFORMIO_CORE_DIR: process.env.PLATFORMIO_CORE_DIR || "/app/.platformio",
       },
     });
-    
-    // Timeout avec annulation propre
+    ctl.child = esphome;
+
+    // Timeout global (20 min) et watchdog (aucune sortie pendant 5 min).
     const timeout = setTimeout(() => {
       console.log(`⏱️  Timeout compilation ${jobId} après ${COMPILE_TIMEOUT / 1000}s`);
-      esphome.kill("SIGTERM");
-      setTimeout(() => {
-        if (!esphome.killed) {
-          esphome.kill("SIGKILL");
-        }
-      }, 5000);
+      ctl.abort(`Délai dépassé (${Math.round(COMPILE_TIMEOUT / 60000)} min)`);
     }, COMPILE_TIMEOUT);
-    
+    let lastOutputAt = Date.now();
+    const watchdog = setInterval(() => {
+      if (Date.now() - lastOutputAt > WATCHDOG_MS) {
+        console.log(`🐕 Watchdog : aucune sortie de ${jobId} depuis ${Math.round(WATCHDOG_MS / 1000)} s → arrêt`);
+        ctl.abort(WATCHDOG_MS === 300000 ? STALLED : `Bloqué (aucune sortie depuis ${Math.round(WATCHDOG_MS / 1000)} s)`);
+      }
+    }, Math.min(5000, Math.max(200, WATCHDOG_MS / 4)));
+
     // Capturer logs (ESPHome écrit surtout sur stderr) et les pousser en base toutes les 2 s
     const append = (data) => {
+      lastOutputAt = Date.now();
       logs += data.toString();
       // Borne mémoire : on garde la fin (le début utile — config, toolchain — est déjà analysé).
       if (logs.length > 4_000_000) logs = logs.slice(-3_000_000);
@@ -499,7 +646,10 @@ async function compile(jobId, yamlContent, chip, secretsOptions = {}) {
     
     clearTimeout(timeout);
     clearInterval(flusher);
-    
+    clearInterval(watchdog);
+    ctl.child = null;
+
+    if (ctl.reason) throw new Error(ctl.reason);
     if (exitCode !== 0) {
       throw new Error(`ESPHome compile failed with code ${exitCode}`);
     }
@@ -559,12 +709,12 @@ async function compile(jobId, yamlContent, chip, secretsOptions = {}) {
     snapshot = tracker.update(logs, Date.now(), "failed");
     const completedAt = new Date().toISOString();
     // Message lisible : la ligne d'erreur pertinente (C++ ou config) plutôt que le code de sortie.
-    const message = snapshot.errorLine ? sanitizeLogs(snapshot.errorLine).slice(0, 400) : error.message;
+    const message = ctl.reason || (snapshot.errorLine ? sanitizeLogs(snapshot.errorLine).slice(0, 400) : error.message);
     await connection.execute({
       sql: `
         UPDATE esphome_compile_jobs 
         SET status = 'failed', progress = ?, logs = ?, error = ?, completed_at = ?, progress_json = ?
-        WHERE id = ?
+        WHERE id = ? AND status IN ${ACTIVE_STATUSES}
       `,
       args: [Math.round(snapshot.globalProgress), storedLogs(logs), message, completedAt, JSON.stringify(snapshot), jobId],
     });

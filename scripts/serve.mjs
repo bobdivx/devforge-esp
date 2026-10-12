@@ -48,7 +48,31 @@ if (existsSync(binary)) {
   console.warn(`Binaire lab introuvable (${binary}) — MQTT lab désactivé, Turso seul.`);
 }
 
-function shutdown(code = 0) {
+// Compilateur ESPHome chargé au démarrage : il nettoie tout de suite les jobs orphelins d'un
+// conteneur précédent (blue-green) et les verrous abandonnés.
+const compilerModule = import("./esphome-compiler.mjs").catch((err) => {
+  console.warn("Compilateur ESPHome indisponible:", err instanceof Error ? err.message : err);
+  return null;
+});
+
+let stopping = false;
+/**
+ * Arrêt gracieux (SIGTERM du déploiement) : les compilations en cours sont arrêtées et marquées
+ * « Interrompu par une mise à jour de l'application », le verrou est libéré, puis on quitte.
+ * Borné à ~7 s : Docker envoie SIGKILL 10 s après SIGTERM par défaut.
+ */
+async function shutdown(code = 0) {
+  if (stopping) return;
+  stopping = true;
+  try {
+    const compiler = await Promise.race([compilerModule, new Promise((r) => setTimeout(() => r(null), 1000))]);
+    if (compiler) {
+      const stopped = await compiler.shutdownCompiler(undefined, 6000);
+      if (stopped) console.log(`⏹️  ${stopped} compilation(s) interrompue(s) proprement avant l'arrêt.`);
+    }
+  } catch (err) {
+    console.error("Arrêt du compilateur:", err instanceof Error ? err.message : err);
+  }
   try {
     rust?.kill("SIGTERM");
   } catch {
@@ -58,10 +82,10 @@ function shutdown(code = 0) {
 }
 
 rust?.on("exit", (code) => {
-  if (code) shutdown(code);
+  if (code) void shutdown(code);
 });
-process.on("SIGTERM", () => shutdown(0));
-process.on("SIGINT", () => shutdown(0));
+process.on("SIGTERM", () => void shutdown(0));
+process.on("SIGINT", () => void shutdown(0));
 
 function httpGet(url, timeoutMs) {
   return new Promise((resolve, reject) => {

@@ -10,10 +10,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { BuildProgress, type ProgressView } from "./BuildProgress";
 import { COMPILE_PHASES, FLASH_PHASES, weightedProgress } from "../lib/build-progress";
 import { flashOtaFromJob, flashUsbFromJob, waitOnline, type FlashPhaseId, type FlashStep } from "../lib/esphome-flash";
-import { firmwareUrl, type BuildState } from "../lib/use-esphome-build";
+import { firmwareUrl, waitingText, type BuildState } from "../lib/use-esphome-build";
 
 interface Props {
-  build: BuildState & { busy: boolean };
+  build: BuildState & { busy: boolean; cancel?: () => Promise<void> };
   onCompile: () => void;
   /** IP connue de l'appareil (OTA proposé si présente). */
   deviceIp?: string | null;
@@ -227,12 +227,22 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
       <div class="flex flex-wrap items-center gap-2">
         <button class="btn btn-primary min-h-12 rounded-2xl px-6" type="button" disabled={build.busy || flashing} onClick={onCompile}>
           {build.busy ? <span class="loading loading-spinner loading-sm" /> : build.status === "idle" ? <Cpu size={18} aria-hidden="true" /> : <RefreshCw size={18} aria-hidden="true" />}
-          {build.status === "idle" ? compileLabel : build.busy ? "Compilation…" : "Recompiler"}
+          {build.status === "idle" ? compileLabel : build.busy ? (build.waiting ? "En attente…" : "Compilation…") : build.status === "failed" ? "Relancer" : "Recompiler"}
         </button>
         {build.status === "idle" ? <span class="text-sm text-base-content/70">Pas encore compilé.</span> : null}
       </div>
 
-      {build.status !== "idle" ? <BuildProgress view={compileView(build, deviceName)} /> : null}
+      {build.busy ? (
+        <div class={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm ${build.waiting ? "border-warning/40 bg-warning/10" : "border-base-300"}`} role="status">
+          <span>{build.waiting ? waitingText(build.waiting) : "La compilation continue sur le serveur, même si vous quittez cette page."}</span>
+          {build.cancel ? (
+            <button class="btn btn-ghost btn-sm rounded-xl" type="button" onClick={() => void build.cancel?.()}>
+              Annuler
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {build.status !== "idle" && !build.waiting ? <BuildProgress view={compileView(build, deviceName)} /> : null}
 
       <div class="tile-grid">
         <div class={`record-tile ${ready ? "" : "opacity-60"}`}>

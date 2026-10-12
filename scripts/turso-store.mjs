@@ -351,7 +351,7 @@ async function ensureEsphomeCatalog(connection) {
     );
   `);
   // Colonnes ajoutées par la migration 013 : idempotent si déjà présentes.
-  for (const column of ["ota_password_encrypted TEXT", "api_key_encrypted TEXT", "progress_json TEXT"]) {
+  for (const column of ["ota_password_encrypted TEXT", "api_key_encrypted TEXT", "progress_json TEXT", "instance TEXT", "wait_json TEXT"]) {
     try {
       await connection.execute(`ALTER TABLE esphome_compile_jobs ADD COLUMN ${column}`);
     } catch {

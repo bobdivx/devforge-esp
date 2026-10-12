@@ -33,9 +33,27 @@ export interface BuildState {
   /** Puce et appareil de la compilation en cours (animation, attente « en ligne » après flash). */
   chip: string | null;
   deviceId: string | null;
+  /** En attente du verrou : compilation qui passe avant (appareil, depuis N s). */
+  waiting: BuildWaiting | null;
 }
 
-const INITIAL: BuildState = { jobId: null, status: "idle", progress: 0, logs: [], error: null, binSize: null, info: null, infoAt: 0, chip: null, deviceId: null };
+export interface BuildWaiting {
+  holderJobId?: string | null;
+  holderDeviceId?: string | null;
+  holderDeviceName?: string | null;
+  holderSinceSec?: number | null;
+  waitingSince?: string;
+}
+
+const INITIAL: BuildState = { jobId: null, status: "idle", progress: 0, logs: [], error: null, binSize: null, info: null, infoAt: 0, chip: null, deviceId: null, waiting: null };
+
+/** Texte d'attente : « En attente : une autre compilation est en cours (appareil radar51, depuis 42 s) ». */
+export function waitingText(w: BuildWaiting | null): string {
+  if (!w) return "";
+  const who = w.holderDeviceName ? `appareil ${w.holderDeviceName}` : "autre appareil";
+  const since = w.holderSinceSec != null ? `, depuis ${w.holderSinceSec < 120 ? `${w.holderSinceSec} s` : `${Math.round(w.holderSinceSec / 60)} min`}` : "";
+  return `En attente : une autre compilation est en cours (${who}${since})`;
+}
 
 /** Logs ESPHome → lignes lisibles (sans séquences ANSI ni retours chariot de progression). */
 export function splitLogs(text: string): string[] {
@@ -89,6 +107,8 @@ export function useEsphomeBuild(pollMs = 1500) {
         error?: string | null;
         binSize?: number | null;
         progressInfo?: BuildSnapshot | null;
+        waiting?: BuildWaiting | null;
+        deviceId?: string | null;
       };
       if (active.current !== jobId) return;
       const done = isBuildDone(job.status);
@@ -102,6 +122,8 @@ export function useEsphomeBuild(pollMs = 1500) {
         binSize: job.binSize ?? prev.binSize,
         info: job.progressInfo ?? prev.info,
         infoAt: job.progressInfo ? Date.now() : prev.infoAt,
+        waiting: job.status === "pending" ? job.waiting ?? null : null,
+        deviceId: prev.deviceId || job.deviceId || null,
       }));
       if (!done && !failed) timer.current = setTimeout(() => void poll(jobId), pollMs);
     } catch (err) {
@@ -139,13 +161,30 @@ export function useEsphomeBuild(pollMs = 1500) {
     }
   }
 
+  /** Reprend l'affichage d'un job déjà lancé (retour sur la fiche : la compilation continue côté serveur). */
+  function resume(jobId: string, ctx: { chip?: string | null; deviceId?: string | null } = {}) {
+    stop();
+    active.current = jobId;
+    setState({ ...INITIAL, chip: ctx.chip || null, deviceId: ctx.deviceId || null, jobId, status: "pending", logs: ["Reprise du suivi de la compilation…"] });
+    void poll(jobId);
+  }
+
+  /** Annule la compilation (en attente ou en cours) côté serveur. */
+  async function cancel() {
+    const jobId = state.jobId;
+    if (!jobId) return;
+    await fetch(`/api/esphome/compile/${encodeURIComponent(jobId)}/cancel`, { method: "POST", credentials: "include" }).catch(() => undefined);
+    stop();
+    void poll(jobId);
+  }
+
   function reset() {
     stop();
     active.current = null;
     setState(INITIAL);
   }
 
-  return { ...state, start, reset, busy: state.status === "pending" || state.status === "compiling" };
+  return { ...state, start, reset, resume, cancel, busy: state.status === "pending" || state.status === "compiling" };
 }
 
 /** OTA ESPHome via le serveur (flux SSE) ; onProgress reçoit chaque étape. */
