@@ -264,6 +264,11 @@ await test("Firmware normal LD2450 : pas d'auto-détection, radar muet → flux 
   assert.equal(radar.state, "fail");
   assert.match(radar.detail, /aucune trame valide/);
   assert.match(radar.detail, /version 0\.00/);
+  const swapStep = uart.steps.find((st) => st.id === "swap");
+  assert.ok(swapStep, "flux corrompu → RX/TX inversés suspectés");
+  assert.equal(swapStep.fix.kind, "uart");
+  assert.equal(swapStep.fix.label, "Inverser RX/TX");
+  assert.deepEqual([swapStep.fix.rx, swapStep.fix.tx], [17, 16], "un clic : rx ↔ tx dans le YAML");
   const reset = sections.flatMap((s) => s.steps).find((st) => st.id === "reset");
   if (!reset) console.log(JSON.stringify(sections.map((s) => [s.id, s.steps.map((x) => x.id)])));
   assert.match(reset.detail, /Task watchdog — dernière ligne suspecte.*http_request/);
@@ -272,6 +277,7 @@ await test("Firmware normal LD2450 : pas d'auto-détection, radar muet → flux 
   const r2 = ok.find((s) => s.steps.some((st) => st.id === "radar")).steps.find((st) => st.id === "radar");
   assert.equal(r2.state, "ok");
   assert.match(r2.detail, /cibles : 2/);
+  assert.ok(!ok.flatMap((s) => s.steps).some((st) => st.id === "swap"), "radar qui publie : pas de suggestion d'inversion");
 });
 
 console.log(`\n${passed} test(s) réussi(s), ${failed} en échec.`);

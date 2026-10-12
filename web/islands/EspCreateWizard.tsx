@@ -55,6 +55,7 @@ import { EsphomeComponentPicker } from "./EsphomeComponentPicker";
 import { choices, insertComponent, loadReference, type Reference } from "../lib/esphome-components";
 import { Banner, Field, Loading, Locked, useGuard } from "./Spaces";
 import { t } from "../i18n";
+import { baseNameFor, nameProblem, slugOf, uniqueName } from "../lib/device-naming";
 
 interface LastJob {
   id: string;
@@ -146,7 +147,11 @@ export function EspCreateWizard() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
 
-  const [deviceName, setDeviceName] = useState("");
+  const [deviceName, setDeviceNameRaw] = useState("");
+  // Nom saisi par l'utilisateur : tant qu'il n'y touche pas, le nom suit la suggestion (périphérique).
+  const [nameTouched, setNameTouched] = useState(false);
+  const [fleet, setFleet] = useState<{ id: string; name: string; deviceKey?: string }[]>([]);
+  const setDeviceName = (v: string) => setDeviceNameRaw(v);
   const [device, setDevice] = useState<Device | null>(null);
   const [board, setBoard] = useState<BoardKind>("ESP32");
   const [profile, setProfile] = useState<DeviceProfile>("generic");
@@ -191,6 +196,16 @@ export function EspCreateWizard() {
   const needsDallas = needsDallasFromComponents(componentIds);
   const boardPins = useMemo(() => pinOptions(board), [board]);
   const slots = useMemo(() => pinSlots(componentIds, board), [componentIds, board]);
+  const suggestedName = useMemo(
+    () => uniqueName(baseNameFor({ componentIds, profile, board }), fleet.filter((d) => d.id !== device?.id)),
+    [componentIds, profile, board, fleet, device?.id],
+  );
+  const normalizedName = deviceName.trim().toLowerCase();
+  const nameError = nameProblem(deviceName || (nameTouched ? "" : suggestedName), fleet, device?.id);
+  // Nom non saisi : il suit la suggestion (« Radar LD2450 », « Radar LD2450 2 »…).
+  useEffect(() => {
+    if (!nameTouched && deviceName !== suggestedName) setDeviceNameRaw(suggestedName);
+  }, [nameTouched, suggestedName]);
   const resolvedPins = useMemo(
     () => resolvePins(componentIds, board, { ...(needsDallas ? { "onewire.data": gpio } : {}), ...pins }),
     [componentIds, board, pins, gpio, needsDallas],
@@ -237,6 +252,9 @@ export function EspCreateWizard() {
       })
       .catch(() => undefined);
 
+    void apiJson<unknown>("/api/devices")
+      .then((data) => setFleet(normalizeDeviceList<Device>(data).map((d) => ({ id: d.id, name: d.name, deviceKey: d.deviceKey }))))
+      .catch(() => undefined);
     const existingId = new URL(location.href).searchParams.get("device");
     if (!existingId) {
       void loadWifiNetworks("");
@@ -252,6 +270,7 @@ export function EspCreateWizard() {
         }
         setDevice(found);
         setDeviceName(found.name);
+        setNameTouched(true);
         const meta = (found.meta || {}) as Record<string, unknown>;
         const storedBoard = typeof meta.board === "string" ? meta.board : "";
         const chip = (found.chip || "").toLowerCase();
@@ -355,9 +374,10 @@ export function EspCreateWizard() {
   }
 
   async function ensureDevice(): Promise<Device> {
+    if (!device && nameError) throw new Error(nameError);
     if (device) return device;
     const body = JSON.stringify({
-      name: deviceName.trim() || t("espCreateWizard.my_esp"),
+      name: deviceName.trim() || suggestedName,
       profile,
       chip: board === "ESP8266" ? "esp8266" : "esp32",
       // Tuile « + » de /prod ou /lab : l'appareil est créé dans ce stage.
@@ -406,8 +426,8 @@ export function EspCreateWizard() {
 
   function buildYaml(target: Device | null = device): string {
     let text = generateEsphomeYaml({
-      name: deviceName.trim() || target?.name || t("espCreateWizard.my_esp"),
-      deviceKey: target?.deviceKey || deviceName || "devforge-esp",
+      name: deviceName.trim() || target?.name || suggestedName,
+      deviceKey: target?.deviceKey || slugOf(deviceName || suggestedName) || "devforge-esp",
       board,
       componentIds,
       pins: resolvedPins,
@@ -663,13 +683,32 @@ export function EspCreateWizard() {
               placeholder={t("espCreateWizard.e_g_workshop_fridge_probe")}
               value={deviceName}
               autoFocus
-              onInput={(e) => setDeviceName((e.currentTarget as HTMLInputElement).value)}
+              onInput={(e) => {
+                setNameTouched(true);
+                setDeviceName((e.currentTarget as HTMLInputElement).value);
+              }}
             />
           </Field>
+          {nameError && nameTouched ? <p class="mt-2 text-sm text-error">{nameError}</p> : null}
+          {normalizedName !== suggestedName.toLowerCase() ? (
+            <button
+              class="btn btn-ghost btn-sm mt-2 rounded-xl"
+              type="button"
+              onClick={() => {
+                setNameTouched(false);
+                setDeviceName(suggestedName);
+              }}
+            >
+              {t("deviceNaming.use_suggestion", { p0: suggestedName })}
+            </button>
+          ) : (
+            <p class="mt-2 text-xs text-base-content/55">{t("deviceNaming.suggestion", { p0: suggestedName })}</p>
+          )}
           <div class="mt-5 flex flex-wrap gap-2">
             <button
               class="btn btn-primary min-h-12 rounded-2xl px-6"
               type="button"
+              disabled={!!nameError}
               onClick={() => go("board")}
             >
               {t("common.continue")}
@@ -1277,6 +1316,7 @@ export function EspCreateWizard() {
               onClick={() => {
                 setDevice(null);
                 setDeviceName("");
+                setNameTouched(false);
                 setStatus("");
                 setProgress(null);
                 setYaml("");

@@ -157,6 +157,7 @@ class NativeSession {
     // Logs lus sur la trame brute : la lib décode le texte en ASCII (accents perdus), on veut de l'UTF-8.
     const helper = this.client.connection?.frameHelper;
     const onLog = (l) => {
+      if (isProbeNoise(String(l.message || ""))) return;
       const line = { at: Date.now(), level: LOG_LEVEL[l.level] || String(l.level), message: String(l.message || "").replace(/\x1b\[[0-9;]*m/g, "") };
       this.logs.push(line);
       if (this.logs.length > LOG_LINES) this.logs.splice(0, this.logs.length - LOG_LINES);
@@ -338,6 +339,12 @@ export async function nativeSession(deviceId, ip, { port = 6053, factory } = {})
   s.key = key;
   sessions.set(deviceId, s);
   return s;
+}
+
+/** Lignes « Accept <ip> » / « CONNECTION_CLOSED » du composant api : bruit des sondes TCP de présence. */
+export function isProbeNoise(message) {
+  const m = String(message || "").replace(/\x1b\[[0-9;]*m/g, "");
+  return /\[api[\w.]*(:\d+)?\]/.test(m) && /(\bAccept(ed)?\b.*\d+\.\d+\.\d+\.\d+|CONNECTION_CLOSED)/.test(m);
 }
 
 export function existingSession(deviceId) {

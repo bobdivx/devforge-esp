@@ -3,6 +3,7 @@
  * aussitôt) une connexion TCP sur le port 6053 de chaque carte ESPHome dont l'IP locale est connue.
  * Réponse → last_seen_at mis à jour (même règle ONLINE_MS que le heartbeat). Rien n'est envoyé à la
  * carte : pas de session API, pas de charge sur sa boucle principale.
+ * Si une session API native est déjà ouverte et prête, elle sert de preuve (aucune sonde).
  * Désactivé par DFESP_NATIVE_PRESENCE=0 (tests).
  */
 import net from "node:net";
@@ -24,7 +25,18 @@ export function probePort(ip, port = 6053, timeoutMs = 1500) {
   });
 }
 
-export async function presenceSweep({ probe = probePort } = {}) {
+/** Session API native déjà ouverte et prête (fiche ouverte) : elle prouve la présence sans nouvelle connexion. */
+async function defaultLiveSession(id) {
+  try {
+    const { existingSession } = await import("./esphome-native.mjs");
+    const s = existingSession(id);
+    return Boolean(s && s.status === "prêt");
+  } catch {
+    return false;
+  }
+}
+
+export async function presenceSweep({ probe = probePort, liveSession = defaultLiveSession } = {}) {
   const rows = (await db().execute("SELECT id, meta FROM devices")).rows;
   const seen = [];
   await Promise.all(
@@ -37,7 +49,8 @@ export async function presenceSweep({ probe = probePort } = {}) {
       }
       const ip = typeof meta.ip === "string" ? meta.ip : "";
       if (!PRIVATE.test(ip)) return;
-      if (!(await probe(ip))) return;
+      // Pas de sonde si la session native est ouverte : pas de « Accept / CONNECTION_CLOSED » côté carte.
+      if (!(await liveSession(String(row.id))) && !(await probe(ip))) return;
       seen.push(String(row.id));
       await db().execute({ sql: "UPDATE devices SET last_seen_at = ? WHERE id = ?", args: [new Date().toISOString(), String(row.id)] });
     }),

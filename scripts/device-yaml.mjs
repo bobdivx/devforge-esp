@@ -8,10 +8,11 @@ import { db, ensureTurso, findDeviceRow, publicApiBase } from "./turso-store.mjs
 import { parseEsphomeYaml } from "./shared/esphome-model.mjs";
 import { generateEsphomeYaml, neutralizeDevforgeComponents } from "./shared/esphome-yaml.mjs";
 import { deviceWiring } from "./shared/device-wiring.mjs";
+import { setFriendlyName } from "./shared/device-naming.mjs";
 
 export const YAML_MAX_BYTES = 200_000;
 export const YAML_KEEP_VERSIONS = 30;
-const SOURCES = new Set(["migration", "wizard", "editor", "import", "api", "catalog", "update", "troubleshoot"]);
+const SOURCES = new Set(["migration", "wizard", "editor", "import", "api", "catalog", "update", "troubleshoot", "rename"]);
 
 let tableReady = null;
 let migrated = null;
@@ -332,4 +333,14 @@ export async function handleDiagnosticRoute(req, res, method, row, session, { re
     return;
   }
   json(res, 405, { error: "Méthode non autorisée." });
+}
+
+/** Renommage : friendly_name = nouveau nom (nouvelle version YAML). esphome.name reste stable (même adresse). */
+export async function renameDeviceYaml(deviceId, name, { userId = null } = {}) {
+  const current = await currentDeviceYaml(String(deviceId));
+  if (!current?.yaml) return { changed: false };
+  const next = setFriendlyName(current.yaml, String(name || ""));
+  if (next === current.yaml) return { changed: false, version: current.version };
+  const saved = await saveDeviceYaml(String(deviceId), next, { source: "rename", note: `Nom : ${String(name).slice(0, 80)}`, userId, validate: false });
+  return { changed: saved.created, version: saved.version };
 }

@@ -12,7 +12,7 @@ import ts from "typescript";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = join(root, "scripts/shared");
-export const SHARED_ENTRIES = ["esphome-model", "esphome-yaml", "device-wiring", "device-setup", "build-progress", "stages", "activity"];
+export const SHARED_ENTRIES = ["esphome-model", "esphome-yaml", "device-wiring", "device-setup", "build-progress", "stages", "activity", "device-naming"];
 
 /** web/lib/x → x.mjs ; web/i18n/x → i18n/x.mjs (dictionnaires partagés). */
 function outName(webRel) {

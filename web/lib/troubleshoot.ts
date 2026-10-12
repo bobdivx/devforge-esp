@@ -312,9 +312,9 @@ function uartSection(model: EsphomeModel, bus: Bus, snap: LiveSnapshot, diag: Di
             },
       );
     }
-  } else if (bytes == null && RADAR_UART.has(platform) && radarPublishSteps(platform, snap, settled).length) {
+  } else if (bytes == null && RADAR_UART.has(platform) && radarPublishSteps(platform, snap, settled, swap).length) {
     // Firmware normal : pas d'auto-détection ; on juge sur ce que le composant publie réellement.
-    steps.push(...radarPublishSteps(platform, snap, settled));
+    steps.push(...radarPublishSteps(platform, snap, settled, swap));
   } else if (bytes == null) {
     steps.push({
       id: "bytes",
@@ -558,7 +558,7 @@ export function watchdogCulprit(logs: { message: string }[]): { line: string; hi
 const RADAR_UART = new Set(["ld2450", "ld2451", "ld2410", "ld2412", "ld2420"]);
 
 /** Firmware normal (sans mode diagnostic) : le radar publie-t-il ? Sinon flux corrompu ou absent. */
-function radarPublishSteps(platform: string, snap: LiveSnapshot, settled: boolean): Step[] {
+function radarPublishSteps(platform: string, snap: LiveSnapshot, settled: boolean, swap?: Fix): Step[] {
   const tag = platform.toLowerCase();
   const ents = snap.entities.filter((e) => (e.domain === "sensor" || e.domain === "binary_sensor") && norm(`${e.objectId} ${e.name}`).includes(tag));
   if (!ents.length) return [];
@@ -582,6 +582,10 @@ function radarPublishSteps(platform: string, snap: LiveSnapshot, settled: boolea
       detail: t("troubleshoot.radar_silent_detail", { platform: platform.toUpperCase(), p1: noReply ? t("troubleshoot.radar_no_reply") : "", p2: garbage ? t("troubleshoot.radar_garbage", { garbage }) : "" }),
       action: t("troubleshoot.stream_corrupted_action"),
     },
+    // Flux illisible ou module muet : RX/TX croisés à l'envers est la cause n°1 → correctif en un clic.
+    ...(swap && (garbage > 0 || noReply)
+      ? [{ id: "swap", title: t("troubleshoot.uart_swapped_title"), state: "fail" as StepState, detail: t("troubleshoot.uart_swapped_detail", { p0: garbage }), action: t("troubleshoot.uart_swap_fix"), fix: { ...swap, label: t("troubleshoot.uart_swap_fix") } as Fix }]
+      : []),
   ];
 }
 

@@ -114,8 +114,13 @@ export function deviceKeyOf(raw) {
   let key = String(raw || "")
     .trim()
     .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, "-")
     .slice(0, 32)
-    .replace(/[^a-z0-9._-]/g, "");
+    .replace(/[^a-z0-9._-]/g, "")
+    .replace(/-+/g, "-")
+    .replace(/-$/, "");
   key = key.replace(/^(dfesp-|vigie-|esp32-)/, "");
   if (!key) key = randomUUID().slice(0, 8);
   return `dfesp-${key}`.slice(0, 40);
@@ -986,15 +991,29 @@ export async function listDevices(projectId) {
   return rows.rows.map(deviceJson);
 }
 
+const normDeviceName = (n) => String(n || "").trim().replace(/\s+/g, " ").toLowerCase();
+
+/** Nom d'appareil unique (insensible à la casse) : refuse un doublon de nom. */
+export async function assertDeviceNameFree(name, selfId = null) {
+  const rows = await db().execute("SELECT id, name FROM devices");
+  const wanted = normDeviceName(name);
+  if (rows.rows.some((r) => String(r.id) !== String(selfId || "") && normDeviceName(r.name) === wanted))
+    throw fail(409, `Le nom « ${String(name).trim()} » est déjà utilisé par un autre appareil.`);
+}
+
 export async function addDevice(input) {
   await ensureTurso();
-  const name = clip(input?.name, 80) || "Appareil";
+  const name = clip(input?.name, 80);
+  if (!name) throw fail(400, "Nom d'appareil requis.");
+  await assertDeviceNameFree(name);
   const profile = clip(input?.profile, 32) || "generic";
   const chip = clip(input?.chip, 16) || "";
   // Sans projet explicite : celui du stage demandé (tuile « + » de /prod ou /lab), sinon le Lab.
   const projectId = clip(input?.projectId, 40) || (await projectIdForStage(input?.stage));
   const id = randomUUID();
   const deviceKey = deviceKeyOf(input?.deviceKey || name);
+  const keyTaken = await db().execute({ sql: "SELECT id FROM devices WHERE device_key = ?", args: [deviceKey] });
+  if (keyTaken.rows.length) throw fail(409, `L'identifiant « ${deviceKey} » est déjà utilisé : choisissez un autre nom.`);
   const now = new Date().toISOString();
   const meta = JSON.stringify({ ...sanitizeSetupMeta(input?.meta), deviceToken: randomBytes(16).toString("hex") });
   await db().execute({
@@ -1022,6 +1041,7 @@ export async function updateDevice(deviceRef, patch) {
   const row = await findDeviceRow(deviceRef);
   if (!row) throw fail(404, "Appareil inconnu.");
   const name = hasField(patch, "name") ? clip(patch.name, 80) || String(row.name) : String(row.name);
+  if (normDeviceName(name) !== normDeviceName(row.name)) await assertDeviceNameFree(name, row.id);
   const profile = hasField(patch, "profile") ? clip(patch.profile, 32) || String(row.profile) : String(row.profile);
   const chip = hasField(patch, "chip") ? clip(patch.chip, 16) : String(row.chip || "");
   const projectId = hasField(patch, "projectId") ? clip(patch.projectId, 40) || null : row.project_id ? String(row.project_id) : null;

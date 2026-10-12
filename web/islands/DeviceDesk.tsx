@@ -9,7 +9,8 @@ import { Banner, Loading, Locked, useGuard } from "./Spaces";
 import { LiveDesk } from "./LiveDesk";
 import { MigrateToEsphome } from "./MigrateToEsphome";
 import { EsphomeLogs, EsphomeSettings, NativeStatus, useEsphomeStream } from "./EsphomeNative";
-import { TemplatedData, TemplatedLive, type FirmwareContext } from "./DeviceTemplates";
+import { NameBanner, RenameOta, TemplatedData, TemplatedLive, type FirmwareContext } from "./DeviceTemplates";
+import { baseNameFor, esphomeNodeName, isPlaceholderName, nameProblem, uniqueName } from "../lib/device-naming";
 import { expectedEntityNames } from "../lib/device-templates";
 import { YamlEditor } from "./YamlEditor";
 import { YamlHistory } from "./YamlHistory";
@@ -205,6 +206,8 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
   const [showToken, setShowToken] = useState(false);
   const [name, setName] = useState("");
   const [localUrl, setLocalUrl] = useState("");
+  const [fleet, setFleet] = useState<{ id: string; name: string; deviceKey?: string }[]>([]);
+  const [renamedTo, setRenamedTo] = useState("");
 
   /** Brouillon du YAML ESPHome (panneau composants + éditeur), enregistré comme nouvelle version. */
   const [draftYaml, setDraftYaml] = useState<string | null>(null);
@@ -221,6 +224,42 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
     const m = parseEsphomeYaml(desk.esphomeYaml);
     return { device: { id: desk.id, chip: desk.chip, ip: desk.ip || "", wifiId: desk.wifiId }, yaml: desk.esphomeYaml, version: desk.yamlVersion ?? null, expected: expectedEntityNames(m.components) };
   }, [desk?.id, desk?.esphomeYaml, desk?.yamlVersion, desk?.ip]);
+  const placeholder = !!desk && isPlaceholderName(desk.name);
+  useEffect(() => {
+    if (!desk?.id) return;
+    void apiJson<unknown>("/api/devices")
+      .then((data) => {
+        const list = (Array.isArray(data) ? data : ((data as { devices?: unknown[] })?.devices ?? [])) as { id: string; name: string; deviceKey?: string }[];
+        setFleet(list.map((d) => ({ id: d.id, name: d.name, deviceKey: d.deviceKey })));
+      })
+      .catch(() => undefined);
+  }, [desk?.id, desk?.name]);
+  const suggestedName = useMemo(
+    () => (desk ? uniqueName(baseNameFor({ componentIds: platforms, profile: desk.profile, board: (desk.chip || "").includes("8266") ? "ESP8266" : "ESP32" }), fleet.filter((d) => d.id !== desk.id)) : ""),
+    [desk?.id, desk?.profile, desk?.chip, platforms, fleet],
+  );
+  const renameError = desk && name.trim() !== desk.name ? nameProblem(name, fleet, desk.id) : null;
+
+  async function rename(next: string) {
+    if (!desk) return;
+    const problem = nameProblem(next, fleet, desk.id);
+    if (problem) {
+      setMsg(problem);
+      return;
+    }
+    setBusy("save");
+    setMsg(null);
+    try {
+      const saved = await apiJson<{ renamedYaml?: boolean }>(`/api/devices/${encodeURIComponent(desk.id)}`, { method: "PATCH", body: JSON.stringify({ name: next.trim() }) });
+      setMsg(t("deviceDesk.name_saved"));
+      setRenamedTo(saved?.renamedYaml && isEsphome ? next.trim() : "");
+      await load();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : t("common.couldn_t_save"));
+    } finally {
+      setBusy("");
+    }
+  }
   const schemaModules = useMemo(() => (desk?.esphomeYaml ? schemaFromModel(parseEsphomeYaml(desk.esphomeYaml)).modules.length : 0), [desk?.esphomeYaml]);
 
   async function load() {
@@ -388,6 +427,19 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
           </div>
         ) : null}
       </div>
+      {desk && placeholder ? (
+        <NameBanner
+          name={desk.name}
+          suggestion={suggestedName}
+          busy={busy !== ""}
+          onApply={() => void rename(suggestedName)}
+          onOther={() => {
+            setName(suggestedName);
+            openTab("reglages");
+          }}
+        />
+      ) : null}
+      {renamedTo ? <RenameOta fw={fw} name={renamedTo} /> : null}
       {desk ? (
         <div>
           <h2 class="font-display text-2xl font-bold">{desk.name}</h2>
@@ -581,9 +633,12 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
             {t("common.name")}
             <input class="input input-bordered min-h-11 rounded-2xl" value={name} onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />
           </label>
-          <button class="btn btn-primary min-h-11 w-fit rounded-2xl" type="button" disabled={busy !== ""} onClick={() => void saveSettings({ name }, t("deviceDesk.name_saved"))}>
+          {renameError ? <p class="text-sm text-error">{renameError}</p> : null}
+          {isEsphome && desk.esphomeYaml ? <p class="text-xs text-base-content/55">{t("deviceNaming.esphome_id", { p0: esphomeNodeName(desk.esphomeYaml) || desk.deviceKey })}</p> : null}
+          <button class="btn btn-primary min-h-11 w-fit rounded-2xl" type="button" disabled={busy !== "" || !!renameError || name.trim() === desk.name} onClick={() => void rename(name)}>
             {t("deviceDesk.save_name")}
           </button>
+
           <label class="flex flex-col gap-1 text-sm">
             {t("common.space")}
             <select

@@ -430,3 +430,41 @@ export function TemplatedData({ state, platforms, fw }: { state: NativeState; pl
     </div>
   );
 }
+
+/** Après un renommage : friendly_name mis à jour dans le YAML → OTA pour que Home Assistant suive. */
+export function RenameOta({ fw, name }: { fw?: FirmwareContext; name: string }) {
+  const ota = useCompileAndOta(fw?.device || { id: "", chip: "", ip: "" });
+  if (!fw) return null;
+  return (
+    <div class="surface flex flex-col gap-3 border border-info/40 p-4" data-testid="rename-ota" role="status">
+      <p class="text-sm">{t("deviceNaming.renamed_ota", { p0: name })}</p>
+      {fw.device.ip ? (
+        <button class="btn btn-primary min-h-11 w-full rounded-2xl sm:w-fit" type="button" disabled={ota.busy || ota.phase === "done"} onClick={() => void ota.run(fw.yaml)}>
+          {ota.busy ? t("yamlUpdateBanner.progress") : t("deviceNaming.install_ota")}
+        </button>
+      ) : null}
+      <OtaProgress phase={ota.phase} progress={ota.progress} message={ota.message} error={ota.error} logs={ota.logs} />
+    </div>
+  );
+}
+
+/** Appareil au nom générique (« Mon ESP ») : suggestion, jamais de renommage automatique. */
+export function NameBanner({ name, suggestion, busy, onApply, onOther }: { name: string; suggestion: string; busy: boolean; onApply: () => void; onOther: () => void }) {
+  return (
+    <div class="surface flex flex-col gap-3 border border-warning/40 p-4" data-testid="name-banner" role="status">
+      <p class="flex items-center gap-2 font-semibold">
+        <TriangleAlert class="h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
+        {t("deviceNaming.banner_title")}
+      </p>
+      <p class="text-sm text-base-content/70">{t("deviceNaming.banner_body", { p0: name })}</p>
+      <div class="flex flex-wrap gap-2">
+        <button class="btn btn-primary min-h-11 rounded-2xl" type="button" disabled={busy} onClick={onApply}>
+          {t("deviceNaming.banner_apply", { p0: suggestion })}
+        </button>
+        <button class="btn btn-ghost min-h-11 rounded-2xl" type="button" onClick={onOther}>
+          {t("deviceNaming.banner_other")}
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -13,6 +13,7 @@ import {
   listDeviceYamlVersions,
   modelSummary,
   saveDeviceYaml,
+  renameDeviceYaml,
   handleDiagnosticRoute,
   yamlForLegacyDevice,
 } from "./device-yaml.mjs";
@@ -891,8 +892,13 @@ async function routeTurso(req, res, next) {
     if (oneFleetDevice && method === "PATCH") {
       const session = await requireFleetSession(req);
       const body = await readJson(req);
+      const before = body?.name != null ? await findDeviceRow(decodeURIComponent(oneFleetDevice[1])) : null;
       const updated = await updateDevice(decodeURIComponent(oneFleetDevice[1]), body);
       await versionYamlFromMeta(updated?.id, body, session);
+      if (before && updated && String(before.name) !== String(updated.name) && typeof body?.meta?.esphomeYaml !== "string") {
+        const r = await renameDeviceYaml(updated.id, updated.name, { userId: session?.user?.id || null }).catch(() => ({ changed: false }));
+        updated.renamedYaml = Boolean(r?.changed);
+      }
       json(res, 200, updated);
       return;
     }
@@ -1134,8 +1140,13 @@ async function routeTurso(req, res, next) {
       if (oneDevice && method === "PATCH") {
         const body = await readJson(req);
         if (body.name != null) text(body.name, "Le nom", 80);
+        const before = body?.name != null ? await findDeviceRow(decodeURIComponent(oneDevice[1])) : null;
         const updated = await updateDevice(decodeURIComponent(oneDevice[1]), body);
         await versionYamlFromMeta(updated?.id, body, null);
+        if (before && updated && String(before.name) !== String(updated.name) && typeof body?.meta?.esphomeYaml !== "string") {
+          const r = await renameDeviceYaml(updated.id, updated.name, { userId: null?.user?.id || null }).catch(() => ({ changed: false }));
+          updated.renamedYaml = Boolean(r?.changed);
+        }
         json(res, 200, updated);
         return;
       }
