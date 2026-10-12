@@ -143,3 +143,43 @@ Chaque fiche du catalogue inclut :
 - Toast : notifications système
 - EmptyState : états vides illustrés
 - Web Serial : flash ESP32 direct navigateur
+
+## Modèles d'affichage par type de périphérique
+
+Les onglets **Live** et **Données** d'une carte ESPHome ne contiennent aucun code propre à un capteur :
+`web/lib/device-templates.ts` contient un registre `TEMPLATES` ; chaque entrée décrit une classe de
+périphérique, la façon de la reconnaître et le rendu à utiliser (`web/islands/DeviceTemplates.tsx`).
+
+| Classe | Reconnue par | Rendu |
+| --- | --- | --- |
+| `radar` (héros) | plateformes `ld2450`, `ld2451`, `ld2410`, `ld2412`… dans le YAML ; entités « Cible n », « LD24xx », présence | plan radar animé + présence / nombre de cibles |
+| `climate` | `temperature`, `humidity`, `pressure`, °C, hPa | jauges |
+| `air` | `carbon_dioxide`, `pm25`, `pm10`, `volatile_organic_compounds`, ppm, µg/m³ | jauges colorées (bon / moyen / mauvais) |
+| `energy` | `power`, `energy`, `voltage`, `current`, W, kWh, V, A | jauges |
+| `light` | domaine `light` | interrupteur + luminosité |
+| `switch` | domaines `switch`, `fan`, `lock` | gros toggles |
+| `cover` | domaines `cover`, `valve` | position + ouvrir / stop / fermer |
+| `binary` | domaine `binary_sensor` | pastilles ouvert/fermé, détecté/rien |
+| `level` | `distance`, `volume`, `moisture`, « niveau », mm/cm/m/L | barre de niveau |
+| `generic` (repli) | tout le reste | une tuile par entité |
+
+Un appareil combine plusieurs modèles : chaque entité va au **premier** modèle du registre qui la
+revendique (le radar est rendu en premier). Les entités de santé (RSSI, IP, uptime, version,
+`entity_category` diagnostic/config) ne vont jamais dans Live : section « Santé » repliée. Les entités
+du mode diagnostic (« Diag … » : lectures GPIO, auto-détection UART) ne s'affichent que dans Dépannage.
+
+**Ajouter un type** = une entrée dans `TEMPLATES` :
+
+```ts
+{ id: "soil", titleKey: "deviceTemplates.soil", view: "gauges",
+  match: (e) => e.domain === "sensor" && /sol|soil/.test(e.name.toLowerCase()) },
+```
+
+plus la clé `deviceTemplates.soil` dans `web/i18n/fr.ts` et `en.ts`. Si aucun rendu existant ne convient,
+ajouter un cas à `renderView` dans `DeviceTemplates.tsx`. Tests : `scripts/test-device-templates.mjs`.
+
+### Mobile
+
+`npm run test:mobile` ouvre chaque onglet de la fiche et les pages principales à 375 px (FR et EN) sur une
+base jetable et une fausse carte ESPHome, et échoue si un élément déborde horizontalement (sauté sans
+Chrome ni `dist/`). `npm run shots:mobile` produit les captures 375 et 414 px dans `artifacts/mobile/`.

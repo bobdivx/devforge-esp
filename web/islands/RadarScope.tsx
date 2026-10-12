@@ -357,10 +357,10 @@ export function RadarScope({ state, compact = false, href }: { state: RadarState
           <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/50">{t("radarScope.heatmap_positions_over_hour")}</p>
           <Heat state={state} ents={ents} range={range} />
         </div>
-        <details class="surface p-4" open data-testid="radar-help">
+        <details class="surface p-4" data-testid="radar-help">
           <summary class="cursor-pointer font-semibold">{t("radarScope.how_read_data")}</summary>
           <ul class="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-sm text-base-content/75">
-            <li>{t("radarScope.ld2451_only_sees_what_moves")}</li>
+            {state.entities.some((e) => /ld2451/i.test(`${e.objectId} ${e.name}`)) ? <li>{t("radarScope.ld2451_only_sees_what_moves")}</li> : null}
             <li>{t("radarScope.distance_meters_from_radar_bottom")}</li>
             <li>{t("radarScope.negative_angle_means_target_left")}</li>
             <li>{t("radarScope.orange_target_approaching_blue_moving")}</li>

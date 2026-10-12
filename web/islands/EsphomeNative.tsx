@@ -11,6 +11,7 @@ import { Activity, Power, RefreshCw, ToggleLeft } from "lucide-preact";
 import { apiJson } from "../lib/spaces";
 import { RadarScope } from "./RadarScope";
 import { t, tServer, intlLocale, formatFixed, formatNumber } from "../i18n";
+import { isHealth, isTroubleshootOnly } from "../lib/device-templates";
 
 export interface NativeEntity {
   key: number;
@@ -28,7 +29,7 @@ export interface NativeEntity {
   numeric: boolean;
   disabled?: boolean;
 }
-type Value = number | boolean | string | { on: boolean; brightness: number | null } | null;
+export type Value = number | boolean | string | { on: boolean; brightness: number | null } | { position: number | null; operation: number } | null;
 interface LogLine {
   at: number;
   level: string;
@@ -92,6 +93,7 @@ export function formatValue(e: NativeEntity, v: Value | undefined): string {
   if (v == null) return "—";
   if (typeof v === "number") return `${e.decimals != null ? formatFixed(v, Math.max(0, Math.min(4, e.decimals))) : formatNumber(Math.round(v * 100) / 100)}${e.unit ? ` ${e.unit}` : ""}`;
   if (typeof v === "boolean") return e.domain === "binary_sensor" ? (v ? t("esphomeNative.detected") : t("esphomeNative.nothing")) : v ? t("common.on") : t("common.off");
+  if (typeof v === "object" && "position" in v) return v.position != null ? `${Math.round(v.position * 100)} %` : "—";
   if (typeof v === "object") return v.on ? t("esphomeNative.on_brightness", { p0: v.brightness != null ? ` · ${Math.round(v.brightness * 100)} %` : "" }) : t("esphomeNative.off");
   return String(v);
 }
@@ -116,10 +118,10 @@ export function NativeStatus({ state, onRetry, onDetect, onSettings }: { state: 
   const live = state.status === "prêt";
   return (
     <div class="surface flex flex-wrap items-center justify-between gap-2 p-3" data-testid="native-status">
-      <p class="flex items-center gap-2 text-sm">
-        <span class={`h-2.5 w-2.5 rounded-full ${live ? "animate-pulse bg-success" : state.status === "sans-adresse" ? "bg-error" : "bg-warning"}`} />
-        <span class="font-semibold">{t("esphomeNative.esphome_native_api")} {STATUS_FR[state.status] || state.status}</span>
-        {state.ip ? <span class="text-base-content/55">{state.ip}:6053</span> : null}
+      <p class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+        <span class={`h-2.5 w-2.5 shrink-0 rounded-full ${live ? "animate-pulse bg-success" : state.status === "sans-adresse" ? "bg-error" : "bg-warning"}`} />
+        <span class="font-semibold [overflow-wrap:normal]">{t("esphomeNative.esphome_native_api")} {STATUS_FR[state.status] || state.status}</span>
+        {state.ip ? <span class="whitespace-nowrap text-base-content/55">{state.ip}:6053</span> : null}
         {state.info ? <span class="text-base-content/55">· {state.info.friendlyName || state.info.name} · ESPHome {state.info.esphomeVersion}</span> : null}
       </p>
       {(state.error || state.code) && !live ? (
@@ -151,7 +153,7 @@ export function NativeStatus({ state, onRetry, onDetect, onSettings }: { state: 
   );
 }
 
-function Spark({ points }: { points: [number, number][] }) {
+export function Spark({ points }: { points: [number, number][] }) {
   if (points.length < 2) return null;
   const vals = points.map((p) => p[1]);
   const min = Math.min(...vals);
@@ -165,7 +167,7 @@ function Spark({ points }: { points: [number, number][] }) {
 }
 
 /** Commande générique d'une entité (switch, light, number, select, button). */
-function Control({ e, v, command }: { e: NativeEntity; v: Value | undefined; command: (key: number, value?: unknown, brightness?: number) => Promise<void> }) {
+export function Control({ e, v, command }: { e: NativeEntity; v: Value | undefined; command: (key: number, value?: unknown, brightness?: number) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const run = async (value?: unknown, brightness?: number) => {
@@ -181,14 +183,14 @@ function Control({ e, v, command }: { e: NativeEntity; v: Value | undefined; com
   };
   let ctl = null;
   if (e.domain === "switch" || e.domain === "light") {
-    const on = typeof v === "object" && v ? v.on : Boolean(v);
+    const on = typeof v === "object" && v && "on" in v ? v.on : Boolean(v);
     ctl = (
       <div class="flex flex-col gap-2">
         <label class="flex cursor-pointer items-center gap-2 text-sm">
           <input type="checkbox" class="toggle toggle-primary" checked={on} disabled={busy} onChange={() => void run(!on)} aria-label={e.name} />
           {on ? t("common.on") : t("common.off")}
         </label>
-        {e.domain === "light" && typeof v === "object" && v && v.brightness != null ? (
+        {e.domain === "light" && typeof v === "object" && v && "brightness" in v && v.brightness != null ? (
           <input
             type="range"
             class="range range-sm"
@@ -256,18 +258,18 @@ const DOMAIN_FR: Record<string, string> = {
   button: t("common.button"),
 };
 
-function EntityTile({ e, state, command }: { e: NativeEntity; state: NativeState; command: (key: number, value?: unknown, brightness?: number) => Promise<void> }) {
+export function EntityTile({ e, state, command }: { e: NativeEntity; state: NativeState; command: (key: number, value?: unknown, brightness?: number) => Promise<void> }) {
   const v = state.values[e.key]?.value;
-  const active = typeof v === "boolean" ? v : typeof v === "object" && v ? v.on : false;
+  const active = typeof v === "boolean" ? v : typeof v === "object" && v && "on" in v ? v.on : false;
   return (
-    <div class={`surface flex min-h-[7.5rem] flex-col gap-1 p-4 ${active ? "ring-2 ring-teal/40" : ""}`} data-entity={e.objectId}>
-      <p class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-base-content/50">
+    <div class={`surface tile flex min-h-[7.5rem] min-w-0 flex-col gap-1 p-4 ${active ? "ring-2 ring-teal/40" : ""}`} data-entity={e.objectId}>
+      <p class="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-wide text-base-content/50">
         {CONTROL.has(e.domain) ? <ToggleLeft size={14} aria-hidden="true" /> : <Activity size={14} aria-hidden="true" />}
         {DOMAIN_FR[e.domain] || e.domain}
         {e.category === "diagnostic" ? " · diagnostic" : ""}
       </p>
-      <p class="font-semibold">{e.name}</p>
-      {e.domain === "button" ? null : <p class="font-display text-2xl font-bold">{formatValue(e, v)}</p>}
+      <p class="tile-name font-semibold">{e.name}</p>
+      {e.domain === "button" ? null : <p class="tile-value font-display font-bold">{formatValue(e, v)}</p>}
       {CONTROL.has(e.domain) ? <Control e={e} v={v} command={command} /> : null}
       {e.domain === "sensor" ? <Spark points={(state.history[e.key] || []).slice(-60)} /> : null}
     </div>
@@ -290,7 +292,7 @@ export function EsphomeLive({ state, command }: { state: NativeState; command: (
 }
 
 /** Graphe à hauteur fixe (280 px bureau, 220 px mobile), SVG pur : aucune boucle de redimensionnement. */
-function SensorChart({ e, points }: { e: NativeEntity; points: [number, number][] }) {
+export function SensorChart({ e, points }: { e: NativeEntity; points: [number, number][] }) {
   const W = 600;
   const H = 200;
   const vals = points.map((p) => p[1]);
@@ -363,7 +365,7 @@ export function EsphomeLogs({ state }: { state: NativeState }) {
 /** Réglages de la carte : entités de configuration + commandes (sans code par composant). */
 export function EsphomeSettings({ state, command }: { state: NativeState; command: (key: number, value?: unknown, brightness?: number) => Promise<void> }) {
   const list = useMemo(() => state.entities.filter((e) => CONTROL.has(e.domain) && (e.category === "config" || e.domain === "number" || e.domain === "select")), [state.entities]);
-  const diag = state.entities.filter((e) => e.category === "diagnostic");
+  const diag = state.entities.filter((e) => (e.category === "diagnostic" || isHealth(e)) && !isTroubleshootOnly(e));
   return (
     <section class="flex flex-col gap-3">
       <p class="page-kicker">{t("esphomeNative.board_settings_native_api")}</p>
@@ -374,9 +376,9 @@ export function EsphomeSettings({ state, command }: { state: NativeState; comman
       </div>
       {!list.length ? <p class="text-sm text-base-content/60">{t("esphomeNative.no_settings_exposed_by_board")}</p> : null}
       {diag.length || state.info ? (
-        <div class="surface p-4 text-sm">
-          <p class="mb-2 font-semibold">{t("esphomeNative.diagnostics")}</p>
-          <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+        <details class="surface p-4 text-sm" data-testid="native-health">
+          <summary class="cursor-pointer font-semibold">{t("deviceTemplates.health", { n: diag.length })}</summary>
+          <dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 break-words">
             {state.info ? (
               <>
                 <dt class="text-base-content/55">{t("esphomeNative.model")}</dt>
@@ -392,7 +394,7 @@ export function EsphomeSettings({ state, command }: { state: NativeState; comman
               </>
             ))}
           </dl>
-        </div>
+        </details>
       ) : null}
     </section>
   );

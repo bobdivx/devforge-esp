@@ -8,7 +8,8 @@ import { RadarMap, pointsFromTelemetry } from "./RadarMap";
 import { Banner, Loading, Locked, useGuard } from "./Spaces";
 import { LiveDesk } from "./LiveDesk";
 import { MigrateToEsphome } from "./MigrateToEsphome";
-import { EsphomeData, EsphomeLive, EsphomeLogs, EsphomeSettings, NativeStatus, useEsphomeStream } from "./EsphomeNative";
+import { EsphomeLogs, EsphomeSettings, NativeStatus, useEsphomeStream } from "./EsphomeNative";
+import { TemplatedData, TemplatedLive } from "./DeviceTemplates";
 import { YamlEditor } from "./YamlEditor";
 import { YamlHistory } from "./YamlHistory";
 import { YamlComponentsPanel } from "./YamlComponentsPanel";
@@ -208,6 +209,12 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
   const [draftYaml, setDraftYaml] = useState<string | null>(null);
 
   /** Nombre de modules câblés selon le YAML (le schéma n'a pas d'autre source). */
+  // Plateformes ESPHome du YAML (ld2450, bme280_i2c…) : choisissent les modèles d'affichage.
+  const platforms = useMemo(() => {
+    if (!desk?.esphomeYaml) return [] as string[];
+    const m = parseEsphomeYaml(desk.esphomeYaml);
+    return [...new Set(m.components.flatMap((c) => [c.platform, c.domain]).filter(Boolean).map((x) => String(x).toLowerCase()))];
+  }, [desk?.esphomeYaml]);
   const schemaModules = useMemo(() => (desk?.esphomeYaml ? schemaFromModel(parseEsphomeYaml(desk.esphomeYaml)).modules.length : 0), [desk?.esphomeYaml]);
 
   async function load() {
@@ -418,8 +425,8 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       ) : null}
 
       {desk && isEsphome && tab === "live" ? <HomeAssistantPanel deviceId={desk.id} deviceName={desk.name} compact /> : null}
-      {desk && isEsphome && tab === "live" ? <EsphomeLive state={native.state} command={native.command} /> : null}
-      {desk && isEsphome && tab === "donnees" ? <EsphomeData state={native.state} /> : null}
+      {desk && isEsphome && tab === "live" ? <TemplatedLive state={native.state} command={native.command} platforms={platforms} /> : null}
+      {desk && isEsphome && tab === "donnees" ? <TemplatedData state={native.state} platforms={platforms} /> : null}
       {desk && isEsphome && tab === "logs" ? <EsphomeLogs state={native.state} /> : null}
       {desk && isEsphome && tab === "reglages" ? <HomeAssistantPanel deviceId={desk.id} deviceName={desk.name} /> : null}
       {desk && isEsphome && tab === "reglages" ? <EsphomeSettings state={native.state} command={native.command} /> : null}
@@ -539,7 +546,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
 
       {desk && !isEsphome && tab === "logs" ? (
         <div class="surface overflow-x-auto p-3">
-          <table class="w-full text-left text-sm">
+          <table class="table-cards w-full text-left text-sm">
             <thead class="text-xs uppercase text-base-content/45">
               <tr>
                 <th class="px-2 py-2">{t("deviceDesk.when")}</th>
@@ -551,10 +558,10 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
             <tbody>
               {desk.items.map((row, index) => (
                 <tr key={`${row.at}-${index}`} class="border-t border-base-300/70">
-                  <td class="px-2 py-2 whitespace-nowrap">{new Date(row.at).toLocaleString(intlLocale())}</td>
-                  <td class="px-2 py-2">{row.kind}</td>
-                  <td class="px-2 py-2">{row.key}</td>
-                  <td class="px-2 py-2">{row.value == null ? "—" : `${row.value}${row.unit ? ` ${row.unit}` : ""}`}</td>
+                  <td class="px-2 py-2 whitespace-nowrap" data-label={t("deviceDesk.when")}>{new Date(row.at).toLocaleString(intlLocale())}</td>
+                  <td class="px-2 py-2" data-label="Type">{row.kind}</td>
+                  <td class="px-2 py-2" data-label={t("deviceDesk.key")}>{row.key}</td>
+                  <td class="px-2 py-2" data-label={t("deviceDesk.value")}>{row.value == null ? "—" : `${row.value}${row.unit ? ` ${row.unit}` : ""}`}</td>
                 </tr>
               ))}
             </tbody>

@@ -228,7 +228,7 @@ export function ComponentWiringSchema({
       {graph.modules.length ? (
         <details class="mt-4 overflow-x-auto">
           <summary class="cursor-pointer text-sm font-semibold">{t("componentGuide.connection_table_wires", { p0: graph.modules.reduce((n, m) => n + m.pins.length, 0) })}</summary>
-          <table class="table table-sm">
+          <table class="table-cards table table-sm">
             <thead>
               <tr>
                 <th>Module</th>
@@ -241,14 +241,14 @@ export function ComponentWiringSchema({
               {graph.modules.flatMap((m) =>
                 m.pins.map((p, i) => (
                   <tr key={`${m.id}-${i}`}>
-                    <td class="font-semibold">{m.title}</td>
-                    <td class="font-mono">{p.label}</td>
-                    <td>
+                    <td class="font-semibold" data-label="Module">{m.title}</td>
+                    <td class="font-mono" data-label={t("componentGuide.module_pin")}>{p.label}</td>
+                    <td data-label={t("common.role")}>
                       <span class="badge badge-sm" style={{ backgroundColor: p.rail === "GND" ? WIRE_COLORS.gnd : p.rail ? WIRE_COLORS.vcc : WIRE_COLORS[p.role], color: "#fff" }}>
                         {(p.rail ? (p.rail === "GND" ? "gnd" : "vcc") : p.role).toUpperCase()}
                       </span>
                     </td>
-                    <td class="font-mono">{p.rail || (p.gpio != null ? `GPIO ${p.gpio}` : p.net || "—")}</td>
+                    <td class="font-mono" data-label={t("componentGuide.esp_side")}>{p.rail || (p.gpio != null ? `GPIO ${p.gpio}` : p.net || "—")}</td>
                   </tr>
                 )),
               )}

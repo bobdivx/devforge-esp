@@ -67,6 +67,7 @@ export function normalizeState(domain, s) {
   if (!s) return null;
   if (s.missingState) return null;
   if (domain === "light") return { on: Boolean(s.state), brightness: typeof s.brightness === "number" ? s.brightness : null };
+  if (domain === "cover") return { position: typeof s.position === "number" ? s.position : null, operation: s.currentOperation ?? 0 };
   if (domain === "sensor" || domain === "number") return typeof s.state === "number" && Number.isFinite(s.state) ? s.state : null;
   if (domain === "binary_sensor" || domain === "switch") return Boolean(s.state);
   return s.state ?? null;
@@ -106,9 +107,11 @@ class NativeSession {
     this.logs = [];
     this.subscribers = new Set();
     this.idleTimer = null;
+    // Tests et captures sur base jetable : DFESP_NATIVE_TEST_ADDR=127.0.0.1:port redirige vers une fausse carte.
+    const testAddr = process.env.DFESP_NATIVE_TEST_ADDR ? String(process.env.DFESP_NATIVE_TEST_ADDR).split(":") : null;
     this.client = (factory || ((o) => new Client(o)))({
-      host: ip,
-      port,
+      host: testAddr ? testAddr[0] : ip,
+      port: testAddr ? Number(testAddr[1]) : port,
       encryptionKey,
       clientInfo: "DevForgeESP",
       // dumpConfig : la carte rejoue sa configuration à la connexion (scan I²C, sondes 1-Wire) pour le Dépannage.
@@ -247,6 +250,13 @@ class NativeSession {
         return c.selectCommandService({ key: e.key, state: String(value) });
       case "button":
         return c.buttonCommandService({ key: e.key });
+      case "cover": {
+        // « open » / « close » / « stop », ou position 0…1.
+        if (value === "stop") return c.coverCommandService({ key: e.key, stop: true });
+        const position = value === "open" ? 1 : value === "close" ? 0 : Number(value);
+        if (!Number.isFinite(position)) throw Object.assign(new Error("Commande de volet inconnue."), { status: 400 });
+        return c.coverCommandService({ key: e.key, position: Math.max(0, Math.min(1, position)) });
+      }
       default:
         throw Object.assign(new Error(`Commande non prise en charge pour ${e.domain}.`), { status: 400 });
     }

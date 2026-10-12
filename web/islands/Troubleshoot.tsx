@@ -297,7 +297,7 @@ export function Troubleshoot({ device, onYamlChanged, stream }: { device: Troubl
             {t("troubleshoot.listen_only_gpio_gpio_cycling", { rx: plan.uart.rx, tx: plan.uart.tx, p2: plan.uart.bauds.join(", "), p3: diagUart?.testing ? t("troubleshoot.now_testing_baud", { testing: diagUart.testing }) : "" })}
           </p>
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-sm">
+            <table class="table-cards w-full text-left text-sm">
               <thead class="text-xs uppercase text-base-content/50">
                 <tr>
                   <th class="py-1 pr-3">{t("troubleshoot.rx")}</th>
@@ -309,10 +309,10 @@ export function Troubleshoot({ device, onYamlChanged, stream }: { device: Troubl
               <tbody>
                 {(diagUart?.combos || []).map((c) => (
                   <tr key={`${c.rx}-${c.baud}`} class={c.frames > 1 ? "font-semibold text-success" : ""}>
-                    <td class="py-1 pr-3 font-mono">GPIO{c.rx}</td>
-                    <td class="py-1 pr-3">{c.baud}</td>
-                    <td class="py-1 pr-3 text-right tabular-nums">{c.bytes}</td>
-                    <td class="py-1 text-right tabular-nums">{c.frames}</td>
+                    <td class="py-1 pr-3 font-mono" data-label={t("troubleshoot.rx")}>GPIO{c.rx}</td>
+                    <td class="py-1 pr-3" data-label={t("common.baud_rate")}>{c.baud}</td>
+                    <td class="py-1 pr-3 text-right tabular-nums" data-label={t("troubleshoot.bytes")}>{c.bytes}</td>
+                    <td class="py-1 text-right tabular-nums" data-label={t("troubleshoot.frames")}>{c.frames}</td>
                   </tr>
                 ))}
               </tbody>

@@ -20,7 +20,7 @@ export interface RadarEntity {
   /** Unité déclarée par la carte (LD2451 : m, km/h ; LD2450 : mm, mm/s). */
   unit?: string;
 }
-type Value = number | boolean | string | { on: boolean; brightness: number | null } | null;
+type Value = number | boolean | string | { on: boolean; brightness: number | null } | { position: number | null; operation: number } | null;
 export interface RadarState {
   entities: RadarEntity[];
   values: Record<number, { value: Value; at: number } | undefined>;
