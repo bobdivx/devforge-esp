@@ -151,18 +151,47 @@ async function requireFleetSession(req) {
  * Contrôle d'accès à un appareil. Le modèle actuel n'a pas de propriétaire par appareil :
  * la flotte est partagée entre admin, owner et staff. On refuse tout autre rôle.
  */
-/** IP privée de l'API native : IP remontée / adresse locale, sinon <nom ESPHome>.local. */
-async function nativeHostOf(row) {
+/** Nom ESPHome (esphome.name) du YAML courant de l'appareil, sinon sa clé. */
+async function esphomeNameOf(row) {
+  const current = await currentDeviceYaml(String(row.id)).catch(() => null);
+  const block = String(current?.yaml || "").match(/^esphome:\s*\n((?:[ \t]+.*\n?|\s*\n)*)/m);
+  const name = block ? (block[1].match(/^[ \t]+name:\s*["']?([a-zA-Z0-9_-]+)["']?\s*(?:#.*)?$/m) || [])[1] || "" : "";
+  return (name || String(row.device_key || "")).toLowerCase();
+}
+
+/** IP déjà vues sur les appareils : indiquent le(s) /24 du réseau des cartes. */
+async function knownDeviceIps() {
+  try {
+    const r = await db().execute("SELECT meta FROM devices");
+    return r.rows.map((x) => parseMeta(x.meta).ip).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * IP privée de l'API native : IP remontée / adresse locale, sinon <nom ESPHome>.local, sinon
+ * découverte sur le réseau local (port 6053 + hello natif dont le nom doit correspondre).
+ * Une IP trouvée par découverte est enregistrée (adresse automatique, jamais une saisie manuelle).
+ */
+async function nativeHostOf(row, { discover = true, report } = {}) {
   const meta = parseMeta(row.meta);
   for (const candidate of [meta.localUrl, meta.ip]) {
     const host = hostOf(candidate || "");
     const ip = host ? await resolvePrivateHost(host) : "";
     if (ip) return ip;
   }
-  const current = await currentDeviceYaml(String(row.id)).catch(() => null);
-  const block = String(current?.yaml || "").match(/^esphome:\s*\n((?:[ \t]+.*\n?|\s*\n)*)/m);
-  const name = block ? (block[1].match(/^[ \t]+name:\s*["']?([a-zA-Z0-9_-]+)["']?\s*(?:#.*)?$/m) || [])[1] || "" : "";
-  return name ? resolvePrivateHost(`${name.toLowerCase()}.local`) : "";
+  const name = await esphomeNameOf(row);
+  const viaMdns = name ? await resolvePrivateHost(`${name}.local`) : "";
+  if (viaMdns || !discover || !name) return viaMdns;
+  report?.("recherche", name);
+  const { discoverEsphomeDevice } = await import("./esphome-discover.mjs");
+  const found = await discoverEsphomeDevice(name, { knownIps: await knownDeviceIps() }).catch(() => ({ ip: "" }));
+  if (found.ip) {
+    await setDeviceLocalAddress(row.id, found.ip, { manual: false }).catch(() => {});
+    return found.ip;
+  }
+  return "";
 }
 
 function assertDeviceAccess(session, row) {
@@ -654,9 +683,16 @@ async function routeTurso(req, res, next) {
         connection: "keep-alive",
         "x-accel-buffering": "no",
       });
-      const ip = await nativeHostOf(row);
+      let searchedName = "";
+      const ip = await nativeHostOf(row, {
+        report: (status, name) => {
+          searchedName = name;
+          res.write(`event: status\ndata: ${JSON.stringify({ status, error: "", name })}\n\n`);
+        },
+      });
       if (!ip) {
-        res.write(`event: status\ndata: ${JSON.stringify({ status: "sans-adresse", error: "Adresse locale inconnue : ni IP remontée, ni nom .local résolu." })}\n\n`);
+        // Code + nom ESPHome : le navigateur affiche le message dans sa langue.
+        res.write(`event: status\ndata: ${JSON.stringify({ status: "sans-adresse", code: "no-address", name: searchedName || (await esphomeNameOf(row)), error: "Adresse locale inconnue : ni IP remontée, ni nom .local résolu, ni carte trouvée sur le réseau local." })}\n\n`);
         res.end();
         return;
       }
@@ -727,6 +763,19 @@ async function routeTurso(req, res, next) {
         } catch {
           tried.push({ host: candidate.host, ip, via: candidate.via, result: "pas de réponse" });
         }
+      }
+      // Carte ESPHome : pas de /api/status HTTP ; on la cherche par l'API native (port 6053 + nom).
+      if (meta.firmware === "esphome" || meta.migratedToEsphome) {
+        const { forgetDiscovery } = await import("./esphome-discover.mjs");
+        const name = await esphomeNameOf(row);
+        forgetDiscovery(name);
+        const ip = await nativeHostOf(row);
+        if (ip) {
+          const saved = parseMeta((await findDeviceRow(row.id))?.meta);
+          json(res, 200, { ok: true, ip, localUrl: saved.localUrl || `http://${ip}`, via: "reseau", status: null, tried }, { "cache-control": "no-store" });
+          return;
+        }
+        tried.push({ host: `${name}:6053`, via: "reseau", result: "aucune carte de ce nom sur le réseau local" });
       }
       json(res, 200, { ok: false, tried }, { "cache-control": "no-store" });
       return;

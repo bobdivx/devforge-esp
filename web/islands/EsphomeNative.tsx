@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Activity, Power, RefreshCw, ToggleLeft } from "lucide-preact";
 import { apiJson } from "../lib/spaces";
 import { RadarScope } from "./RadarScope";
-import { t, intlLocale, formatFixed, formatNumber } from "../i18n";
+import { t, tServer, intlLocale, formatFixed, formatNumber } from "../i18n";
 
 export interface NativeEntity {
   key: number;
@@ -38,6 +38,9 @@ export interface NativeState {
   status: string;
   error: string;
   ip: string;
+  /** Code stable (ex. « no-address ») et nom ESPHome cherché : message traduit côté navigateur. */
+  code?: string;
+  name?: string;
   info: { name: string; friendlyName: string; model: string; esphomeVersion: string; mac: string } | null;
   entities: NativeEntity[];
   values: Record<number, { value: Value; at: number }>;
@@ -62,7 +65,7 @@ export function useEsphomeStream(deviceId: string, enabled: boolean) {
       setState({ status: s.status, error: s.error, ip: s.ip, info: s.info, entities: s.entities, values: s.states, history: s.history, logs: s.logs }),
     );
     on("status", (s) => {
-      setState((p) => ({ ...p, status: s.status, error: s.error || "" }));
+      setState((p) => ({ ...p, status: s.status, error: s.error || "", code: s.code || "", name: s.name || p.name || "" }));
       if (s.status === "sans-adresse") es.close();
     });
     on("info", (info) => setState((p) => ({ ...p, info })));
@@ -100,9 +103,16 @@ const STATUS_FR: Record<string, string> = {
   déconnecté: t("esphomeNative.board_disconnected_retrying"),
   reconnexion: t("esphomeNative.stream_interrupted_reconnecting"),
   "sans-adresse": t("esphomeNative.unknown_address"),
+  recherche: t("esphomeNative.searching_network"),
 };
 
-export function NativeStatus({ state, onRetry, onDetect }: { state: NativeState; onRetry: () => void; onDetect?: () => void }) {
+/** Détail d'erreur dans la langue de l'interface (code connu, sinon traduction du message serveur). */
+function nativeErrorText(state: NativeState): string {
+  if (state.code === "no-address") return t("esphomeNative.no_address_detail", { name: state.name || "?" });
+  return tServer(state.error);
+}
+
+export function NativeStatus({ state, onRetry, onDetect, onSettings }: { state: NativeState; onRetry: () => void; onDetect?: () => void; onSettings?: () => void }) {
   const live = state.status === "prêt";
   return (
     <div class="surface flex flex-wrap items-center justify-between gap-2 p-3" data-testid="native-status">
@@ -112,7 +122,19 @@ export function NativeStatus({ state, onRetry, onDetect }: { state: NativeState;
         {state.ip ? <span class="text-base-content/55">{state.ip}:6053</span> : null}
         {state.info ? <span class="text-base-content/55">· {state.info.friendlyName || state.info.name} · ESPHome {state.info.esphomeVersion}</span> : null}
       </p>
-      {state.error && !live ? <p class="w-full text-sm text-error">{state.error}</p> : null}
+      {(state.error || state.code) && !live ? (
+        <p class="w-full text-sm text-error">
+          {nativeErrorText(state)}
+          {state.code === "no-address" && onSettings ? (
+            <>
+              {" "}
+              <button class="link link-primary" type="button" onClick={onSettings} data-testid="native-set-ip">
+                {t("esphomeNative.set_ip_in_settings")}
+              </button>
+            </>
+          ) : null}
+        </p>
+      ) : null}
       {!live ? (
         <div class="flex gap-2">
           {state.status === "sans-adresse" && onDetect ? (

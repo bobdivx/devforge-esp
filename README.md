@@ -94,6 +94,12 @@ Une première compilation ESP32 télécharge les outils ESP-IDF (~2 Go) puis com
   couvre le compilateur (binaire de la toolchain), tous les drapeaux et les en-têtes inclus (`sdkconfig`
   compris) : une autre version d'ESP-IDF, une autre puce ou d'autres options donnent simplement
   un défaut de cache, jamais un mauvais objet. Taille max : `CCACHE_MAXSIZE` (5G par défaut).
+- **Adresse des cartes ESPHome** : en Docker, le serveur ne résout souvent pas `<nom>.local`
+  (le multicast mDNS ne traverse pas le pont réseau). Quand aucune IP n'est connue, il balaie le
+  port 6053 des /24 privés connus (`DFESP_LAN_SUBNETS=10.1.0.0/24`, sinon les /24 des IP déjà vues
+  sur les appareils), fait un « hello » natif et ne retient que la carte dont le nom ESPHome
+  correspond ; l'IP trouvée est enregistrée. `DFESP_LAN_SCAN=0` désactive ce balayage. L'IP peut
+  aussi être saisie dans Réglages (lien direct depuis le message « Adresse inconnue »).
 - **Préchauffage** : le serveur compile en arrière-plan (`nice 19`) un YAML minimal pour chaque
   couple **puce + framework** (Arduino ou ESP-IDF) **utilisé par vos appareils**, d'après leur YAML
   ESPHome (`esp32.board` / `variant`, `framework.type`, ESP-IDF si absent) ou la carte choisie au

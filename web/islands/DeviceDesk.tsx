@@ -406,7 +406,15 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       ) : null}
 
       {desk && isEsphome && ["live", "donnees", "logs", "reglages"].includes(tab) ? (
-        <NativeStatus state={native.state} onRetry={native.retry} onDetect={native.retry} />
+        <NativeStatus
+          state={native.state}
+          onRetry={native.retry}
+          onDetect={native.retry}
+          onSettings={() => {
+            openTab("reglages");
+            setTimeout(() => (document.getElementById("device-local-address") as HTMLInputElement | null)?.focus(), 50);
+          }}
+        />
       ) : null}
 
       {desk && isEsphome && tab === "live" ? <HomeAssistantPanel deviceId={desk.id} deviceName={desk.name} compact /> : null}
@@ -584,6 +592,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
             <label class="flex flex-col gap-1 text-sm">
               {t("deviceDesk.local_address_ip_url")}
               <input
+                id="device-local-address"
                 class="input input-bordered min-h-11 rounded-2xl"
                 placeholder="http://192.168.1.42"
                 value={localUrl}

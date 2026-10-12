@@ -4,6 +4,7 @@
  * (GET /api/devices + GET /api/projects filtrés par web/lib/stages.ts) concordent toujours.
  * Base SQLite jetable, aucun compte réel.
  */
+process.env.DFESP_LAN_SCAN = "0";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

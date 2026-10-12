@@ -22,6 +22,8 @@ delete process.env.DEMO_SEED;
 
 const { handleTursoRequest } = await import("./turso-api.mjs");
 const identity = await import("./turso-identity.mjs");
+// Pas de balayage du réseau local pendant les tests (testé à part avec des sondes simulées).
+process.env.DFESP_LAN_SCAN = "0";
 const store = await import("./turso-store.mjs");
 const { loadWebLib } = await import("./test-lib/load-web-lib.mjs");
 const setup = await loadWebLib("device-setup");
@@ -433,6 +435,37 @@ await test("Nouvel appareil : YAML version 1 dès la création", async () => {
   assert.ok(y.json.model.buses.some((b) => b.kind === "i2c"));
 });
 
+await test("Découverte ESPHome : hello natif, sous-réseaux, nom vérifié, IP enregistrée", async () => {
+  const d = await import("./esphome-discover.mjs");
+  // Réponse Noise « server hello » : 0x01, longueur, protocole, nom\0mac\0.
+  const payload = Buffer.concat([Buffer.from([1]), Buffer.from("dfesp-monesp\0AA:BB:CC:DD:EE:FF\0", "latin1")]);
+  const frame = Buffer.concat([Buffer.from([1, payload.length >> 8, payload.length & 255]), payload]);
+  assert.deepEqual(d.parseHelloReply(frame), { encrypted: true, name: "dfesp-monesp", mac: "AA:BB:CC:DD:EE:FF" });
+  assert.equal(d.parseHelloReply(Buffer.from([1, 0])), null);
+  assert.equal(d.sameEsphomeName("DFESP_monesp", "dfesp-monesp"), true);
+  assert.equal(d.sameEsphomeName("", ""), false);
+  // Sous-réseaux : env d'abord, puis IP connues, puis interfaces hors pont Docker ; jamais d'IP publique.
+  const subnets = d.lanSubnets({
+    env: { DFESP_LAN_SUBNETS: "192.168.1.0/24" },
+    knownIps: ["10.1.0.60", "8.8.8.8", "10.1.0.61"],
+    interfaces: { eth0: [{ family: "IPv4", address: "172.17.0.16", internal: false }], lan: [{ family: "IPv4", address: "10.2.0.5", internal: false }] },
+  });
+  assert.deepEqual(subnets, ["192.168.1", "10.1.0", "10.2.0"]);
+  // Seule la carte dont le nom ESPHome correspond est retenue.
+  const open = new Set(["10.1.0.55", "10.1.0.145", "10.1.0.77"]);
+  const names = { "10.1.0.55": "volet", "10.1.0.145": "porte", "10.1.0.77": "dfesp-monesp" };
+  const opts = { env: {}, knownIps: ["10.1.0.60"], interfaces: {}, probePort: async (ip) => (open.has(ip) ? ip : null), hello: async (ip) => ({ encrypted: true, name: names[ip], mac: "" }) };
+  d.forgetDiscovery();
+  const hit = await d.discoverEsphomeDevice("dfesp-monesp", opts);
+  assert.equal(hit.ip, "10.1.0.77");
+  assert.equal(hit.found.length, 3);
+  d.forgetDiscovery();
+  assert.equal((await d.discoverEsphomeDevice("radar50", opts)).ip, "");
+  assert.equal((await d.discoverEsphomeDevice("dfesp-monesp", { ...opts, env: { DFESP_LAN_SCAN: "0" } })).skipped, true);
+  // Une IP non privée n'est jamais sondée.
+  assert.equal(await d.nativeHello("8.8.8.8"), null);
+});
+
 await test("API native ESPHome : flux SSE protégé, session Noise, entités, états, logs, commandes", async () => {
   const { startFakeDevice } = await import("./test-lib/fake-esphome-device.mjs");
   const native = await import("./esphome-native.mjs");
@@ -445,6 +478,7 @@ await test("API native ESPHome : flux SSE protégé, session Noise, entités, é
   const noAddr = await call("GET", `/api/devices/${id}/esphome/stream`, { cookie: staffCookie });
   assert.equal(noAddr.headers["content-type"], "text/event-stream; charset=utf-8");
   assert.match(noAddr.text, /sans-adresse/);
+  assert.match(noAddr.text, /"code":"no-address"/);
   // Pas de session native ouverte → commande refusée proprement.
   assert.equal((await call("POST", `/api/devices/${id}/esphome/command`, { cookie: staffCookie, body: { key: 1 } })).status, 409);
   const desk = await call("GET", `/api/devices/${id}/desk`, { cookie: staffCookie });
