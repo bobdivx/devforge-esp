@@ -4,6 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import { LiveTile } from "../components/LiveTile";
 import { Loading, Locked, useGuard } from "./Spaces";
 import { t } from "../i18n";
+import { COMPILE_PHASES } from "../lib/build-progress";
 
 const ADMIN_SECTIONS = [
   {
@@ -48,10 +49,35 @@ interface PrewarmStatus {
   enabled: boolean;
   state: "idle" | "waiting" | "running";
   target: string | null;
+  targetLabel?: string | null;
   progress: number;
-  detail: string;
+  /** Avancement codé côté serveur : waiting | preparing | phase:<id>. */
+  detailCode?: string | null;
   ccache: boolean;
-  targets: Record<string, { label: string; status: string; durationSec?: number; error?: string }>;
+  targets: Record<string, { label: string; status: string; source?: "env" | "devices" | "default" | "manual"; devices?: string[]; durationSec?: number; error?: string }>;
+}
+
+/** Texte d'avancement traduit à partir du code envoyé par le serveur. */
+function prewarmDetail(p: PrewarmStatus): string {
+  const code = p.detailCode || "";
+  if (code === "waiting") return t("adminHome.prepare_waiting");
+  const target = p.targetLabel || "";
+  if (code.startsWith("phase:")) {
+    const phase = COMPILE_PHASES.find((ph) => ph.id === code.slice(6));
+    return t("adminHome.prepare_phase", { target, phase: phase ? phase.label : "…", progress: p.progress });
+  }
+  return t("adminHome.prepare_preparing", { target });
+}
+
+/** Pourquoi cette puce est préparée. */
+function prewarmReason(v: PrewarmStatus["targets"][string]): string {
+  if (v.source === "env") return t("adminHome.prepare_reason_env");
+  if (v.source === "default") return t("adminHome.prepare_reason_default");
+  if (v.devices?.length) {
+    const shown = v.devices.slice(0, 4).join(", ");
+    return v.devices.length > 4 ? t("adminHome.prepare_reason_devices_more", { names: shown, n: v.devices.length - 4 }) : t("adminHome.prepare_reason_devices", { names: shown });
+  }
+  return t("adminHome.prepare_reason_manual");
 }
 
 interface CompileStatus {
@@ -154,22 +180,27 @@ function PrepareTools() {
         {!p
           ? t("adminHome.prepare_reading")
           : running
-            ? `${p.state === "waiting" ? t("adminHome.prepare_waiting") : `${p.detail || t("adminHome.prepare_running")} · ${p.progress} %`}`
+            ? prewarmDetail(p)
             : allDone
               ? t("adminHome.prepare_ready")
               : t("adminHome.prepare_hint")}
       </p>
       {entries.length ? (
-        <ul class="mt-1 flex flex-wrap gap-1.5 text-xs">
-          {entries.map(([id, v]) => (
-            <li
-              key={id}
-              class={`rounded-full px-2 py-0.5 ${v.status === "done" ? "bg-success/15 text-success" : v.status === "failed" ? "bg-error/15 text-error" : v.status === "running" ? "bg-warning/15" : "bg-base-200"}`}
-              title={v.error || (v.durationSec ? `${Math.round(v.durationSec / 60)} min` : undefined)}
-            >
-              {v.label} · {v.status === "done" ? t("adminHome.prepare_done") : v.status === "failed" ? t("adminHome.prepare_failed") : v.status === "running" ? t("adminHome.prepare_in_progress") : t("adminHome.prepare_todo")}
-            </li>
-          ))}
+        <ul class="mt-1 flex flex-col gap-1 text-xs">
+          {entries.map(([id, v]) => {
+            const status = v.status === "forced" ? (p?.target === id ? "running" : "todo") : v.status;
+            return (
+              <li key={id} class="flex flex-wrap items-baseline gap-x-2" title={v.error || (v.durationSec ? `${Math.round(v.durationSec / 60)} min` : undefined)}>
+                <span
+                  class={`rounded-full px-2 py-0.5 ${status === "done" ? "bg-success/15 text-success" : status === "failed" ? "bg-error/15 text-error" : status === "running" ? "bg-warning/15" : "bg-base-200"}`}
+                >
+                  {v.label} ·{" "}
+                  {status === "done" ? t("adminHome.prepare_done") : status === "failed" ? t("adminHome.prepare_failed") : status === "running" ? t("adminHome.prepare_in_progress") : t("adminHome.prepare_todo")}
+                </span>
+                <span class="text-base-content/60">{prewarmReason(v)}</span>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
       {p && !p.ccache ? <p class="text-xs text-warning">{t("adminHome.prepare_no_ccache")}</p> : null}

@@ -19,6 +19,7 @@ import { getAllWifiSecretsDecrypted, getWifiSecret, findDeviceRow } from "./turs
 import { resolveDevforgeComponents, usesDevforgeComponents } from "./shared/esphome-yaml.mjs";
 import { listLocalComponents, localComponentsDir } from "./esphome-local-components.mjs";
 import { BuildTracker, cleanBuildLog } from "./shared/build-progress.mjs";
+import { parseEsphomeYaml } from "./shared/esphome-model.mjs";
 import {
   INSTANCE_ID,
   LOCK_REFRESH_MS,
@@ -234,7 +235,12 @@ export const compilerReady = process.env.DFESP_NO_COMPILER_BOOT
       .then(() => {
         // Préchauffage en arrière-plan (faible priorité), seulement si le cache est vide.
         if (process.env.DFESP_PREWARM === "0") return;
-        setTimeout(() => runPrewarm(), Number(process.env.DFESP_PREWARM_DELAY_MS) || 60_000).unref();
+        // Liste recalculée à chaque démarrage : une puce qu'aucun appareil n'utilise n'est plus préparée.
+        void computePrewarmPlan().then((plan) => {
+          prewarm.plan = plan;
+          console.log(`🔥 Préchauffage prévu : ${plan.map((p) => p.key).join(", ")}`);
+        });
+        setTimeout(() => void runPrewarm(), Number(process.env.DFESP_PREWARM_DELAY_MS) || 60_000).unref();
       });
 
 // Purger mots de passe des logs de compilation
@@ -355,53 +361,130 @@ export async function shutdownCompiler(reason = INTERRUPTED, timeoutMs = 6000) {
 }
 
 // ── Préchauffage : outils et framework compilés une fois, partagés par tous les appareils ──
+//
+// Cible = « puce:framework » (esp32:arduino, esp32c3:esp-idf, esp8266:arduino). Par défaut, la liste
+// vient des appareils enregistrés (YAML ESPHome ou carte choisie au flash) ; sans appareil : esp32 en
+// Arduino. DFESP_PREWARM_TARGETS (ex. « esp32,esp32c3:esp-idf ») est prioritaire ; DFESP_PREWARM=0 coupe tout.
 
-/** Cibles préchauffées (même framework que l'assistant : Arduino sur ESP32). */
-export const PREWARM_TARGETS = {
+/** Puces prises en charge et carte de référence pour le YAML minimal. */
+export const PREWARM_CHIPS = {
   esp32: { board: "esp32dev", label: "ESP32" },
   esp32c3: { board: "esp32-c3-devkitm-1", label: "ESP32-C3" },
   esp32s3: { board: "esp32-s3-devkitc-1", label: "ESP32-S3" },
+  esp32s2: { board: "esp32-s2-saola-1", label: "ESP32-S2" },
+  esp32c6: { board: "esp32-c6-devkitc-1", label: "ESP32-C6" },
+  esp32h2: { board: "esp32-h2-devkitm-1", label: "ESP32-H2" },
   esp8266: { board: "d1_mini", label: "ESP8266", esp8266: true },
 };
-const PREWARM_ORDER = (process.env.DFESP_PREWARM_TARGETS || "esp32,esp32c3,esp32s3")
-  .split(",")
-  .map((t) => t.trim().toLowerCase().replace(/-/g, ""))
-  .filter((t) => PREWARM_TARGETS[t]);
-const prewarm = { state: "idle", target: null, progress: 0, detail: "", startedAt: null, error: null, targets: {}, child: null, preempted: false };
-const prewarmMarker = (target) => join(CACHE_DIR, `devforge-prewarm-${target}.json`);
+const FRAMEWORK_LABEL = { arduino: "Arduino", "esp-idf": "ESP-IDF" };
+const prewarm = { state: "idle", target: null, progress: 0, phase: null, startedAt: null, error: null, targets: {}, plan: [], queue: [], child: null, preempted: false, loop: null };
+
+/** « esp32c3:esp-idf » → { key, chip, framework } (framework par défaut : Arduino), ou null. */
+export function parseTarget(raw) {
+  const [c, f] = String(raw || "").trim().toLowerCase().split(":");
+  const chip = c.replace(/[^a-z0-9]/g, "");
+  if (!PREWARM_CHIPS[chip]) return null;
+  let framework = (f || "arduino").replace(/^idf$|^espidf$/, "esp-idf");
+  if (!FRAMEWORK_LABEL[framework]) return null;
+  if (PREWARM_CHIPS[chip].esp8266) framework = "arduino";
+  return { key: `${chip}:${framework}`, chip, framework };
+}
+
+export function targetLabel(key) {
+  const t = parseTarget(key);
+  return t ? `${PREWARM_CHIPS[t.chip].label} · ${FRAMEWORK_LABEL[t.framework]}` : key;
+}
+
+const prewarmMarker = (key) => join(CACHE_DIR, `devforge-prewarm-${key.replace(":", "-")}.json`);
+/** Préparé ? (accepte l'ancien marqueur « devforge-prewarm-esp32.json » = Arduino.) */
+function markerExists(key) {
+  const t = parseTarget(key);
+  if (!t) return false;
+  return existsSync(prewarmMarker(t.key)) || (t.framework === "arduino" && existsSync(join(CACHE_DIR, `devforge-prewarm-${t.chip}.json`)));
+}
+
+/**
+ * Cible d'un appareil, d'après son YAML ESPHome (esp32.board/variant, framework.type), sinon la
+ * carte ou la puce choisie au flash. Sur ESP32 sans framework déclaré : ESP-IDF (défaut d'ESPHome).
+ */
+export function targetOfDevice({ yaml = "", board = "", chip = "" } = {}) {
+  if (yaml && yaml.trim()) {
+    const m = parseEsphomeYaml(yaml);
+    if (m.platform === "esp8266") return parseTarget("esp8266");
+    if (m.platform === "esp32") {
+      const v = String(m.variant || "ESP32").toLowerCase();
+      return parseTarget(`${v}:${m.framework || "esp-idf"}`) || parseTarget(`esp32:${m.framework || "esp-idf"}`);
+    }
+  }
+  const b = `${board} ${chip}`.toLowerCase();
+  if (/8266/.test(b)) return parseTarget("esp8266");
+  // Assistant DevForge : ESP32 en Arduino.
+  for (const v of ["esp32c3", "esp32s3", "esp32s2", "esp32c6", "esp32h2"]) if (b.replace(/[^a-z0-9]/g, "").includes(v)) return parseTarget(`${v}:arduino`);
+  return /esp32/.test(b) ? parseTarget("esp32:arduino") : null;
+}
+
+/** Liste à préparer, avec la raison : [{ key, source, devices: [noms] }]. */
+export async function computePrewarmPlan() {
+  const env = process.env.DFESP_PREWARM_TARGETS;
+  if (env && env.trim()) {
+    const keys = [...new Set(env.split(",").map(parseTarget).filter(Boolean).map((t) => t.key))];
+    return keys.map((key) => ({ key, source: "env", devices: [] }));
+  }
+  const byKey = new Map();
+  try {
+    const rows = (await db().execute("SELECT name, chip, meta FROM devices ORDER BY name")).rows;
+    for (const r of rows) {
+      let meta = {};
+      try {
+        meta = r.meta ? JSON.parse(String(r.meta)) : {};
+      } catch {
+        /* méta illisible */
+      }
+      const t = targetOfDevice({ yaml: typeof meta.esphomeYaml === "string" ? meta.esphomeYaml : "", board: String(meta.board || ""), chip: String(r.chip || "") });
+      if (!t) continue;
+      if (!byKey.has(t.key)) byKey.set(t.key, []);
+      byKey.get(t.key).push(String(r.name));
+    }
+  } catch {
+    /* base indisponible : défaut */
+  }
+  if (!byKey.size) return [{ key: "esp32:arduino", source: "default", devices: [] }];
+  return [...byKey.entries()].map(([key, devices]) => ({ key, source: "devices", devices }));
+}
 
 /** YAML minimal mais représentatif (Wi-Fi, API chiffrée, OTA, logger) : rien de secret. */
-export function prewarmYaml(target) {
-  const t = PREWARM_TARGETS[target];
-  const platform = t.esp8266 ? `esp8266:\n  board: ${t.board}\n` : `esp32:\n  board: ${t.board}\n  framework:\n    type: arduino\n`;
-  return `esphome:\n  name: prewarm-${target}\n${platform}logger:\napi:\n  encryption:\n    key: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="\nota:\n  - platform: esphome\n    password: "prewarm"\nwifi:\n  ssid: "prewarm"\n  password: "prewarm-password"\nsensor:\n  - platform: uptime\n    name: Uptime\n`;
+export function prewarmYaml(key) {
+  const t = parseTarget(key);
+  const c = PREWARM_CHIPS[t.chip];
+  const platform = c.esp8266 ? `esp8266:\n  board: ${c.board}\n` : `esp32:\n  board: ${c.board}\n  framework:\n    type: ${t.framework}\n`;
+  return `esphome:\n  name: prewarm-${t.chip}-${t.framework === "arduino" ? "ard" : "idf"}\n${platform}logger:\napi:\n  encryption:\n    key: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="\nota:\n  - platform: esphome\n    password: "prewarm"\nwifi:\n  ssid: "prewarm"\n  password: "prewarm-password"\nsensor:\n  - platform: uptime\n    name: Uptime\n`;
 }
 
-/** Puce → cible de préchauffage (esp32-c3, ESP32C3… → esp32c3). */
-function targetOfChip(chip) {
-  const c = String(chip || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (PREWARM_TARGETS[c]) return c;
-  return c.startsWith("esp32") ? "esp32" : c.includes("8266") ? "esp8266" : null;
-}
-
-export async function isPrewarmed(chip) {
-  const target = targetOfChip(chip);
-  return Boolean(target && existsSync(prewarmMarker(target)));
+/** Compilation « à chaud » pour cette puce (puce seule ou clé puce:framework) ? */
+export async function isPrewarmed(chipOrKey) {
+  const raw = String(chipOrKey || "").toLowerCase();
+  if (raw.includes(":")) return markerExists(raw);
+  const chip = raw.replace(/[^a-z0-9]/g, "");
+  return ["arduino", "esp-idf"].some((f) => markerExists(`${chip}:${f}`));
 }
 
 export function prewarmStatus() {
   const targets = {};
-  for (const t of new Set([...PREWARM_ORDER, ...Object.keys(prewarm.targets)])) {
-    let done = prewarm.targets[t] || null;
-    if (!done && existsSync(prewarmMarker(t))) done = { status: "done" };
-    targets[t] = { label: PREWARM_TARGETS[t].label, ...(done || { status: "todo" }) };
+  const keys = new Set([...prewarm.plan.map((p) => p.key), ...Object.keys(prewarm.targets)]);
+  for (const key of keys) {
+    const plan = prewarm.plan.find((p) => p.key === key);
+    let st = prewarm.targets[key] || null;
+    if ((!st || st.status === "todo") && markerExists(key)) st = { status: "done" };
+    targets[key] = { label: targetLabel(key), source: plan?.source || "manual", devices: plan?.devices || [], ...(st || { status: "todo" }) };
   }
   return {
     enabled: process.env.DFESP_PREWARM !== "0",
     state: prewarm.state,
     target: prewarm.target,
+    targetLabel: prewarm.target ? targetLabel(prewarm.target) : null,
     progress: Math.round(prewarm.progress),
-    detail: prewarm.detail,
+    // Code d'avancement (traduit côté client) : waiting | preparing | phase:<id de phase>.
+    detailCode: prewarm.state === "waiting" ? "waiting" : prewarm.phase ? `phase:${prewarm.phase}` : prewarm.state === "running" ? "preparing" : null,
     startedAt: prewarm.startedAt,
     error: prewarm.error,
     targets,
@@ -426,32 +509,33 @@ function preemptPrewarm() {
   setTimeout(() => child.exitCode === null && child.signalCode === null && killTree(child, "SIGKILL"), 5000).unref();
 }
 
-async function prewarmOne(target) {
-  const owner = { jobId: `prewarm-${target}`, deviceId: null };
+async function prewarmOne(key) {
+  const owner = { jobId: `prewarm-${key.replace(":", "-")}`, deviceId: null };
   for (;;) {
     // Jamais devant un job utilisateur : on attend qu'aucun ne soit actif ici, puis le verrou.
     prewarm.state = "waiting";
-    prewarm.detail = "En attente (une compilation utilisateur passe d'abord)";
+    prewarm.phase = null;
     while (active.size > 0) await sleep(5000);
+    // Un job utilisateur vient peut-être de remplir le cache de cette puce.
+    if (markerExists(key) && prewarm.targets[key]?.status !== "forced") return true;
     const lock = await tryAcquireLock(LOCK_PATH, owner);
     if (!lock.ok || active.size > 0) {
       if (lock.ok) await releaseLock(LOCK_PATH, owner);
       await sleep(5000);
       continue;
     }
-    const dir = join(BUILDS_DIR, `_prewarm-${target}`);
+    const dir = join(BUILDS_DIR, `_prewarm-${key.replace(":", "-")}`);
     const refresher = setInterval(() => void refreshLock(LOCK_PATH, owner).catch(() => undefined), LOCK_REFRESH_MS);
     refresher.unref?.();
     const started = Date.now();
     prewarm.state = "running";
     prewarm.preempted = false;
     prewarm.progress = 0;
-    prewarm.detail = `Préparation ${PREWARM_TARGETS[target].label}…`;
     let logs = "";
     try {
       await mkdir(dir, { recursive: true });
-      await writeFile(join(dir, "config.yaml"), prewarmYaml(target));
-      const tracker = new BuildTracker({ chip: target }, started);
+      await writeFile(join(dir, "config.yaml"), prewarmYaml(key));
+      const tracker = new BuildTracker({ chip: parseTarget(key).chip }, started);
       const nice = whichSync("nice");
       const [cmd, args] = nice ? [nice, ["-n", "19", ESPHOME_BIN, "compile", "config.yaml"]] : [ESPHOME_BIN, ["compile", "config.yaml"]];
       const child = spawn(cmd, args, { cwd: dir, detached: true, env: buildEnv() });
@@ -464,7 +548,7 @@ async function prewarmOne(target) {
       const ticker = setInterval(() => {
         const snap = tracker.update(logs, Date.now());
         prewarm.progress = snap.globalProgress;
-        prewarm.detail = `${PREWARM_TARGETS[target].label} · ${snap.detail}`;
+        prewarm.phase = snap.phase;
       }, 2000);
       const timeout = setTimeout(() => killTree(child, "SIGKILL"), 45 * 60_000);
       const code = await new Promise((resolve) => child.on("close", resolve));
@@ -475,15 +559,12 @@ async function prewarmOne(target) {
       const durationSec = Math.round((Date.now() - started) / 1000);
       if (code !== 0) {
         const line = tracker.update(logs, Date.now(), "failed").errorLine || `code ${code}`;
-        prewarm.targets[target] = { status: "failed", error: sanitizeLogs(line).slice(0, 300), durationSec, at: new Date().toISOString() };
-        console.error(`⚠️  Préchauffage ${target} échoué : ${line}`);
+        prewarm.targets[key] = { status: "failed", error: sanitizeLogs(line).slice(0, 300), durationSec, at: new Date().toISOString() };
+        console.error(`⚠️  Préchauffage ${key} échoué : ${line}`);
         return false;
       }
-      const done = { status: "done", durationSec, at: new Date().toISOString() };
-      await mkdir(CACHE_DIR, { recursive: true });
-      await writeFile(prewarmMarker(target), JSON.stringify(done));
-      prewarm.targets[target] = done;
-      console.log(`🔥 Outils ${target} prêts en ${durationSec} s (cache partagé)`);
+      await markPrewarmed(key, { durationSec });
+      console.log(`🔥 Outils ${key} prêts en ${durationSec} s (cache partagé)`);
       return true;
     } finally {
       clearInterval(refresher);
@@ -495,35 +576,79 @@ async function prewarmOne(target) {
   }
 }
 
-/** Prépare les outils des cibles absentes du cache (ou toutes avec force). Ne bloque pas. */
-export function runPrewarm({ force = false, targets = PREWARM_ORDER } = {}) {
-  if (prewarm.state === "running" || prewarm.state === "waiting") return prewarmStatus();
-  const todo = targets.filter((t) => PREWARM_TARGETS[t] && (force || !existsSync(prewarmMarker(t))));
-  if (!todo.length) return prewarmStatus();
+async function markPrewarmed(key, extra = {}) {
+  const done = { status: "done", at: new Date().toISOString(), ...extra };
+  await mkdir(CACHE_DIR, { recursive: true });
+  await writeFile(prewarmMarker(key), JSON.stringify(done));
+  prewarm.targets[key] = done;
+}
+
+function startPrewarmLoop() {
+  if (prewarm.loop) return;
   prewarm.startedAt = new Date().toISOString();
   prewarm.error = null;
-  prewarm.state = "waiting";
-  for (const t of todo) prewarm.targets[t] = { status: "todo" };
-  void (async () => {
-    for (const t of todo) {
-      prewarm.target = t;
-      prewarm.targets[t] = { status: "running" };
+  prewarm.loop = (async () => {
+    while (prewarm.queue.length) {
+      const key = prewarm.queue.shift();
+      if (markerExists(key) && prewarm.targets[key]?.status !== "forced") continue;
+      prewarm.target = key;
+      const forced = prewarm.targets[key]?.status === "forced";
+      prewarm.targets[key] = { status: forced ? "forced" : "running" };
       try {
-        await prewarmOne(t);
+        await prewarmOne(key);
       } catch (err) {
-        prewarm.targets[t] = { status: "failed", error: err.message };
+        prewarm.targets[key] = { status: "failed", error: err.message };
       }
     }
     prewarm.state = "idle";
     prewarm.target = null;
     prewarm.progress = 0;
-    prewarm.detail = "";
+    prewarm.phase = null;
+    prewarm.loop = null;
   })();
+}
+
+/**
+ * Prépare les cibles absentes du cache (ou toutes avec force). Ne bloque pas. Sans `targets`,
+ * la liste est recalculée (appareils enregistrés, DFESP_PREWARM_TARGETS, sinon esp32 Arduino).
+ */
+export async function runPrewarm({ force = false, targets = null } = {}) {
+  if (process.env.DFESP_PREWARM === "0" && !force) return prewarmStatus();
+  if (!targets) {
+    prewarm.plan = await computePrewarmPlan();
+    targets = prewarm.plan.map((p) => p.key);
+  }
+  const keys = targets.map(parseTarget).filter(Boolean).map((t) => t.key);
+  for (const key of keys) {
+    if (!force && markerExists(key)) continue;
+    if (prewarm.queue.includes(key) || prewarm.target === key) continue;
+    prewarm.queue.push(key);
+    prewarm.targets[key] = { status: force ? "forced" : "todo" };
+  }
+  if (prewarm.queue.length) startPrewarmLoop();
   return prewarmStatus();
+}
+
+/**
+ * Nouvel appareil (création, premier flash) : si sa puce n'est pas encore préparée, on la met en
+ * file en arrière-plan (elle passera après le job utilisateur, quasi gratuitement si ce job a
+ * déjà rempli le cache).
+ */
+export async function prewarmForDevice(info) {
+  if (process.env.DFESP_PREWARM === "0") return null;
+  if (process.env.DFESP_PREWARM_TARGETS && process.env.DFESP_PREWARM_TARGETS.trim()) return null;
+  const t = targetOfDevice(info);
+  if (!t || markerExists(t.key)) return null;
+  prewarm.plan = await computePrewarmPlan();
+  if (!prewarm.plan.some((p) => p.key === t.key)) prewarm.plan.push({ key: t.key, source: "devices", devices: info.name ? [info.name] : [] });
+  console.log(`🔥 Puce ${t.key} encore inconnue : préchauffage en arrière-plan`);
+  await runPrewarm({ targets: [t.key] });
+  return t.key;
 }
 
 /** Arrêt : le préchauffage est simplement abandonné (il reprendra au prochain démarrage). */
 function stopPrewarm() {
+  prewarm.queue.length = 0;
   if (prewarm.child) {
     prewarm.preempted = true;
     killTree(prewarm.child, "SIGKILL");
@@ -613,7 +738,7 @@ export async function compilerHealth() {
     staleLockTaken: health.staleLockTaken,
     active: active.size,
     lockHeld: Boolean(lock),
-    cache: { ccache: p.ccache, persistent: CACHE_DIR.startsWith(PLATFORMIO_DIR) || Boolean(process.env.XDG_CACHE_HOME), prewarm: p.state, ready: Object.entries(p.targets).filter(([, v]) => v.status === "done").map(([k]) => k) },
+    cache: { ccache: p.ccache, persistent: CACHE_DIR.startsWith(PLATFORMIO_DIR) || Boolean(process.env.XDG_CACHE_HOME), prewarm: p.state, current: p.target, planned: Object.entries(p.targets).map(([k, v]) => ({ target: k, status: v.status, source: v.source, devices: v.devices.length })), ready: Object.entries(p.targets).filter(([, v]) => v.status === "done").map(([k]) => k) },
   };
 }
 
@@ -643,6 +768,8 @@ export async function createCompileJob(options) {
   });
 
   preemptPrewarm();
+  // Premier flash sur une puce inconnue : préchauffage en file (passe après ce job).
+  void prewarmForDevice({ yaml: yamlContent, chip, name: deviceName }).catch(() => undefined);
 
   // Un seul job actif par appareil : relancer annule proprement le précédent.
   if (deviceId) {
@@ -972,6 +1099,9 @@ async function compile(jobId, yamlContent, chip, secretsOptions = {}, ctl = cont
     });
     
     console.log(`✅ Compilation ${jobId} terminée (${binSize} octets)`);
+    // Une compilation réussie remplit le cache de sa puce : inutile de la préchauffer ensuite.
+    const builtTarget = targetOfDevice({ yaml: yamlContent, chip });
+    if (builtTarget && !markerExists(builtTarget.key)) await markPrewarmed(builtTarget.key, { by: "build" }).catch(() => undefined);
     
   } catch (error) {
     snapshot = tracker.update(logs, Date.now(), "failed");

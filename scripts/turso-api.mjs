@@ -486,6 +486,12 @@ async function routeTurso(req, res, next) {
         meta: sanitizeSetupMeta(body.meta),
       });
       await initialDeviceYaml(created?.id, body, session);
+      // Nouvelle puce (ou nouveau framework) : préchauffage en arrière-plan.
+      void import("./esphome-compiler.mjs")
+        .then((m) =>
+          m.prewarmForDevice({ yaml: typeof body.meta?.esphomeYaml === "string" ? body.meta.esphomeYaml : "", board: String(body.meta?.board || ""), chip: String(body.chip || ""), name: String(body.name || "") }),
+        )
+        .catch(() => undefined);
       json(res, 200, created);
       return;
     }
@@ -1295,7 +1301,7 @@ async function routeTurso(req, res, next) {
       await requireAdmin(req);
       const body = await readJson(req).catch(() => ({}));
       const { runPrewarm } = await import("./esphome-compiler.mjs");
-      json(res, 202, runPrewarm({ force: body?.force === true }));
+      json(res, 202, await runPrewarm({ force: body?.force === true }));
       return;
     }
 

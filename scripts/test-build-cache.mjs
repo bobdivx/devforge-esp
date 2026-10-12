@@ -55,7 +55,9 @@ Object.assign(process.env, {
   DFESP_ESPHOME_ARTIFACTS_DIR: join(dir, "art"),
   ESPHOME_BIN: fake,
   DFESP_QUEUE_POLL_MS: "200",
+  DFESP_PREWARM: "0",
 });
+delete process.env.DFESP_PREWARM_TARGETS;
 delete process.env.DFESP_ESPHOME_WORK_DIR;
 delete process.env.DFESP_ESPHOME_BUILDS_DIR;
 
@@ -124,34 +126,87 @@ await test("Dossier stable par appareil : 2e compilation incrémentale, aucun se
   assert.equal(existsSync(join(c.BUILDS_DIR, `_job-${anon.id}`)), false);
 });
 
+await test("Une compilation réussie marque sa puce et son framework comme prêts", async () => {
+  // YAML de test sans framework : ESP32 en ESP-IDF (défaut d'ESPHome).
+  assert.equal(await c.isPrewarmed("esp32:esp-idf"), true);
+  assert.equal(await c.isPrewarmed("esp32:arduino"), false);
+});
+
+await test("Cibles : puce + framework d'après le YAML ou la carte choisie au flash", () => {
+  assert.equal(c.targetOfDevice({ yaml: "esp32:\n  board: esp32-c3-devkitm-1\n  framework:\n    type: esp-idf\n" }).key, "esp32c3:esp-idf");
+  assert.equal(c.targetOfDevice({ yaml: "esp32:\n  board: esp32dev\n  variant: esp32s3\n  framework:\n    type: arduino\n" }).key, "esp32s3:arduino");
+  assert.equal(c.targetOfDevice({ yaml: "esp32:\n  board: esp32dev\n" }).key, "esp32:esp-idf");
+  assert.equal(c.targetOfDevice({ yaml: "esp8266:\n  board: d1_mini\n" }).key, "esp8266:arduino");
+  assert.equal(c.targetOfDevice({ board: "ESP32", chip: "esp32" }).key, "esp32:arduino", "assistant : ESP32 Arduino");
+  assert.equal(c.targetOfDevice({ board: "ESP8266" }).key, "esp8266:arduino");
+  assert.equal(c.targetOfDevice({}), null);
+  assert.equal(c.parseTarget("esp32c3:idf").key, "esp32c3:esp-idf");
+  assert.equal(c.parseTarget("esp8266:esp-idf").key, "esp8266:arduino");
+  assert.equal(c.parseTarget("stm32"), null);
+});
+
+await test("Liste à préparer : appareils enregistrés (avec la raison), défaut esp32 Arduino, DFESP_PREWARM_TARGETS prioritaire", async () => {
+  // dev-1 n'a ni YAML ni carte : aucun appareil exploitable → esp32 Arduino par défaut.
+  assert.deepEqual(await c.computePrewarmPlan(), [{ key: "esp32:arduino", source: "default", devices: [] }]);
+  const ins = (id, name, chip, meta) =>
+    db().execute({ sql: "INSERT INTO devices (id, device_key, name, chip, meta, created_at) VALUES (?,?,?,?,?,?)", args: [id, `k-${id}`, name, chip, JSON.stringify(meta), new Date().toISOString()] });
+  await ins("r50", "radar50", "esp32", { board: "ESP32" });
+  await ins("r51", "radar51", "esp32", { esphomeYaml: "esphome:\n  name: radar51\nesp32:\n  board: esp32dev\n  framework:\n    type: arduino\n" });
+  await ins("c3", "serre", "esp32", { esphomeYaml: "esp32:\n  board: esp32-c3-devkitm-1\n  framework:\n    type: esp-idf\n" });
+  const plan = await c.computePrewarmPlan();
+  assert.deepEqual(plan, [
+    { key: "esp32:arduino", source: "devices", devices: ["radar50", "radar51"] },
+    { key: "esp32c3:esp-idf", source: "devices", devices: ["serre"] },
+  ]);
+  process.env.DFESP_PREWARM_TARGETS = "esp32s3, esp32c3:idf";
+  assert.deepEqual((await c.computePrewarmPlan()).map((p) => [p.key, p.source]), [["esp32s3:arduino", "env"], ["esp32c3:esp-idf", "env"]]);
+  delete process.env.DFESP_PREWARM_TARGETS;
+  // DFESP_PREWARM=0 : rien ne part.
+  const st = await c.runPrewarm();
+  assert.equal(st.state, "idle");
+  assert.equal(await c.prewarmForDevice({ board: "ESP32-S3" }), null);
+});
+
 await test("Préchauffage : verrou de compilation, cède la place à un job utilisateur, puis reprend", async () => {
+  delete process.env.DFESP_PREWARM;
   process.env.FAKE_SLOW_PREWARM = "1";
-  assert.equal(await c.isPrewarmed("esp32"), false);
-  c.runPrewarm({ targets: ["esp32"] });
+  assert.equal(await c.isPrewarmed("esp32:arduino"), false);
+  await c.runPrewarm({ targets: ["esp32"] });
   await until(() => c.prewarmStatus().state === "running");
   await sleep(300);
   const lock = JSON.parse(readFileSync(c.LOCK_PATH, "utf8"));
-  assert.equal(lock.jobId, "prewarm-esp32", "le préchauffage passe par le verrou existant");
+  assert.equal(lock.jobId, "prewarm-esp32-arduino", "le préchauffage passe par le verrou existant");
+  assert.equal(c.prewarmStatus().detailCode.startsWith("phase:") || c.prewarmStatus().detailCode === "preparing", true, "avancement codé (traduit côté client)");
   // Un vrai job arrive : le préchauffage s'arrête et rend le verrou tout de suite.
   mkdirSync(join(c.BUILDS_DIR, "dev-1"), { recursive: true });
   writeFileSync(join(c.BUILDS_DIR, "dev-1", "hang"), "");
-  const user = await c.createCompileJob({ yamlContent: YAML, chip: "esp32", deviceId: "dev-1" });
+  const user = await c.createCompileJob({ yamlContent: YAML.replace("board: esp32dev", "board: esp32dev\n  framework:\n    type: esp-idf"), chip: "esp32", deviceId: "dev-1" });
   await until(async () => (await job(user.id)).status === "compiling", 8000);
   assert.equal(JSON.parse(readFileSync(c.LOCK_PATH, "utf8")).jobId, user.id);
   assert.equal(c.prewarmStatus().state, "waiting", "le préchauffage attend la fin du job utilisateur");
+  assert.equal(c.prewarmStatus().detailCode, "waiting");
   delete process.env.FAKE_SLOW_PREWARM;
   await c.cancelCompileJob(user.id);
   await until(async () => (await job(user.id)).status === "failed");
   await until(() => c.prewarmStatus().state === "idle", 20000);
-  assert.equal(await c.isPrewarmed("esp32"), true);
+  assert.equal(await c.isPrewarmed("esp32:arduino"), true);
   assert.equal(await c.isPrewarmed("esp32-c3"), false);
-  assert.equal(c.prewarmStatus().targets.esp32.status, "done");
+  assert.equal(c.prewarmStatus().targets["esp32:arduino"].status, "done");
   assert.equal(existsSync(c.LOCK_PATH), false, "verrou rendu");
   const runs = readFileSync(join(dir, "prewarm-runs.txt"), "utf8").trim().split("\n");
   assert.equal(runs.length, 2, "relancé une fois après la préemption");
   // Cache prêt : relancer ne fait rien (sauf « Refaire »).
-  c.runPrewarm({ targets: ["esp32"] });
+  await c.runPrewarm({ targets: ["esp32"] });
   assert.equal(c.prewarmStatus().state, "idle");
+  // Nouvel appareil sur une puce inconnue : préchauffage en arrière-plan pour elle seule.
+  const key = await c.prewarmForDevice({ board: "ESP32-S3", name: "nouveau" });
+  assert.equal(key, "esp32s3:arduino");
+  await until(() => c.prewarmStatus().state === "idle", 20000);
+  assert.equal(await c.isPrewarmed("esp32s3:arduino"), true);
+  assert.equal(await c.prewarmForDevice({ board: "ESP32-S3" }), null, "déjà prête : rien à faire");
+  // Au redémarrage, la liste est recalculée : une puce qu'aucun appareil n'utilise disparaît.
+  const plan = (await c.computePrewarmPlan()).map((p) => p.key);
+  assert.equal(plan.includes("esp32s3:arduino"), false);
 });
 
 await test("Estimation à chaud : la durée de référence est la plus courte récente, pas celle d'un build à froid", async () => {
@@ -160,16 +215,16 @@ await test("Estimation à chaud : la durée de référence est la plus courte r�
   for (const [i, dur] of [[1, 900], [2, 120], [3, 100], [4, 3]].entries()) {
     void i;
     await db().execute({
-      sql: "INSERT INTO esphome_compile_jobs (id, device_id, yaml_content, chip, status, created_at, started_at, completed_at) VALUES (?, NULL, '', 'esp32s3', 'success', ?, ?, ?)",
+      sql: "INSERT INTO esphome_compile_jobs (id, device_id, yaml_content, chip, status, created_at, started_at, completed_at) VALUES (?, NULL, '', 'esp32c6', 'success', ?, ?, ?)",
       args: [`j-${dur[0]}`, iso(now - 5000), iso(now - dur[0] * 60000 - dur[1] * 1000), iso(now - dur[0] * 60000)],
     });
   }
-  const cold = await c.previousBuildHints(null, "esp32s3");
+  const cold = await c.previousBuildHints(null, "esp32c6");
   assert.equal(cold.warm, false);
   assert.equal(cold.previousDurationSec, 900, "à froid : le dernier build");
-  writeFileSync(join(c.CACHE_DIR, "devforge-prewarm-esp32s3.json"), "{}");
-  const warm = await c.previousBuildHints(null, "esp32s3");
-  assert.equal(warm.warm, true, "ESP32-S3 préchauffé");
+  writeFileSync(join(c.CACHE_DIR, "devforge-prewarm-esp32c6-esp-idf.json"), "{}");
+  const warm = await c.previousBuildHints(null, "esp32c6");
+  assert.equal(warm.warm, true, "ESP32-C6 préchauffé");
   assert.equal(warm.previousDurationSec, 120, "à chaud : médiane des builds plausibles (≥ 15 s)");
   const { BuildTracker } = await import("./shared/build-progress.mjs");
   const t0 = 1_000_000;

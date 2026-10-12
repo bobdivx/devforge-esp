@@ -94,15 +94,21 @@ Une première compilation ESP32 télécharge les outils ESP-IDF (~2 Go) puis com
   couvre le compilateur (binaire de la toolchain), tous les drapeaux et les en-têtes inclus (`sdkconfig`
   compris) : une autre version d'ESP-IDF, une autre puce ou d'autres options donnent simplement
   un défaut de cache, jamais un mauvais objet. Taille max : `CCACHE_MAXSIZE` (5G par défaut).
-- **Préchauffage** : au démarrage (après 60 s), si le cache est vide, le serveur compile en
-  arrière-plan (`nice 19`) un YAML minimal pour ESP32, ESP32-C3 puis ESP32-S3. Il passe par le
-  verrou de compilation et s'interrompt dès qu'un utilisateur lance une compilation (prioritaire),
-  puis reprend. Admin → **Préparer les outils** le relance et montre l'état.
-  Variables : `DFESP_PREWARM=0` (désactiver), `DFESP_PREWARM_TARGETS=esp32,esp32c3,esp32s3,esp8266`.
+- **Préchauffage** : le serveur compile en arrière-plan (`nice 19`) un YAML minimal pour chaque
+  couple **puce + framework** (Arduino ou ESP-IDF) **utilisé par vos appareils**, d'après leur YAML
+  ESPHome (`esp32.board` / `variant`, `framework.type`, ESP-IDF si absent) ou la carte choisie au
+  flash. Sans appareil : ESP32 en Arduino seulement. La liste est recalculée à chaque démarrage
+  (une puce qu'aucun appareil n'utilise n'est plus préparée) ; créer ou flasher un appareil sur une
+  puce encore inconnue la met en file. Une compilation réussie marque aussi sa puce comme prête.
+  Le préchauffage passe par le verrou de compilation et s'interrompt dès qu'un utilisateur lance une
+  compilation (prioritaire), puis reprend. Admin → **Préparer les outils** montre chaque puce et
+  pourquoi elle est préparée (« utilisée par radar50, radar51 »).
+  Variables : `DFESP_PREWARM=0` (désactiver), `DFESP_PREWARM_TARGETS=esp32,esp32c3:esp-idf`
+  (liste imposée, prioritaire ; framework Arduino par défaut).
 - Les fichiers générés qui contiennent les secrets (main.cpp avec le Wi-Fi, la clé API et le mot
   de passe OTA, les binaires et l'ELF) sont supprimés après chaque compilation : seul main.cpp est
   recompilé la fois suivante.
-- Prévoir **~3 Go** (outils) + **~1,5 Go par puce préchauffée** (ccache) + **~300 Mo par appareil**.
+- Prévoir **~3 Go** (outils) + **~1,5 Go par couple puce/framework préparé** (ccache) + **~300 Mo par appareil**.
   Les dossiers d'appareils supprimés, ou sans compilation depuis 60 jours, sont purgés au démarrage.
 
 ## 📚 Catalogue ESPHome

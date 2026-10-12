@@ -14,7 +14,7 @@ services:
       TURSO_AUTH_TOKEN: ${TURSO_AUTH_TOKEN}
       DFESP_ENCRYPTION_KEY: ${DFESP_ENCRYPTION_KEY}
       # DFESP_PREWARM: "0"                       # désactiver le préchauffage au démarrage
-      # DFESP_PREWARM_TARGETS: esp32,esp32c3,esp32s3,esp8266
+      # DFESP_PREWARM_TARGETS: esp32,esp32c3:esp-idf   # sinon : puces des appareils enregistrés
       # CCACHE_MAXSIZE: 5G
     volumes:
       - devforge-esp-build:/app/.platformio
