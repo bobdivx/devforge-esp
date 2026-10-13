@@ -66,6 +66,7 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <slot name="head" />
   </head>
   <body class:list={[bare ? "auth-body" : undefined]}>
     {

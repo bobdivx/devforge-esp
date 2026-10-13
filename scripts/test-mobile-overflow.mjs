@@ -22,7 +22,7 @@ const { startMobileHarness } = await import("./test-lib/mobile-harness.mjs");
 const h = await startMobileHarness();
 const TABS = ["live", "donnees", "logs", "reglages", "schema", "yaml", "flash", "depannage"];
 const fiche = (tab) => `/appareils/fiche/?id=${encodeURIComponent(h.deviceId)}&onglet=${tab}`;
-const PAGES = [...TABS.map((tab) => ({ name: `fiche-${tab}`, path: fiche(tab) })), { name: "accueil", path: "/accueil" }, { name: "lab", path: "/lab" }, { name: "appareils", path: "/appareils" }, { name: "assistant", path: "/appareils/nouveau" }, { name: "admin", path: "/admin" }];
+const PAGES = [...TABS.map((tab) => ({ name: `fiche-${tab}`, path: fiche(tab) })), { name: "accueil", path: "/accueil" }, { name: "lab", path: "/lab" }, { name: "appareils", path: "/appareils" }, { name: "assistant", path: "/appareils/nouveau" }, { name: "admin", path: "/admin" }, { name: "vitrine", path: "/vitrine" }];
 
 /** Dans la page : éléments qui sortent de l'écran ou dont le texte déborde de sa carte. */
 function findOverflow() {

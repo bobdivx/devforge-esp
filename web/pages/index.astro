@@ -1,8 +1,6 @@
 ---
-import BaseLayout from "../layouts/BaseLayout.astro";
-import { SetupGate } from "../islands/SetupWizard";
+import Landing from "../components/landing/Landing.astro";
 ---
 
-<BaseLayout title="DevForgeESP" bare>
-  <SetupGate client:load />
-</BaseLayout>
+{/* Visiteur : la vitrine. Installation à faire → /demarrage ; session ouverte → /accueil. */}
+<Landing redirectSignedIn />

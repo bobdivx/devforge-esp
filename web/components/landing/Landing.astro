@@ -1,0 +1,249 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { LangSwitch } from "../../islands/LangSwitch";
+import { LandingRadar } from "../../islands/LandingRadar";
+import { t, type MessageKey } from "../../i18n";
+import catalog from "../../../data/esphome-catalog.json";
+import components from "../../../data/esphome-components.json";
+import "../../styles/landing.css";
+
+interface Props {
+  /** `/` : redirige les sessions ouvertes vers /accueil (et l'installation vers /demarrage). */
+  redirectSignedIn?: boolean;
+}
+const { redirectSignedIn = false } = Astro.props;
+
+// Chiffres réels, lus au build dans les données livrées avec l'app.
+const deviceCount = Array.isArray((catalog as { devices?: unknown[] }).devices) ? (catalog as { devices: unknown[] }).devices.length : 0;
+const componentCount = Array.isArray((components as { components?: unknown[] }).components) ? (components as { components: unknown[] }).components.length : 0;
+const site = "https://devforge-esp.jeser.app";
+
+const L = (k: string) => t(`landing.${k}` as MessageKey);
+const K = (k: string) => `landing.${k}`;
+
+const yaml: { text: string; wire?: string }[] = [
+  { text: "esphome:" },
+  { text: "  name: radar-salon" },
+  { text: "esp32:" },
+  { text: "  board: esp32dev" },
+  { text: "uart:" },
+  { text: "  rx_pin: GPIO16", wire: "rx" },
+  { text: "  tx_pin: GPIO17", wire: "tx" },
+  { text: "  baud_rate: 256000" },
+  { text: "ld2450:", wire: "pwr" },
+  { text: "  uart_id: uart_radar" },
+  { text: "binary_sensor:" },
+  { text: "  - platform: ld2450" },
+  { text: "    has_target:" },
+  { text: "      name: Presence" },
+];
+const starts = [
+  { k: "start_board", icon: "M4 6h16v12H4z M8 2v4 M16 2v4 M8 18v4 M16 18v4 M9 10h6v4H9z" },
+  { k: "start_function", icon: "M12 3v3 M12 18v3 M4.6 4.6l2.1 2.1 M17.3 17.3l2.1 2.1 M3 12h3 M18 12h3 M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8" },
+  { k: "start_periph", icon: "M3 12a9 9 0 0 1 18 0 M7 12a5 5 0 0 1 10 0 M11 12a1 1 0 0 1 2 0 M12 12v8" },
+];
+---
+
+<BaseLayout title="DevForgeESP" descriptionKey="landing.hero_lede" bare>
+  <Fragment slot="head">
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={L("og_title")} />
+    <meta property="og:description" content={L("hero_lede")} />
+    <meta property="og:url" content={site} />
+    <meta property="og:image" content={`${site}/og-landing.png`} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content={`${site}/og-landing.png`} />
+    {redirectSignedIn ? <meta name="dfesp-landing-redirect" content="1" /> : null}
+  </Fragment>
+
+  <div class="lp" data-testid="landing">
+    <nav class="lp-nav">
+      <a class="lp-logo" href="/vitrine"><span class="lp-logo__mark">DF</span><span>DevForgeESP</span></a>
+      <div class="lp-nav__links">
+        <a href="#fonctions" data-i18n={K("nav_features")}>{L("nav_features")}</a>
+        <a href="#demo" data-i18n={K("nav_demo")}>{L("nav_demo")}</a>
+        <a href="#auto" data-i18n={K("nav_selfhost")}>{L("nav_selfhost")}</a>
+      </div>
+      <div class="lp-nav__auth">
+        <LangSwitch client:idle class="lp-lang" />
+        <a class="lp-nav__login" href="/connexion" data-i18n={K("login")}>{L("login")}</a>
+        <a class="lp-btn-ghost" href="/inscription" data-i18n={K("signup")}>{L("signup")}</a>
+      </div>
+    </nav>
+
+    <header class="lp-hero">
+      <div class="lp-hero__text">
+        <p class="lp-kicker" data-i18n={K("hero_kicker")}>{L("hero_kicker")}</p>
+        <h1 class="lp-title">
+          <span data-i18n={K("hero_title_1")}>{L("hero_title_1")}</span>
+          <strong data-i18n={K("hero_title_bold")}>{L("hero_title_bold")}</strong><span class="lp-spark" aria-hidden="true"></span>
+        </h1>
+        <p class="lp-lede" data-i18n={K("hero_lede")}>{L("hero_lede")}</p>
+        <div class="lp-ctas">
+          <a class="lp-btn" href="/inscription"><span data-i18n={K("cta_start")}>{L("cta_start")}</span> <span aria-hidden="true">↗</span></a>
+          <a class="lp-play" href="#demo"><span class="lp-play__dot" aria-hidden="true">▶</span><span data-i18n={K("cta_demo")}>{L("cta_demo")}</span></a>
+        </div>
+        <dl class="lp-stats">
+          <div><dt class="lp-stat__n" data-count={deviceCount}>{deviceCount}</dt><dd data-i18n={K("stat_devices")}>{L("stat_devices")}</dd></div>
+          <div><dt class="lp-stat__n" data-count={componentCount}>{componentCount}</dt><dd data-i18n={K("stat_components")}>{L("stat_components")}</dd></div>
+          <div><dt class="lp-stat__n">FR·EN</dt><dd data-i18n={K("stat_langs")}>{L("stat_langs")}</dd></div>
+        </dl>
+      </div>
+
+      <div class="lp-stage" aria-hidden="true">
+        <svg class="lp-traces" viewBox="0 0 520 460" preserveAspectRatio="none">
+          <path id="lp-tr-1" d="M250 200 C 330 150, 380 80, 460 70" />
+          <path id="lp-tr-2" d="M270 240 C 360 240, 400 230, 480 230" />
+          <path id="lp-tr-3" d="M250 290 C 320 340, 380 390, 455 395" />
+          <circle r="3.5" class="lp-pulse"><animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#lp-tr-1" /></animateMotion></circle>
+          <circle r="3.5" class="lp-pulse"><animateMotion dur="2.1s" begin="0.7s" repeatCount="indefinite"><mpath href="#lp-tr-2" /></animateMotion></circle>
+          <circle r="3.5" class="lp-pulse"><animateMotion dur="2.9s" begin="1.2s" repeatCount="indefinite"><mpath href="#lp-tr-3" /></animateMotion></circle>
+        </svg>
+        <div class="lp-ring"></div>
+        <div class="lp-tilt">
+          <div class="lp-board">
+            <div class="lp-board__pins lp-board__pins--l">{Array.from({ length: 12 }, () => <i />)}</div>
+            <div class="lp-board__pins lp-board__pins--r">{Array.from({ length: 12 }, () => <i />)}</div>
+            <div class="lp-board__antenna"></div>
+            <div class="lp-board__chip"><span>ESP32</span><small>WROOM-32</small></div>
+            <div class="lp-board__label">devforge · esp32dev</div>
+            <div class="lp-board__usb"></div>
+          </div>
+        </div>
+        <span class="lp-periph lp-periph--1" data-i18n={K("periph_radar")}>{L("periph_radar")}</span>
+        <span class="lp-periph lp-periph--2" data-i18n={K("periph_sensor")}>{L("periph_sensor")}</span>
+        <span class="lp-periph lp-periph--3" data-i18n={K("periph_relay")}>{L("periph_relay")}</span>
+        <div class="lp-float">
+          <span class="lp-float__bar"><i></i></span>
+          <span><b data-i18n={K("float_build")}>{L("float_build")}</b> · <span class="lp-ok" data-i18n={K("float_ota")}>{L("float_ota")}</span></span>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section id="fonctions" class="lp-section">
+        <p class="lp-kicker lp-reveal" data-i18n={K("start_kicker")}>{L("start_kicker")}</p>
+        <h2 class="lp-h2 lp-reveal" data-i18n={K("start_title")}>{L("start_title")}</h2>
+        <div class="lp-tiles">
+          {starts.map((s, i) => (
+            <article class="lp-tile lp-reveal" style={`--d:${i * 120}ms`}>
+              <svg viewBox="0 0 24 24" class="lp-tile__icon"><path d={s.icon} /></svg>
+              <h3 data-i18n={K(s.k)}>{L(s.k)}</h3>
+              <p data-i18n={K(`${s.k}_d`)}>{L(`${s.k}_d`)}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section id="demo" class="lp-section lp-split">
+        <div>
+          <p class="lp-kicker lp-reveal" data-i18n={K("yaml_kicker")}>{L("yaml_kicker")}</p>
+          <h2 class="lp-h2 lp-reveal" data-i18n={K("yaml_title")}>{L("yaml_title")}</h2>
+          <p class="lp-p lp-reveal" data-i18n={K("yaml_lede")}>{L("yaml_lede")}</p>
+        </div>
+        <div class="lp-yaml lp-reveal" data-yaml>
+          <div class="lp-editor">
+            <div class="lp-editor__bar"><i></i><i></i><i></i><span>radar-salon.yaml</span></div>
+            <pre>{yaml.map((l) => <span class="lp-line" data-wire={l.wire}>{l.text}{"\n"}</span>)}<span class="lp-caret"></span></pre>
+          </div>
+          <svg class="lp-wiring" viewBox="0 0 300 200">
+            <rect x="12" y="30" width="110" height="140" rx="12" class="lp-w-board" />
+            <text x="67" y="105" text-anchor="middle" class="lp-w-label">ESP32</text>
+            <rect x="200" y="60" width="88" height="80" rx="10" class="lp-w-mod" />
+            <text x="244" y="105" text-anchor="middle" class="lp-w-label">LD2450</text>
+            <path data-w="pwr" d="M122 60 H170 V75 H200" class="lp-w lp-w--pwr" />
+            <path data-w="rx" d="M122 95 H200" class="lp-w lp-w--rx" />
+            <path data-w="tx" d="M122 125 H170 V110 H200" class="lp-w lp-w--tx" />
+            <text x="128" y="90" class="lp-w-pin">GPIO16 ← TX</text>
+            <text x="128" y="140" class="lp-w-pin">GPIO17 → RX</text>
+            <text x="128" y="55" class="lp-w-pin">5V · GND</text>
+          </svg>
+        </div>
+      </section>
+
+      <section class="lp-section lp-split lp-split--rev">
+        <div>
+          <p class="lp-kicker lp-reveal" data-i18n={K("build_kicker")}>{L("build_kicker")}</p>
+          <h2 class="lp-h2 lp-reveal" data-i18n={K("build_title")}>{L("build_title")}</h2>
+          <p class="lp-p lp-reveal" data-i18n={K("build_lede")}>{L("build_lede")}</p>
+        </div>
+        <div class="lp-gauge lp-reveal" data-gauge>
+          <svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="84" class="lp-gauge__bg" /><circle cx="100" cy="100" r="84" class="lp-gauge__fg" /></svg>
+          <span class="lp-gauge__n"><b data-gauge-n>0</b>%</span>
+          <ol class="lp-gauge__steps">
+            <li data-step="0" data-i18n={K("build_step_compile")}>{L("build_step_compile")}</li>
+            <li data-step="1" data-i18n={K("build_step_usb")}>{L("build_step_usb")}</li>
+            <li data-step="2" data-i18n={K("build_step_ota")}>{L("build_step_ota")}</li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="lp-section lp-split">
+        <div>
+          <p class="lp-kicker lp-reveal" data-i18n={K("live_kicker")}>{L("live_kicker")}</p>
+          <h2 class="lp-h2 lp-reveal" data-i18n={K("live_title")}>{L("live_title")}</h2>
+          <p class="lp-p lp-reveal" data-i18n={K("live_lede")}>{L("live_lede")}</p>
+        </div>
+        <div class="lp-radar lp-reveal"><LandingRadar client:visible /></div>
+      </section>
+
+      <section class="lp-section lp-split lp-split--rev">
+        <div>
+          <p class="lp-kicker lp-reveal" data-i18n={K("ha_kicker")}>{L("ha_kicker")}</p>
+          <h2 class="lp-h2 lp-reveal" data-i18n={K("ha_title")}>{L("ha_title")}</h2>
+          <p class="lp-p lp-reveal" data-i18n={K("ha_lede")}>{L("ha_lede")}</p>
+        </div>
+        <div class="lp-ha lp-reveal" data-ha>
+          <svg viewBox="0 0 24 24" class="lp-ha__logo"><path d="M12 3 3 11h2.5v9h13v-9H21z M9 20v-5h6v5" /></svg>
+          <span class="lp-ha__btn" data-i18n={K("ha_button")}>{L("ha_button")}</span>
+          <span class="lp-ha__done">✓ <span data-i18n={K("ha_done")}>{L("ha_done")}</span></span>
+        </div>
+      </section>
+
+      <section class="lp-section lp-split">
+        <div>
+          <p class="lp-kicker lp-reveal" data-i18n={K("fix_kicker")}>{L("fix_kicker")}</p>
+          <h2 class="lp-h2 lp-reveal" data-i18n={K("fix_title")}>{L("fix_title")}</h2>
+          <p class="lp-p lp-reveal" data-i18n={K("fix_lede")}>{L("fix_lede")}</p>
+        </div>
+        <ol class="lp-fix lp-reveal" data-fix>
+          <li class="is-ok"><i></i><span data-i18n={K("fix_1")}>{L("fix_1")}</span></li>
+          <li class="is-ok"><i></i><span data-i18n={K("fix_2")}>{L("fix_2")}</span></li>
+          <li class="is-fail"><i></i><span data-i18n={K("fix_3")}>{L("fix_3")}</span><b class="lp-fix__btn" data-i18n={K("fix_action")}>{L("fix_action")}</b></li>
+        </ol>
+      </section>
+
+      <section id="auto" class="lp-section lp-split lp-split--rev">
+        <div>
+          <p class="lp-kicker lp-reveal" data-i18n={K("self_kicker")}>{L("self_kicker")}</p>
+          <h2 class="lp-h2 lp-reveal" data-i18n={K("self_title")}>{L("self_title")}</h2>
+          <p class="lp-p lp-reveal" data-i18n={K("self_lede")}>{L("self_lede")}</p>
+        </div>
+        <div class="lp-term lp-reveal"><div class="lp-editor__bar"><i></i><i></i><i></i><span>bash</span></div><pre><span class="lp-dim">$</span> git clone …/devforge-esp && cd devforge-esp{"\n"}<span class="lp-dim">$</span> <b>docker compose up -d</b>{"\n"}<span class="lp-ok">✔ app        started</span>{"\n"}<span class="lp-ok">✔ esphome    started</span></pre></div>
+      </section>
+
+      <section class="lp-section lp-facts">
+        <h2 class="lp-h2 lp-reveal" data-i18n={K("facts_title")}>{L("facts_title")}</h2>
+        <dl class="lp-stats lp-stats--big lp-reveal">
+          <div><dt class="lp-stat__n" data-count={deviceCount}>{deviceCount}</dt><dd data-i18n={K("stat_devices")}>{L("stat_devices")}</dd></div>
+          <div><dt class="lp-stat__n" data-count={componentCount}>{componentCount}</dt><dd data-i18n={K("stat_components")}>{L("stat_components")}</dd></div>
+          <div><dt class="lp-stat__n">2</dt><dd data-i18n={K("stat_langs")}>{L("stat_langs")}</dd></div>
+        </dl>
+        <a class="lp-btn lp-reveal" href="/inscription"><span data-i18n={K("cta_start")}>{L("cta_start")}</span> <span aria-hidden="true">↗</span></a>
+      </section>
+    </main>
+
+    <footer class="lp-footer">
+      <a class="lp-logo" href="/vitrine"><span class="lp-logo__mark">DF</span><span>DevForgeESP</span></a>
+      <p data-i18n={K("footer_tag")}>{L("footer_tag")}</p>
+      <nav><a href="/connexion" data-i18n={K("login")}>{L("login")}</a><a href="/inscription" data-i18n={K("signup")}>{L("signup")}</a><a href="#auto" data-i18n={K("nav_selfhost")}>{L("nav_selfhost")}</a></nav>
+    </footer>
+  </div>
+
+  <script>
+    import { initLanding } from "../../lib/landing";
+    initLanding();
+  </script>
+</BaseLayout>
