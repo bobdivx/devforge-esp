@@ -62,7 +62,7 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
     </script>
     <title data-i18n-title={titleKey}>{documentTitle}</title>
     <meta name="description" content={description} data-i18n-attr={`content:${descriptionKey ?? "layout.description"}`} />
-    <meta name="theme-color" content="#0b6b60" />
+    <meta name="theme-color" content="#070a0a" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -76,7 +76,7 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
         <div class="app-shell flex min-h-dvh flex-col">
           <header class="app-bar sticky top-0 z-20 flex h-14 items-center justify-between gap-3 px-4 sm:px-6">
             <a href="/accueil" class="flex min-w-0 items-center gap-2.5">
-              <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-teal-soft text-teal font-display text-sm font-bold">
+              <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-teal-soft text-teal font-display text-sm font-bold shadow-[inset_0_0_0_1px_rgb(45_212_191/0.3)]">
                 DF
               </span>
               <span class="hidden sm:inline truncate font-display text-lg font-bold tracking-tight">DevForgeESP</span>
@@ -119,7 +119,9 @@ const path = Astro.url.pathname.replace(/\/$/, "") || "/";
     <ToastContainer client:load />
     <script>
       import { applyDomTranslations } from "../i18n/dom";
+      import { initUiMotion } from "../lib/ui-motion";
       applyDomTranslations();
+      initUiMotion();
     </script>
   </body>
 </html>
