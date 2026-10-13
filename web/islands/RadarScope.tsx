@@ -113,7 +113,7 @@ const STYLE = `
 @keyframes rs-sweep{from{transform:rotate(-${FOV_DEG}deg)}to{transform:rotate(${FOV_DEG}deg)}}
 .rs-pulse{transform-box:fill-box;transform-origin:center;animation:rs-pulse 1.6s ease-out infinite}
 @keyframes rs-pulse{from{opacity:.55;transform:scale(1)}to{opacity:0;transform:scale(2.6)}}
-.rs-label{font-size:11px;font-weight:600;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}
+.rs-label{font-size:11px;font-weight:600;paint-order:stroke;stroke:var(--color-base-100,#fff);stroke-width:3px;stroke-linejoin:round}
 .rs-ring{font-size:9px}
 @media (max-width:640px){.rs-label{font-size:15px}.rs-ring{font-size:12px}}
 @media (prefers-reduced-motion:reduce){.rs-sweep,.rs-pulse{animation:none;display:none}.rs-move{transition:none!important}}
@@ -130,8 +130,8 @@ function Scope({ ents, state, compact, reduced }: { ents: RadarEntities; state: 
     <svg viewBox={`0 0 ${W} ${H}`} class="h-auto w-full select-none" role="img" aria-label={t("radarScope.radar_map_range_m", { length: targets.length, range })} data-testid="radar-scope">
       <defs>
         <radialGradient id="rs-bg" cx={OX} cy={OY} r={R} gradientUnits="userSpaceOnUse">
-          <stop offset="0" stop-color="#0b6b60" stop-opacity="0.16" />
-          <stop offset="1" stop-color="#0b6b60" stop-opacity="0.03" />
+          <stop offset="0" stop-color="#2dd4bf" stop-opacity="0.16" />
+          <stop offset="1" stop-color="#2dd4bf" stop-opacity="0.03" />
         </radialGradient>
         <linearGradient id="rs-sweep-grad" x1="0" y1="1" x2="0" y2="0">
           <stop offset="0" stop-color="#14b8a6" stop-opacity="0" />
@@ -143,10 +143,10 @@ function Scope({ ents, state, compact, reduced }: { ents: RadarEntities; state: 
           </marker>
         ))}
       </defs>
-      <path d={fanPath(R)} fill="url(#rs-bg)" stroke="#0b6b60" stroke-opacity="0.35" />
+      <path d={fanPath(R)} fill="url(#rs-bg)" stroke="#2dd4bf" stroke-opacity="0.35" />
       {rings.map((f) => (
         <g key={f}>
-          <path d={`M ${polar(f * R, -FOV_DEG).join(" ")} A ${f * R} ${f * R} 0 0 1 ${polar(f * R, FOV_DEG).join(" ")}`} fill="none" stroke="#0b6b60" stroke-opacity={f === 1 ? 0.35 : 0.18} stroke-dasharray={f === 1 ? "" : "3 4"} />
+          <path d={`M ${polar(f * R, -FOV_DEG).join(" ")} A ${f * R} ${f * R} 0 0 1 ${polar(f * R, FOV_DEG).join(" ")}`} fill="none" stroke="#2dd4bf" stroke-opacity={f === 1 ? 0.35 : 0.18} stroke-dasharray={f === 1 ? "" : "3 4"} />
           {!compact || f === 1 ? (
             <text class="rs-ring" x={OX + 4} y={OY - f * R + 12} fill="currentColor" fill-opacity="0.55">
               {Math.round(f * range)} m
@@ -155,7 +155,7 @@ function Scope({ ents, state, compact, reduced }: { ents: RadarEntities; state: 
         </g>
       ))}
       {[-30, 0, 30].map((a) => (
-        <line key={a} x1={OX} y1={OY} x2={polar(R, a)[0]} y2={polar(R, a)[1]} stroke="#0b6b60" stroke-opacity="0.12" />
+        <line key={a} x1={OX} y1={OY} x2={polar(R, a)[0]} y2={polar(R, a)[1]} stroke="#2dd4bf" stroke-opacity="0.12" />
       ))}
       {!compact ? (
         <>
@@ -194,7 +194,7 @@ function Scope({ ents, state, compact, reduced }: { ents: RadarEntities; state: 
           <g key={t.slot} class="rs-move" style={{ transform: `translate(${px}px, ${py}px)`, transition: reduced ? "none" : "transform 0.9s linear" }} data-target={t.slot + 1}>
             {len ? <line x1="0" y1="0" x2={ux * len * sign} y2={uy * len * sign} stroke={color} stroke-width="2.5" marker-end={`url(#rs-arrow-${t.dir ?? "none"})`} /> : null}
             {!reduced ? <circle class="rs-pulse" r="6" fill={color} /> : null}
-            <circle r="6" fill={color} stroke="#fff" stroke-width="2" />
+            <circle r="6" fill={color} stroke="var(--color-base-100,#fff)" stroke-width="2" />
             {!compact ? (
               <text class="rs-label" x={labelLeft ? -10 : 10} y="-9" text-anchor={labelLeft ? "end" : "start"} fill={color}>
                 {targetLabel(t)}
@@ -203,9 +203,9 @@ function Scope({ ents, state, compact, reduced }: { ents: RadarEntities; state: 
           </g>
         );
       })}
-      <circle cx={OX} cy={OY} r="5" fill="#0b6b60" />
+      <circle cx={OX} cy={OY} r="5" fill="#2dd4bf" />
       {!enabled ? (
-        <text x={OX} y={OY - R / 2} text-anchor="middle" class="rs-label" fill="#64748b">
+        <text x={OX} y={OY - R / 2} text-anchor="middle" class="rs-label" fill="#8fa39e">
           {t("radarScope.detection_off")}
         </text>
       ) : !targets.length ? (
@@ -222,7 +222,7 @@ function Heat({ state, ents, range }: { state: RadarState; ents: RadarEntities; 
   const step = (2 * FOV_DEG) / h.angleBins;
   return (
     <svg viewBox={`0 0 ${W} ${H}`} class="h-auto w-full" role="img" aria-label={t("radarScope.heatmap_positions_over_hour_readings", { samples: h.samples })} data-testid="radar-heatmap">
-      <path d={fanPath(R)} fill="#0b6b60" fill-opacity="0.04" stroke="#0b6b60" stroke-opacity="0.3" />
+      <path d={fanPath(R)} fill="#2dd4bf" fill-opacity="0.04" stroke="#2dd4bf" stroke-opacity="0.3" />
       {h.cells.map((row, di) =>
         row.map((c, ai) =>
           c ? (
@@ -237,7 +237,7 @@ function Heat({ state, ents, range }: { state: RadarState; ents: RadarEntities; 
           {Math.round(f * range)} m
         </text>
       ))}
-      <circle cx={OX} cy={OY} r="4" fill="#0b6b60" />
+      <circle cx={OX} cy={OY} r="4" fill="#2dd4bf" />
       {!h.samples ? (
         <text x={OX} y={OY - R / 2} text-anchor="middle" class="rs-ring" fill="currentColor" fill-opacity="0.45">
           {t("radarScope.no_readings_yet_hour")}

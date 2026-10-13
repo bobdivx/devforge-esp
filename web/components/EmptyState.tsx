@@ -15,7 +15,7 @@ export interface EmptyStateProps {
 
 const ILLUSTRATIONS = {
   devices: (
-    <svg viewBox="0 0 200 150" class="w-48 h-36 mx-auto mb-4 text-base-300">
+    <svg viewBox="0 0 200 150" class="w-48 h-36 mx-auto mb-4 text-primary">
       <circle cx="100" cy="75" r="40" fill="currentColor" opacity="0.1" />
       <rect x="70" y="45" width="60" height="60" rx="8" fill="currentColor" opacity="0.15" />
       <circle cx="100" cy="75" r="15" fill="currentColor" opacity="0.2" />
@@ -23,14 +23,14 @@ const ILLUSTRATIONS = {
     </svg>
   ),
   projects: (
-    <svg viewBox="0 0 200 150" class="w-48 h-36 mx-auto mb-4 text-base-300">
+    <svg viewBox="0 0 200 150" class="w-48 h-36 mx-auto mb-4 text-primary">
       <rect x="40" y="40" width="45" height="60" rx="4" fill="currentColor" opacity="0.1" />
       <rect x="95" y="50" width="45" height="50" rx="4" fill="currentColor" opacity="0.15" />
       <rect x="70" y="30" width="45" height="70" rx="4" fill="currentColor" opacity="0.2" />
     </svg>
   ),
   search: (
-    <svg viewBox="0 0 200 150" class="w-48 h-36 mx-auto mb-4 text-base-300">
+    <svg viewBox="0 0 200 150" class="w-48 h-36 mx-auto mb-4 text-primary">
       <circle cx="85" cy="75" r="30" fill="none" stroke="currentColor" stroke-width="6" opacity="0.15" />
       <path d="M105 95 L130 120" stroke="currentColor" stroke-width="6" stroke-linecap="round" opacity="0.15" />
       <text x="100" y="80" text-anchor="middle" font-size="40" fill="currentColor" opacity="0.1">?</text>
