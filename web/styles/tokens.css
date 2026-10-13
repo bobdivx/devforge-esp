@@ -1,0 +1,50 @@
+/* Design tokens & utilitaires partagés — extraits de la vitrine (landing.css) et réutilisés par toute l'app. */
+:root {
+  --df-bg: #070a0a;
+  --df-surface: #0e1514;
+  --df-fg: #e8f1ee;
+  --df-mute: rgb(232 241 238 / 0.66);
+  --df-line: rgb(232 241 238 / 0.1);
+  --df-line-strong: rgb(232 241 238 / 0.18);
+  --df-glass: rgb(255 255 255 / 0.045);
+  --df-glass-strong: rgb(255 255 255 / 0.07);
+  --df-accent: #2dd4bf;
+  --df-accent-2: #a3e635;
+  --df-deep: #0b6b60;
+  --df-glow: 0 0 0 1px rgb(45 212 191 / 0.28), 0 18px 50px -24px rgb(45 212 191 / 0.45);
+  --df-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  color-scheme: dark;
+}
+
+/* Carte de verre : bordure fine, léger halo. */
+.glass {
+  background: linear-gradient(180deg, var(--df-glass-strong), var(--df-glass)), var(--df-surface);
+  border: 1px solid var(--df-line);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 20px 40px -30px rgb(0 0 0 / 0.8);
+}
+/* Anneau lumineux décoratif (pseudo-élément, ne capte pas les clics). */
+.glow-ring { position: relative; isolation: isolate; }
+.glow-ring::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  width: min(34rem, 90vw); aspect-ratio: 2.4; right: -6rem; top: -5rem;
+  border-radius: 50%; border: 1px solid rgb(45 212 191 / 0.35);
+  box-shadow: 0 0 40px rgb(45 212 191 / 0.18), inset 0 0 40px rgb(45 212 191 / 0.1);
+  transform: rotate(-12deg);
+  mask-image: linear-gradient(90deg, transparent, #000 30%, #000 70%, transparent);
+}
+/* Bouton CTA blanc ↗ */
+.btn-cta {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.7rem 1.15rem; border-radius: 0.75rem;
+  background: #fff; color: #06100e; font-weight: 650; white-space: nowrap;
+  transition: transform 160ms var(--df-ease), box-shadow 160ms ease;
+}
+.btn-cta::after { content: "↗"; font-weight: 500; }
+.btn-cta:hover { box-shadow: 0 10px 30px -12px rgb(255 255 255 / 0.45); transform: translateY(-1px); }
+
+/* Révélations au défilement (activées par html.df-js, voir web/lib/ui-motion.ts). */
+html.df-js .reveal { opacity: 0; transform: translateY(14px); transition: opacity 600ms var(--df-ease), transform 600ms var(--df-ease); transition-delay: var(--reveal-delay, 0ms); }
+html.df-js .reveal.is-in { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  html.df-js .reveal { opacity: 1; transform: none; transition: none; }
+  .btn-cta { transition: none; }
+}

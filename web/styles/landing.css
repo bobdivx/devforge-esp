@@ -1,13 +1,13 @@
 /* Vitrine publique — sombre, premium, accent teal de l'app. CSS/SVG uniquement. */
 .lp {
-  --lp-bg: #070a0a;
-  --lp-fg: #e8f1ee;
+  --lp-bg: var(--df-bg);
+  --lp-fg: var(--df-fg);
   --lp-mute: rgb(232 241 238 / 0.58);
-  --lp-line: rgb(232 241 238 / 0.1);
-  --lp-glass: rgb(255 255 255 / 0.045);
-  --lp-accent: #2dd4bf;
-  --lp-accent-2: #a3e635;
-  --lp-deep: #0b6b60;
+  --lp-line: var(--df-line);
+  --lp-glass: var(--df-glass);
+  --lp-accent: var(--df-accent);
+  --lp-accent-2: var(--df-accent-2);
+  --lp-deep: var(--df-deep);
   min-height: 100dvh;
   overflow-x: clip;
   background:
