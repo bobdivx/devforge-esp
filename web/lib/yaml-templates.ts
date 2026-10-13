@@ -19,6 +19,7 @@ export interface TemplateInfo {
 
 export const TEMPLATES: Record<string, TemplateInfo> = {
   ld2451: { id: "ld2451", anchor: "ld2451", version: 3, label: "LD2451", summary: t("yamlTemplates.presence_held_5_targets_live") },
+  wifi: { id: "wifi", anchor: "wifi", version: 2, label: "Wi‑Fi", summary: t("yamlTemplates.wifi_stability") },
   heartbeat: { id: "heartbeat", anchor: "http_request", version: 3, label: t("yamlTemplates.devforge_heartbeat"), summary: t("yamlTemplates.heartbeat_removed_native_presence") },
 };
 

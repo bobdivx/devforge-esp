@@ -229,12 +229,15 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
 
   const apName = `${friendly}`.replace(/[^A-Za-z0-9 _-]/g, "").trim().slice(0, 23) || "DevForge";
   if (input.wifiMode === "portal") {
-    push("# Portail captif : la carte ouvre son propre Wi-Fi pour choisir le réseau.", "wifi:", "  ap:", `    ssid: ${q(`${apName} Setup`)}`, "", "captive_portal:", "");
+    push("# Portail captif : la carte ouvre son propre Wi-Fi pour choisir le réseau.", markerLine("wifi"), "wifi:", "  power_save_mode: none", "  ap:", `    ssid: ${q(`${apName} Setup`)}`, "", "captive_portal:", "");
   } else {
     push(
+      markerLine("wifi"),
       "wifi:",
       "  ssid: !secret wifi_ssid",
       "  password: !secret wifi_password",
+      "  # Radio toujours active : en « light » (défaut ESP32) la carte rate des paquets → indisponible dans HA.",
+      "  power_save_mode: none",
       "  ap:",
       `    ssid: ${q(`${apName} Setup`)}`,
       "",
@@ -571,7 +574,7 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
   // Santé : uptime et cause du dernier redémarrage (watchdog, brownout…) pour le Dépannage.
   sensors.push("  - platform: uptime", `    name: ${q("Uptime")}`, "    update_interval: 60s", "    entity_category: diagnostic");
   textSensors.push("  - platform: debug", "    reset_reason:", `      name: ${q("Cause du redémarrage")}`, "      entity_category: diagnostic"); // i18n-ignore
-  textSensors.push("  - platform: wifi_info", "    ip_address:", `      name: ${q("Adresse IP")}`, "      id: dfesp_ip");
+  textSensors.push("  - platform: wifi_info", "    ip_address:", `      name: ${q("Adresse IP")}`, "      id: dfesp_ip", "    bssid:", `      name: ${q("Point d'accès Wi-Fi")}`, "      entity_category: diagnostic"); // i18n-ignore
 
   if (outputs.length) push("output:", ...outputs, "");
   push(...extra);

@@ -26,6 +26,17 @@ const { presenceSweep } = await import("./esphome-presence.mjs");
 await store.db().execute({ sql: "INSERT INTO devices (id, device_key, name, meta, created_at) VALUES ('d1','k1','A',?,?), ('d2','k2','B',?,?)", args: [JSON.stringify({ ip: "10.1.0.31" }), new Date().toISOString(), JSON.stringify({ ip: "8.8.8.8" }), new Date().toISOString()] });
 const seen = await presenceSweep({ probe: async (ip) => ip === "10.1.0.31" });
 assert.deepEqual(seen, ["d1"], "IP privée sondée, IP publique ignorée");
+{
+  const { probePort } = await import("./esphome-presence.mjs");
+  const net = await import("node:net");
+  const srv = net.createServer().listen(0, "127.0.0.1");
+  await new Promise((r) => srv.once("listening", r));
+  const closed = srv.address().port;
+  srv.close();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(await probePort("127.0.0.1", closed), true, "port fermé → RST → carte vivante (aucun slot API)");
+  assert.equal(await probePort("10.255.255.1", 9, 300), false, "pas de réponse → absente");
+}
 let probed = 0;
 const viaSession = await presenceSweep({ probe: async () => (probed++, true), liveSession: async (id) => id === "d1" });
 assert.deepEqual(viaSession, ["d1"]);

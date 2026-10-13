@@ -1,6 +1,6 @@
 /**
- * Présence des cartes ESPHome sans heartbeat HTTPS : toutes les 30 s, le serveur ouvre (et referme
- * aussitôt) une connexion TCP sur le port 6053 de chaque carte ESPHome dont l'IP locale est connue.
+ * Présence des cartes ESPHome sans heartbeat HTTPS : toutes les 30 s, le serveur frappe un port fermé
+ * (RST de la pile TCP) de chaque carte dont l'IP locale est connue — jamais le port API 6053.
  * Réponse → last_seen_at mis à jour (même règle ONLINE_MS que le heartbeat). Rien n'est envoyé à la
  * carte : pas de session API, pas de charge sur sa boucle principale.
  * Si une session API native est déjà ouverte et prête, elle sert de preuve (aucune sonde).
@@ -11,7 +11,13 @@ import { db } from "./turso-store.mjs";
 
 const PRIVATE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d+\.\d+(\.\d+)?$/;
 
-export function probePort(ip, port = 6053, timeoutMs = 1500) {
+/**
+ * Sonde légère : connexion TCP vers un port FERMÉ de la carte (9). La pile réseau répond RST
+ * (ECONNREFUSED) sans réveiller aucun composant ESPHome : pas de slot API pris, pas de
+ * « Accept / CONNECTION_CLOSED », aucune concurrence avec la connexion de Home Assistant.
+ * Vivante = RST ou connexion ; morte = délai dépassé / hôte injoignable.
+ */
+export function probePort(ip, port = 9, timeoutMs = 1500) {
   return new Promise((ok) => {
     const s = net.connect({ host: ip, port });
     const done = (v) => {
@@ -21,7 +27,7 @@ export function probePort(ip, port = 6053, timeoutMs = 1500) {
     };
     const t = setTimeout(() => done(false), timeoutMs);
     s.on("connect", () => done(true));
-    s.on("error", () => done(false));
+    s.on("error", (err) => done(err?.code === "ECONNREFUSED"));
   });
 }
 

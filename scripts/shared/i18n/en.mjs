@@ -1689,6 +1689,7 @@ export const en = {
     "yamlHistory.version_not_found": "Version not found.",
     "yamlHistory.wizard": "Wizard",
     "yamlHistory.yaml_history": "YAML history{p0}",
+    "yamlTemplates.wifi_stability": "Stable Wi‑Fi: radio power saving off (the board no longer drops out of Home Assistant) and access point published to spot roaming.",
     "yamlTemplates.heartbeat_removed_native_presence": "no more blocking HTTPS request (task watchdog cause): presence through the native API, lighter logs, uptime and reset reason",
     "yamlTemplates.devforge_heartbeat": "DevForge heartbeat",
     "yamlTemplates.presence_held_5_targets_live": "presence held, 5 targets and live settings from Home Assistant",

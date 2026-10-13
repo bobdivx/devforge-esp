@@ -1690,6 +1690,7 @@ export const fr = {
   "yamlHistory.version_not_found": "Version introuvable.",
   "yamlHistory.wizard": "Assistant",
   "yamlHistory.yaml_history": "Historique du YAML{p0}",
+  "yamlTemplates.wifi_stability": "Wi‑Fi stable : économie d’énergie radio coupée (la carte ne disparaît plus de Home Assistant) et point d’accès publié pour repérer le roaming.",
   "yamlTemplates.heartbeat_removed_native_presence": "plus de requête HTTPS bloquante (cause de task watchdog) : présence par l’API native, logs allégés, uptime et cause du redémarrage",
   "yamlTemplates.devforge_heartbeat": "Heartbeat DevForge",
   "yamlTemplates.presence_held_5_targets_live": "présence maintenue, 5 cibles et réglages en direct depuis Home Assistant",

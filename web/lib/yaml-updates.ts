@@ -233,9 +233,26 @@ function upgradeHeartbeat(text: string): string {
   return `${t.replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;
 }
 
+/**
+ * Wi‑Fi v2 : économie d'énergie radio coupée (power_save_mode: none — par défaut « light » sur ESP32,
+ * la carte rate des ARP / paquets et Home Assistant la voit indisponible) et point d'accès (BSSID)
+ * publié pour repérer un roaming entre bornes.
+ */
+function upgradeWifi(text: string): string {
+  let t = text;
+  const wifi = sectionItems(t, "wifi")[0];
+  if (wifi && itemValue(t, wifi, "power_save_mode") == null) t = appendToItem(t, wifi, [`${" ".repeat(wifi.keyIndent)}power_save_mode: none`]);
+  if (!/^\s+bssid:/m.test(t)) {
+    const info = sectionItems(t, "text_sensor").find((it) => itemValue(t, it, "platform") === "wifi_info");
+    if (info) t = appendToItem(t, info, [`${" ".repeat(info.keyIndent)}bssid:`, `${" ".repeat(info.keyIndent + 2)}name: "Point d'accès Wi-Fi"`, `${" ".repeat(info.keyIndent + 2)}entity_category: diagnostic`]); // i18n-ignore
+  }
+  return t;
+}
+
 export const COMPONENT_TEMPLATES: ComponentTemplate[] = [
   { ...TEMPLATES.ld2451, present: (t) => /^ld2451:/m.test(t), upgrade: upgradeLd2451 },
   { ...TEMPLATES.heartbeat, present: (t) => /^http_request:/m.test(t) && /X-Device-Token/.test(t), upgrade: upgradeHeartbeat },
+  { ...TEMPLATES.wifi, present: (t) => /^wifi:/m.test(t), upgrade: upgradeWifi },
 ];
 
 /** Version du bloc dans ce YAML : marqueur, sinon 1 si le bloc est présent, sinon null. */

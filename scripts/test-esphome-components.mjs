@@ -129,11 +129,25 @@ await test("Insertion dans un YAML ESP8266 : broches Dxx valides, pas de broche 
 });
 
 const updates = await loadWebLib("yaml-updates");
+
+await test("Wi‑Fi v2 : power_save_mode none + BSSID (générateur et mise à jour), plus de mise à jour en attente", () => {
+  const g = yamlLib.generateEsphomeYaml({ name: "R", deviceKey: "dfesp-r", board: "ESP32", componentIds: ["wifi"] });
+  assert.match(g, /^# devforge: wifi v2\nwifi:\n  ssid: !secret wifi_ssid[\s\S]*?\n  power_save_mode: none/m);
+  assert.match(g, /bssid:\n      name: "Point d'accès Wi-Fi"/);
+  assert.deepEqual(updates.pendingUpdates(g).map((u) => u.id), []);
+  const old = 'esphome:\n  name: x\n\nwifi:\n  ssid: !secret wifi_ssid\n  password: !secret wifi_password\n  ap:\n    ssid: "X Setup"\n\ntext_sensor:\n  - platform: wifi_info\n    ip_address:\n      name: "Adresse IP"\n';
+  const p = updates.pendingUpdates(old);
+  assert.deepEqual(p.map((u) => [u.id, u.from, u.to]), [["wifi", 1, 2]]);
+  assert.match(p[0].next, /    ssid: "X Setup"\n  power_save_mode: none\n/);
+  assert.match(p[0].next, /ip_address:\n      name: "Adresse IP"\n    bssid:\n      name: "Point d'accès Wi-Fi"/);
+  assert.match(p[0].next, /^# devforge: wifi v2\nwifi:/m);
+  assert.ok(model.parseEsphomeYaml(p[0].next).errors.length === 0);
+});
 const radar51v1 = readFileSync(new URL("./test-lib/fixtures/radar51-v1.yaml", import.meta.url), "utf8");
 
 await test("Mises à jour YAML : radar51 v1 → LD2451 v3 + heartbeat v3 (supprimé), fusion sans écraser broches ni noms", () => {
   const pending = updates.pendingUpdates(radar51v1);
-  assert.deepEqual(pending.map((u) => [u.id, u.from, u.to]), [["ld2451", 1, 3], ["heartbeat", 1, 3]]);
+  assert.deepEqual(pending.map((u) => [u.id, u.from, u.to]), [["ld2451", 1, 3], ["heartbeat", 1, 3], ["wifi", 1, 2]]);
   assert.equal(pending[0].label, "LD2451");
   assert.equal(pending[0].summary, "présence maintenue, 5 cibles et réglages en direct depuis Home Assistant");
   const next = updates.applyUpdates(radar51v1);
@@ -161,7 +175,7 @@ const radar51v2 = readFileSync(new URL("./test-lib/fixtures/radar51-v2.yaml", im
 
 await test("Mises à jour YAML : radar51 v2 (en service) → v3 : 5 cibles, x/y, sens, réglages HA, noms et broches gardés", () => {
   const pending = updates.pendingUpdates(radar51v2);
-  assert.deepEqual(pending.map((u) => [u.id, u.from, u.to]), [["ld2451", 2, 3], ["heartbeat", 2, 3]]);
+  assert.deepEqual(pending.map((u) => [u.id, u.from, u.to]), [["ld2451", 2, 3], ["heartbeat", 2, 3], ["wifi", 1, 2]]);
   const next = updates.applyUpdates(radar51v2);
   assert.match(next, /^# devforge: ld2451 v3\nld2451:/m);
   assert.match(next, /rx_pin: GPIO17\n    tx_pin: GPIO16/);
