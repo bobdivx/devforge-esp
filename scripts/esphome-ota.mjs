@@ -86,13 +86,39 @@ export async function flashOta(deviceIp, binPath, otaPassword = "", onProgress, 
     proc.stdout.on("data", onData);
     proc.stderr.on("data", onData);
 
-    const timeout = setTimeout(() => {
-      proc.kill();
-      reject(new Error("OTA trop long (> 120 s)."));
-    }, 120000);
+    // Pas de durée totale fixe : on n'abandonne que si l'envoi ne progresse plus (Wi-Fi ralenti par le
+    // Bluetooth, signal faible…), avec un plafond large pour ne jamais rester bloqué.
+    const stallMs = Number(options.stallMs) || Number(process.env.DFESP_OTA_STALL_MS) || 90000;
+    const maxMs = Number(options.maxMs) || Number(process.env.DFESP_OTA_MAX_MS) || 600000;
+    let lastMove = Date.now();
+    const started = Date.now();
+    let stopped = "";
+    const fail = (message, kind) => {
+      const err = new Error(message);
+      err.progress = lastProgress;
+      err.kind = kind;
+      return err;
+    };
+    const watchdog = setInterval(() => {
+      if (stopped) return;
+      if (Date.now() - lastMove > stallMs) stopped = "stall";
+      else if (Date.now() - started > maxMs) stopped = "max";
+      if (stopped) proc.kill();
+    }, Math.min(1000, stallMs / 4));
+    const moved = () => (lastMove = Date.now());
+    proc.stdout.on("data", moved);
+    proc.stderr.on("data", moved);
 
     proc.on("exit", (code) => {
-      clearTimeout(timeout);
+      clearInterval(watchdog);
+      if (stopped) {
+        reject(
+          stopped === "stall"
+            ? fail(`Envoi bloqué à ${lastProgress} % (aucune progression depuis ${Math.round(stallMs / 1000)} s).`, "stall")
+            : fail(`OTA trop long (> ${Math.round(maxMs / 60000)} min).`, "stall"),
+        );
+        return;
+      }
       if (code === 0) {
         onProgress?.(100, "OTA terminé, l'ESP redémarre.");
         resolve({ success: true, message: "Firmware envoyé. L'ESP va redémarrer." });
@@ -102,12 +128,72 @@ export async function flashOta(deviceIp, binPath, otaPassword = "", onProgress, 
           : /auth|password/i.test(output)
             ? "Mot de passe OTA refusé (compilez avec le même appareil)."
             : "Voir les logs serveur.";
-        reject(new Error(`OTA échoué (code ${code}). ${hint}`));
+        reject(fail(`OTA échoué (code ${code}). ${hint}`, /auth|password/i.test(output) ? "auth" : "other"));
       }
     });
     proc.on("error", (err) => {
-      clearTimeout(timeout);
+      clearInterval(watchdog);
       reject(err);
     });
   });
+}
+
+/**
+ * Envoi avec nouveaux essais. Une coupure au-delà de 90 % n'est pas un échec tant qu'on n'a pas vérifié
+ * si la carte a redémarré avec le nouveau firmware (la fin de l'envoi a pu passer sans accusé de réception).
+ * @param {{ send: () => Promise<unknown>, verify?: () => Promise<boolean>, onProgress?: (p: number, m: string) => void,
+ *           attempts?: number, pauseMs?: number }} o
+ * @returns {Promise<{ verified: boolean, attempts: number }>}
+ */
+export async function otaWithRetry({ send, verify, onProgress, attempts = 3, pauseMs = 5000 }) {
+  let last;
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      await send();
+      return { verified: false, attempts: i };
+    } catch (err) {
+      last = err;
+      const progress = Number(err?.progress) || 0;
+      if (err?.kind === "auth") throw err;
+      if (progress >= 90 && verify) {
+        onProgress?.(99, `Envoi interrompu à ${progress} % : vérification du redémarrage de la carte…`);
+        if (await verify()) return { verified: true, attempts: i };
+      }
+      if (i === attempts) break;
+      onProgress?.(2, `Nouvel essai (${i + 1}/${attempts}) dans ${Math.round(pauseMs / 1000)} s…`);
+      await new Promise((r) => setTimeout(r, pauseMs));
+    }
+  }
+  const progress = Number(last?.progress) || 0;
+  const err = new Error(
+    progress >= 90
+      ? `${last.message} La carte a gardé l'ancien firmware après ${attempts} essais.`
+      : `${last?.message || "OTA échoué."} (${attempts} essais)`,
+  );
+  err.progress = progress;
+  throw err;
+}
+
+/** Date de compilation lue sur la carte (« 2026-10-27 14:20:11 +0100 » ou « Oct 27 2026, 13:20:11 »). */
+export function parseCompilationTime(text) {
+  const v = String(text || "").trim();
+  if (!v) return NaN;
+  const iso = v.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\s*([+-]\d{2}):?(\d{2}))?/);
+  if (iso) return Date.parse(`${iso[1]}T${iso[2]}${iso[3] ? `${iso[3]}:${iso[4]}` : "Z"}`);
+  const us = v.match(/^([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{4}),?\s+(\d{2}:\d{2}:\d{2})/);
+  if (us) return Date.parse(`${us[1]} ${us[2]} ${us[3]} ${us[4]} UTC`);
+  return NaN;
+}
+
+/**
+ * La carte tourne-t-elle le firmware du job ? Date de compilation différente de celle d'avant l'envoi,
+ * ou (avant inconnu) postérieure au début de la compilation (tolérance 15 min pour le fuseau / l'horloge).
+ */
+export function isNewFirmware(info, before, jobStartedAt) {
+  const now = String(info?.compilationTime || "");
+  if (!now) return false;
+  if (before) return now !== before;
+  const at = parseCompilationTime(now);
+  const start = Date.parse(String(jobStartedAt || ""));
+  return Number.isFinite(at) && Number.isFinite(start) && at >= start - 15 * 60000;
 }

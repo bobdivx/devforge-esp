@@ -236,6 +236,16 @@ assert.ok(!planDevice([ent("switch", "Relais")], ["gpio"]).sections.some((s) => 
   assert.match(yy, /name: "Erreur Bluetooth"/);
   assert.match(yy, /id: rssi_matelas\n\s+name: "Signal Bluetooth du matelas"/);
 }
+// OTA : Bluetooth en pause pendant l'envoi (aucune tentative de connexion), repris après une erreur.
+{
+  const yy = gen({});
+  const ota = yy.match(/\nota:\n[\s\S]*?\n(?=\S)/)?.[0] || "";
+  assert.match(ota, /on_begin:[\s\S]*id\(ota_en_cours\) = true;[\s\S]*id\(matelas\)\.set_enabled\(false\);/);
+  assert.match(ota, /on_error:[\s\S]*id\(matelas\)\.set_enabled\(id\(connexion_ble\)\.state\);/);
+  assert.match(ota, /on_abort:/);
+  assert.ok(!/ble_write|mat_heat|script\.execute|\.execute\(/.test(ota), "l'OTA n'envoie rien au matelas");
+  assert.match(yy, /using CS = esp32_ble_tracker::ClientState;\n\s+if \(id\(ota_en_cours\)\) return;/, "surveillance muette pendant l'OTA");
+}
 // Diagnostic radio de la fiche (capteurs récents, sinon journaux des anciens firmwares)
 {
   const { blanketRadio } = await loadWebLib("device-templates");

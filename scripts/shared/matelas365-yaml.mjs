@@ -176,6 +176,27 @@ api:
 ota:
   - platform: esphome
     password: !secret ota_password
+    # Pendant une mise à jour : plus aucune tentative de connexion BLE (radio laissée au Wi-Fi).
+    # ESPHome arrête déjà le scan ; ici on coupe aussi le client et la reprise automatique.
+    # Couper la connexion n'envoie rien au matelas (aucune trame, jamais de chauffe).
+    on_begin:
+      - lambda: |-
+          id(ota_en_cours) = true;
+          id(matelas).set_address(0);
+          id(matelas).set_enabled(false);
+          ESP_LOGI("mat365", "Mise à jour OTA : Bluetooth en pause");
+    on_error:
+      - lambda: |-
+          id(ota_en_cours) = false;
+          id(ble_echecs) = 0;
+          id(ble_reessai_ms) = (millis() + 10000) | 1;
+          id(matelas).set_enabled(id(connexion_ble).state);
+          ESP_LOGW("mat365", "Mise à jour OTA interrompue : Bluetooth repris dans 10 s");
+    on_abort:
+      - lambda: |-
+          id(ota_en_cours) = false;
+          id(ble_reessai_ms) = (millis() + 10000) | 1;
+          id(matelas).set_enabled(id(connexion_ble).state);
 
 @@WIFI@@
 
@@ -250,6 +271,10 @@ globals:
   - id: ble_statut
     type: int
     initial_value: "-1"
+  # Mise à jour OTA en cours : aucune reprise de connexion BLE.
+  - id: ota_en_cours
+    type: bool
+    initial_value: "false"
 
 esp32_ble_tracker:
   scan_parameters:
@@ -468,6 +493,7 @@ interval:
     then:
       - lambda: |-
           using CS = esp32_ble_tracker::ClientState;
+          if (id(ota_en_cours)) return;
           auto *cl = id(matelas);
           const uint64_t cible = id(mac_cible);
           const CS st = cl->state();

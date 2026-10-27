@@ -1620,21 +1620,50 @@ async function routeTurso(req, res, next) {
         "Connection": "keep-alive",
       });
       
-      const { flashOta } = await import("./esphome-ota.mjs");
-      
+      const { flashOta, otaWithRetry, isNewFirmware } = await import("./esphome-ota.mjs");
+      const { existingSession, probeNativeKey } = await import("./esphome-native.mjs");
+      const send = (data) => {
+        if (!res.writableEnded) res.write(`data: ${JSON.stringify(data)}\n\n`);
+      };
+      // Flux gardé ouvert pendant les pauses (vérification, nouvel essai) : commentaire SSE toutes les 15 s.
+      const keepAlive = setInterval(() => {
+        if (!res.writableEnded) res.write(": ping\n\n");
+      }, 15000);
+      const deviceId = job.device_id ? String(job.device_id) : "";
+      const before = deviceId ? String(existingSession(deviceId)?.deviceInfo?.compilationTime || "") : "";
+      const ipv4 = /^\d{1,3}(\.\d{1,3}){3}$/.test(String(deviceIp).trim());
+      // Après une coupure en fin d'envoi : la carte revient-elle (API native) avec le nouveau firmware ?
+      const verify = deviceId && ipv4
+        ? async () => {
+            const deadline = Date.now() + (Number(process.env.DFESP_OTA_VERIFY_MS) || 150000);
+            while (Date.now() < deadline) {
+              const probe = await probeNativeKey(deviceId, String(deviceIp).trim(), { timeoutMs: 8000 }).catch(() => null);
+              if (probe?.ok && isNewFirmware(probe.info, before, job.started_at || job.created_at)) return true;
+              await new Promise((r) => setTimeout(r, 4000));
+            }
+            return false;
+          }
+        : undefined;
+
       try {
-        await flashOta(
-          deviceIp,
-          binPath,
-          otaPassword || "",
-          (progress, message) => {
-            res.write(`data: ${JSON.stringify({ progress, message })}\n\n`);
-          },
-          { chip: String(job.chip || "") },
-        );
-        res.write(`data: ${JSON.stringify({ progress: 100, message: "✅ OTA terminé", done: true })}\n\n`);
+        const result = await otaWithRetry({
+          send: () =>
+            flashOta(deviceIp, binPath, otaPassword || "", (progress, message) => send({ progress, message }), {
+              chip: String(job.chip || ""),
+            }),
+          verify,
+          onProgress: (progress, message) => send({ progress, message }),
+        });
+        send({
+          progress: 100,
+          message: result.verified ? "✅ OTA terminé : la carte a redémarré avec le nouveau firmware" : "✅ OTA terminé",
+          done: true,
+          verified: result.verified,
+        });
       } catch (error) {
-        res.write(`data: ${JSON.stringify({ progress: 0, message: `❌ ${error.message}`, error: true })}\n\n`);
+        send({ progress: 0, message: `❌ ${error.message}`, error: true });
+      } finally {
+        clearInterval(keepAlive);
       }
       
       res.end();

@@ -14,6 +14,7 @@ import { publishActivity } from "../lib/activity";
 import { analyzeBootLog, readUsbBootLog } from "../lib/usb-boot-log";
 import { firmwareUrl, waitingText, type BuildState } from "../lib/use-esphome-build";
 import { t, intlLocale, formatFixed } from "../i18n";
+import { apiJson } from "../lib/spaces";
 
 interface Props {
   build: BuildState & { busy: boolean; cancel?: () => Promise<void> };
@@ -133,9 +134,25 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
   const abort = useRef<AbortController | null>(null);
   const withOnline = Boolean(build.deviceId);
 
+  // IP connue de l'appareil (détection enregistrée, ou adresse vue par la session native) : champ prérempli.
+  const [savedIp, setSavedIp] = useState("");
+  const knownIp = deviceIp || savedIp;
   useEffect(() => {
-    if (deviceIp && !otaIp) setOtaIp(deviceIp);
-  }, [deviceIp]);
+    if (deviceIp || !build.deviceId) return;
+    let alive = true;
+    void apiJson<{ ip?: string | null; device?: { ip?: string | null } }>(`/api/devices/${encodeURIComponent(build.deviceId)}/desk`)
+      .then((d) => {
+        const ip = String(d?.ip || d?.device?.ip || "").trim();
+        if (alive && ip) setSavedIp(ip);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [deviceIp, build.deviceId]);
+  useEffect(() => {
+    if (knownIp && !otaIp) setOtaIp(knownIp);
+  }, [knownIp]);
   useEffect(() => () => abort.current?.abort(), []);
   // Nouvelle compilation : l'ancien flash n'a plus de sens.
   useEffect(() => {
@@ -420,7 +437,7 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
                 </span>
                 <div class="record-tile-meta">
                   <span class="record-tile-title">{t("common.ota_update")}</span>
-                  <span class="record-tile-hint">{deviceIp ? `IP connue : ${deviceIp}` : t("esphomeBuildPanel.board_already_runs_esphome")}</span>
+                  <span class="record-tile-hint">{knownIp ? t("esphomeBuildPanel.known_ip", { ip: knownIp }) : t("esphomeBuildPanel.board_already_runs_esphome")}</span>
                 </div>
               </div>
               <input

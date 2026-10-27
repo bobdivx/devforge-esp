@@ -153,6 +153,7 @@ class NativeSession {
         friendlyName: info.friendlyName || "",
         model: info.model || "",
         esphomeVersion: info.esphomeVersion || "",
+        compilationTime: info.compilationTime || "",
         mac: info.macAddress || "",
         manufacturer: info.manufacturer || "",
       };

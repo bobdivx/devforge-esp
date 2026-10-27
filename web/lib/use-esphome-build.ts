@@ -211,9 +211,15 @@ export async function runEsphomeOta(
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let last = 0;
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) break;
+    if (done) {
+      // Flux coupé sans verdict : au-delà de 90 % l'appelant attend le redémarrage de la carte
+      // (l'envoi a pu aboutir) ; avant, c'est un échec.
+      if (last >= 90) return;
+      throw new Error(t("useEsphomeBuild.ota_stream_lost"));
+    }
     buffer += decoder.decode(value, { stream: true });
     const chunks = buffer.split("\n\n");
     buffer = chunks.pop() ?? "";
@@ -222,6 +228,7 @@ export async function runEsphomeOta(
       if (!line) continue;
       const event = JSON.parse(line.slice(6)) as { progress?: number; message?: string; error?: boolean; done?: boolean };
       if (event.error) throw new Error(event.message || t("common.ota_failed"));
+      last = Number(event.progress || 0);
       onProgress(Number(event.progress || 0), event.message || "");
       if (event.done) return;
     }

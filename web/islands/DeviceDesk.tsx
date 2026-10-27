@@ -468,7 +468,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
       {msg ? <p class="text-sm text-base-content/70">{msg}</p> : null}
 
       {desk?.esphomeYaml ? (
-        <YamlUpdateBanner device={{ id: desk.id, chip: desk.chip, ip: desk.ip || "", wifiId: desk.wifiId }} yaml={desk.esphomeYaml} onSaved={() => load().catch(() => undefined)} />
+        <YamlUpdateBanner device={{ id: desk.id, chip: desk.chip, ip: desk.ip || native.state.ip || "", wifiId: desk.wifiId }} yaml={desk.esphomeYaml} onSaved={() => load().catch(() => undefined)} />
       ) : null}
 
       {desk && isEsphome && ["live", "donnees", "logs", "reglages"].includes(tab) ? (
