@@ -51,7 +51,11 @@ const INITIAL: BuildState = { jobId: null, status: "idle", progress: 0, logs: []
 /** Texte d'attente : « En attente : une autre compilation est en cours (appareil radar51, depuis 42 s) ». */
 export function waitingText(w: BuildWaiting | null): string {
   if (!w) return "";
-  const who = w.holderDeviceName ? t("useEsphomeBuild.device", { holderDeviceName: w.holderDeviceName }) : t("useEsphomeBuild.another_device");
+  const who = String(w.holderJobId || "").startsWith("prewarm-")
+    ? t("useEsphomeBuild.prewarm_holder")
+    : w.holderDeviceName
+      ? t("useEsphomeBuild.device", { holderDeviceName: w.holderDeviceName })
+      : t("useEsphomeBuild.another_device");
   const since = w.holderSinceSec != null ? t("useEsphomeBuild.since", { p0: w.holderSinceSec < 120 ? `${w.holderSinceSec} s` : `${Math.round(w.holderSinceSec / 60)} min` }) : "";
   return t("useEsphomeBuild.waiting_another_build_running", { who, since });
 }

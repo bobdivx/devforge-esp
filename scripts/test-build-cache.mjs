@@ -209,6 +209,25 @@ await test("Préchauffage : verrou de compilation, cède la place à un job util
   assert.equal(plan.includes("esp32s3:arduino"), false);
 });
 
+await test("Préchauffage lancé juste avant une compilation (création d'appareil) : la compilation démarre quand même", async () => {
+  process.env.FAKE_SLOW_PREWARM = "1";
+  // Course réelle en prod : le préchauffage d'une nouvelle puce démarre, l'utilisateur clique Compiler aussitôt.
+  void c.runPrewarm({ targets: ["esp32c3:esp-idf"] });
+  mkdirSync(join(c.BUILDS_DIR, "dev-2"), { recursive: true });
+  writeFileSync(join(c.BUILDS_DIR, "dev-2", "hang"), "");
+  const user = await c.createCompileJob({ yamlContent: YAML, chip: "esp32", deviceId: "dev-2" });
+  await until(async () => (await job(user.id)).status === "compiling", 8000);
+  assert.equal(JSON.parse(readFileSync(c.LOCK_PATH, "utf8")).jobId, user.id, "le job utilisateur a le verrou");
+  // Et si le préchauffage tient déjà le verrou, le job qui attend l'interrompt.
+  assert.equal(c.isPrewarmOwner({ jobId: "prewarm-esp32-esp-idf" }), true);
+  assert.equal(c.isPrewarmOwner({ jobId: user.id }), false);
+  delete process.env.FAKE_SLOW_PREWARM;
+  await c.cancelCompileJob(user.id);
+  await until(async () => (await job(user.id)).status === "failed");
+  await until(() => c.prewarmStatus().state === "idle", 20000);
+  assert.equal(existsSync(c.LOCK_PATH), false, "verrou rendu");
+});
+
 await test("Estimation à chaud : la durée de référence est la plus courte récente, pas celle d'un build à froid", async () => {
   const now = Date.now();
   const iso = (ms) => new Date(ms).toISOString();

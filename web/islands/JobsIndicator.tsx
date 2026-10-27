@@ -198,7 +198,7 @@ export function JobsIndicator() {
                     <p class="truncate text-xs text-base-content/60" title={job.error || undefined}>
                       {statusLabel(job.status)}
                       {job.status === "compiling" ? ` · ${job.progress} %` : ""}
-                      {job.status === "pending" && job.waiting ? t("jobsIndicator.behind", { p0: job.waiting.holderDeviceName || t("jobsIndicator.another_build") }) : ""}
+                      {job.status === "pending" && job.waiting ? t("jobsIndicator.behind", { p0: String(job.waiting.holderJobId || "").startsWith("prewarm-") ? t("useEsphomeBuild.prewarm_holder") : job.waiting.holderDeviceName || t("jobsIndicator.another_build") }) : ""}
                       {job.status === "failed" && job.error ? ` · ${job.error}` : ""}
                       {!isActiveStatus(job.status) && job.oldVersion ? ` · ${t("activity.old_version")}` : ""}
                     </p>

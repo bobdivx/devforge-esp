@@ -1598,6 +1598,7 @@ export const en = {
     "useCompileOta.building_server": "Building on the server…",
     "useCompileOta.sending_ota": "Sending OTA to {ip}…",
     "useEsphomeBuild.another_device": "another device",
+    "useEsphomeBuild.prewarm_holder": "tool preparation, stopping for you",
     "useEsphomeBuild.build_error": "Build error.",
     "useEsphomeBuild.build_queued": "Build {jobId} queued…",
     "useEsphomeBuild.build_refused": "Build refused.",

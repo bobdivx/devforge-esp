@@ -1600,6 +1600,7 @@ export const fr = {
     "useCompileOta.building_server": "Compilation sur le serveur…",
     "useCompileOta.sending_ota": "Envoi OTA vers {ip}…",
     "useEsphomeBuild.another_device": "autre appareil",
+    "useEsphomeBuild.prewarm_holder": "préparation des outils, qui s’interrompt pour vous",
     "useEsphomeBuild.build_error": "Erreur de compilation.",
     "useEsphomeBuild.build_queued": "Compilation {jobId} en file d’attente…",
     "useEsphomeBuild.build_refused": "Compilation refusée.",

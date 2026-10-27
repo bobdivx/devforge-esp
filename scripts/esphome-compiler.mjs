@@ -509,9 +509,21 @@ function whichSync(bin) {
   return null;
 }
 
+/**
+ * Jobs utilisateur annoncés (dès la création, avant toute écriture en base) et pas encore terminés.
+ * Le préchauffage ne prend jamais le verrou tant qu'il y en a un : sans cela, il pouvait le prendre
+ * entre la création du job et son entrée dans `active`, et la compilation attendait derrière lui.
+ */
+const userDemand = new Set();
+const userWaiting = () => active.size > 0 || userDemand.size > 0;
+export const isPrewarmOwner = (holder) => Boolean(holder && String(holder.jobId || "").startsWith("prewarm-"));
+
 /** Un vrai job arrive : le préchauffage s'arrête tout de suite et rend le verrou. */
 function preemptPrewarm() {
-  if (prewarm.state !== "running" || !prewarm.child) return;
+  if (prewarm.state !== "running") return;
+  // Pas encore lancé (préparation du dossier) : il verra la demande et rendra la main.
+  prewarm.preempted = true;
+  if (!prewarm.child) return;
   prewarm.preempted = true;
   console.log(`⏸️  Préchauffage ${prewarm.target} interrompu : une compilation utilisateur est prioritaire`);
   killTree(prewarm.child, "SIGTERM");
@@ -525,11 +537,11 @@ async function prewarmOne(key) {
     // Jamais devant un job utilisateur : on attend qu'aucun ne soit actif ici, puis le verrou.
     prewarm.state = "waiting";
     prewarm.phase = null;
-    while (active.size > 0) await sleep(5000);
+    while (userWaiting()) await sleep(5000);
     // Un job utilisateur vient peut-être de remplir le cache de cette puce.
     if (markerExists(key) && prewarm.targets[key]?.status !== "forced") return true;
     const lock = await tryAcquireLock(LOCK_PATH, owner);
-    if (!lock.ok || active.size > 0) {
+    if (!lock.ok || userWaiting()) {
       if (lock.ok) await releaseLock(LOCK_PATH, owner);
       await sleep(5000);
       continue;
@@ -548,6 +560,10 @@ async function prewarmOne(key) {
       const tracker = new BuildTracker({ chip: parseTarget(key).chip }, started);
       const nice = whichSync("nice");
       const [cmd, args] = nice ? [nice, ["-n", "19", ESPHOME_BIN, "compile", "config.yaml"]] : [ESPHOME_BIN, ["compile", "config.yaml"]];
+      if (prewarm.preempted || userWaiting()) {
+        prewarm.preempted = true;
+        continue; // une compilation est arrivée pendant la préparation : on rend le verrou
+      }
       const child = spawn(cmd, args, { cwd: dir, detached: true, env: buildEnv() });
       prewarm.child = child;
       const onData = (d) => {
@@ -767,7 +783,10 @@ export async function createCompileJob(options) {
   
   const id = `job-${randomUUID()}`;
   const now = new Date().toISOString();
-  
+  // Annoncé tout de suite (synchrone) : le préchauffage cède la place avant même l'écriture en base.
+  userDemand.add(id);
+  preemptPrewarm();
+
   await db().execute({
     sql: `
       INSERT INTO esphome_compile_jobs
@@ -775,11 +794,11 @@ export async function createCompileJob(options) {
       VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, ?)
     `,
     args: [id, deviceId, userId, yamlContent, chip, now, INSTANCE_ID],
+  }).catch((err) => {
+    userDemand.delete(id);
+    throw err;
   });
-
-  preemptPrewarm();
-  // Premier flash sur une puce inconnue : préchauffage en file (passe après ce job).
-  void prewarmForDevice({ yaml: yamlContent, chip, name: deviceName }).catch(() => undefined);
+  // Pas de préchauffage de la puce ici : ce job remplit lui-même le cache de ses outils.
 
   // Un seul job actif par appareil : relancer annule proprement le précédent.
   if (deviceId) {
@@ -850,6 +869,8 @@ async function compileInBackground(jobId, yamlContent, chip, secretsOptions = {}
       if (ctl.reason) throw new Error(ctl.reason);
       const attempt = await tryAcquireLock(LOCK_PATH, owner);
       if (attempt.ok) break;
+      // Un préchauffage ne fait jamais attendre un utilisateur : il est interrompu (le cache garde l'acquis).
+      if (isPrewarmOwner(attempt.holder)) preemptPrewarm();
       const info = await holderInfo(attempt.holder);
       await db()
         .execute({
@@ -872,6 +893,7 @@ async function compileInBackground(jobId, yamlContent, chip, secretsOptions = {}
     if (refresher) clearInterval(refresher);
     if (await releaseLock(LOCK_PATH, owner).catch(() => false)) console.log(`🔓 Verrou de compilation libéré (${jobId})`);
     active.delete(jobId);
+    userDemand.delete(jobId);
   }
 }
 
@@ -1098,6 +1120,13 @@ async function compile(jobId, yamlContent, chip, secretsOptions = {}, ctl = cont
       throw new Error(`Firmware binary not found: ${error.message}`);
     }
     
+    // Secrets effacés et cache marqué AVANT d'annoncer le succès (l'interface et les tests lisent le statut).
+    await rm(join(buildDir, "secrets.yaml"), { force: true }).catch(() => undefined);
+    await scrubBuildSecrets(buildDir).catch(() => undefined);
+    // Une compilation réussie remplit le cache de sa puce : inutile de la préchauffer ensuite.
+    const builtTarget = targetOfDevice({ yaml: yamlContent, chip });
+    if (builtTarget && !markerExists(builtTarget.key)) await markPrewarmed(builtTarget.key, { by: "build" }).catch(() => undefined);
+
     // Logs nettoyés et sans mots de passe, progression finale (tailles RAM / flash).
     snapshot = tracker.update(logs, Date.now(), "success");
     const completedAt = new Date().toISOString();
@@ -1111,9 +1140,6 @@ async function compile(jobId, yamlContent, chip, secretsOptions = {}, ctl = cont
     });
     
     console.log(`✅ Compilation ${jobId} terminée (${binSize} octets)`);
-    // Une compilation réussie remplit le cache de sa puce : inutile de la préchauffer ensuite.
-    const builtTarget = targetOfDevice({ yaml: yamlContent, chip });
-    if (builtTarget && !markerExists(builtTarget.key)) await markPrewarmed(builtTarget.key, { by: "build" }).catch(() => undefined);
     
   } catch (error) {
     snapshot = tracker.update(logs, Date.now(), "failed");

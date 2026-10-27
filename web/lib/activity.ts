@@ -15,7 +15,7 @@ export interface ServerJob {
   error?: string | null;
   createdAt?: string | null;
   completedAt?: string | null;
-  waiting?: { holderDeviceName?: string | null; holderSinceSec?: number | null } | null;
+  waiting?: { holderJobId?: string | null; holderDeviceName?: string | null; holderSinceSec?: number | null } | null;
   /** Créé avant le démarrage actuel du serveur (ancienne version de l'app). */
   oldVersion?: boolean;
 }
