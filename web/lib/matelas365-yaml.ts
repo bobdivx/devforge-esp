@@ -160,7 +160,9 @@ esphome:
                 id(ble_statut) = p->open.status;
                 const int n = ++id(ble_echecs);
                 // Après 10 échecs d'affilée : 10 min entre deux essais (la radio reste au Wi-Fi).
-                const uint32_t att = n >= 10 ? 600000u : std::min<uint32_t>(60000, 5000u << std::min(n - 1, 4));
+                // Pendant le test « Bluetooth seul » : nouvel essai toutes les 2 s (fenêtre de 60 s).
+                if (id(diag_actif)) id(diag_essais)++;
+                const uint32_t att = id(diag_actif) ? 2000u : n >= 10 ? 600000u : std::min<uint32_t>(60000, 5000u << std::min(n - 1, 4));
                 id(ble_reessai_ms) = (millis() + att) | 1;
                 // Pause : sans adresse, le client ignore les annonces ; la surveillance la redonne à l'échéance.
                 id(matelas).set_address(0);
@@ -169,6 +171,10 @@ esphome:
                 ESP_LOGW("mat365", "Connexion au matelas échouée (%d d'affilée, raison 0x%02x, statut %d, RSSI %d dBm, adresse %s) : nouvel essai dans %u s",
                          n, id(ble_raison), p->open.status, id(ble_rssi), aleatoire ? "random" : "public", (unsigned) (att / 1000));
               } else if (ev == ESP_GATTC_SEARCH_CMPL_EVT) {
+                if (id(diag_actif) && id(diag_ok_ms) == 0) {
+                  id(diag_essais)++;
+                  id(diag_ok_ms) = (millis() - id(diag_debut)) | 1;
+                }
                 id(ble_echecs) = 0;
                 id(ble_reessai_ms) = 0;
                 this->node_state = esp32_ble_tracker::ClientState::ESTABLISHED;
@@ -321,6 +327,28 @@ globals:
   - id: ble_voisin_max
     type: int
     initial_value: "-127"
+  # Test « Bluetooth seul » : Wi-Fi coupé 60 s pour tenter la connexion sans partage de la radio.
+  - id: diag_actif
+    type: bool
+    initial_value: "false"
+  - id: diag_debut
+    type: uint32_t
+    initial_value: "0"
+  - id: diag_ok_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: diag_essais
+    type: int
+    initial_value: "0"
+  - id: diag_annonces
+    type: int
+    initial_value: "0"
+  - id: diag_rssi_min
+    type: int
+    initial_value: "0"
+  - id: diag_rssi_max
+    type: int
+    initial_value: "-127"
   # Mise à jour OTA en cours : aucune reprise de connexion BLE.
   - id: ota_en_cours
     type: bool
@@ -348,6 +376,11 @@ esp32_ble_tracker:
               id(ble_annonces)++;
               if (r < id(ble_rssi_min)) id(ble_rssi_min) = r;
               if (r > id(ble_rssi_max)) id(ble_rssi_max) = r;
+              if (id(diag_actif)) {
+                id(diag_annonces)++;
+                if (r < id(diag_rssi_min)) id(diag_rssi_min) = r;
+                if (r > id(diag_rssi_max)) id(diag_rssi_max) = r;
+              }
             } else if (x.get_rssi() > id(ble_voisin_max) && x.get_rssi() < 0) {
               id(ble_voisin_max) = x.get_rssi();
             }
@@ -391,6 +424,65 @@ ble_client:
 # Scripts
 # ---------------------------------------------------------------------
 script:
+  # Test « Bluetooth seul » : Wi-Fi coupé au plus 60 s, essais de connexion toutes les 2 s, résultat publié
+  # au retour du Wi-Fi (capteur « Résultat du test Bluetooth seul »). Aucune trame envoyée au matelas.
+  - id: mat_test_ble_seul
+    mode: single
+    then:
+      - lambda: |-
+          using CS = esp32_ble_tracker::ClientState;
+          const char *refus = nullptr;
+          if (id(ota_en_cours)) refus = "mise à jour en cours";
+          else if (id(heat_since_l) != 0 || id(heat_since_r) != 0) refus = "chauffe en cours, éteignez d'abord";
+          else if (id(mac_cible) == 0) refus = "aucun matelas détecté";
+          else if (!id(matelas)->enabled) refus = "interrupteur « Connexion BLE » coupé";
+          else if (id(matelas)->state() == CS::ESTABLISHED) refus = "déjà connecté au matelas";
+          if (refus != nullptr) {
+            id(resultat_test_ble).publish_state(std::string("Test non lancé : ") + refus);
+            ESP_LOGW("mat365", "Test Bluetooth seul refusé : %s", refus);
+            return;
+          }
+          id(diag_actif) = true;
+          id(diag_debut) = millis();
+          id(diag_ok_ms) = 0;
+          id(diag_essais) = 0;
+          id(diag_annonces) = 0;
+          id(diag_rssi_min) = 0;
+          id(diag_rssi_max) = -127;
+          id(ble_echecs) = 0;
+          id(ble_reessai_ms) = 0;
+          if (id(matelas)->state() == CS::IDLE) id(matelas)->set_address(id(mac_cible));
+          id(resultat_test_ble).publish_state("Test en cours : Wi-Fi coupé 60 s, la carte revient seule");
+          ESP_LOGW("mat365", "Test Bluetooth seul : Wi-Fi coupé 60 s");
+      - if:
+          condition:
+            lambda: "return id(diag_actif);"
+          then:
+            - delay: 1s
+            - wifi.disable:
+            - wait_until:
+                condition:
+                  lambda: "return id(diag_ok_ms) != 0;"
+                timeout: 60s
+            - wifi.enable:
+            - lambda: |-
+                id(diag_actif) = false;
+                id(ble_echecs) = 0;
+                id(ble_reessai_ms) = 0;
+                char r[220];
+                if (id(diag_ok_ms) != 0) {
+                  snprintf(r, sizeof(r), "Connecté en %u s Wi-Fi coupé (%d essai(s), RSSI %d…%d dBm) : la cohabitation Wi-Fi/Bluetooth bloquait la connexion",
+                           (unsigned) ((id(diag_ok_ms) + 999) / 1000), id(diag_essais), id(diag_rssi_min), id(diag_rssi_max));
+                } else if (id(diag_annonces) > 0) {
+                  snprintf(r, sizeof(r), "Échec même Wi-Fi coupé (%d essais, raison 0x%02x, RSSI %d…%d dBm sur %d annonces) : ce n'est pas le Wi-Fi, "
+                           "c'est la radio (émetteur du matelas ou antenne de la carte)",
+                           id(diag_essais), id(ble_raison) < 0 ? 0 : id(ble_raison), id(diag_rssi_min), id(diag_rssi_max), id(diag_annonces));
+                } else {
+                  snprintf(r, sizeof(r), "Aucune annonce du matelas en 60 s même Wi-Fi coupé (%d essais) : hors tension, hors de portée ou déjà connecté ailleurs",
+                           id(diag_essais));
+                }
+                id(resultat_test_ble).publish_state(r);
+                ESP_LOGW("mat365", "Test Bluetooth seul : %s", r);
   # Publie l'adresse utilisée (capteur « Adresse du matelas », visible dans HA et DevForge)
   - id: mat_publier_adresse
     then:
@@ -581,6 +673,10 @@ interval:
               else if (st != CS::ESTABLISHED)
                 ESP_LOGW("mat365", "Radio matelas : aucune annonce en 60 s (matelas connecté ailleurs, hors tension ou hors de portée)");
             }
+            if (bilan != 0) {
+              id(annonces_matelas).publish_state(id(ble_annonces));
+              if (id(ble_voisin_max) > -127) id(rssi_voisin).publish_state(id(ble_voisin_max));
+            }
             bilan = millis();
             id(ble_annonces) = 0;
             id(ble_rssi_min) = 0;
@@ -591,7 +687,12 @@ interval:
           // Wi-Fi perdu : plus de tentative de connexion BLE (la radio est rendue au Wi-Fi pour qu'il se reconnecte),
           // sauf si un arrêt de chauffe attend la reconnexion (sécurité d'abord). Le scan continue.
           const bool wifi_ok = wifi::global_wifi_component->is_connected();
-          const bool pause_wifi = !wifi_ok && id(off_pending) < 0;
+          const bool pause_wifi = !wifi_ok && id(off_pending) < 0 && !id(diag_actif);
+          // Filet de sécurité : hors test, le Wi-Fi n'est jamais laissé coupé.
+          if (!id(diag_actif) && wifi::global_wifi_component->is_disabled()) {
+            ESP_LOGW("mat365", "Wi-Fi coupé hors test : rallumage");
+            wifi::global_wifi_component->enable();
+          }
           static bool pause_wifi_signalee = false;
           if (pause_wifi != pause_wifi_signalee) {
             pause_wifi_signalee = pause_wifi;
@@ -619,6 +720,7 @@ interval:
           std::string txt;
           const bool vu = id(cible_vue_ms) != 0 && millis() - id(cible_vue_ms) < 15000;
           if (!cl->enabled) txt = "Connexion BLE coupée (interrupteur) : rallumez-la pour connecter le matelas";
+          else if (id(diag_actif) && st != CS::ESTABLISHED) txt = "Test Bluetooth seul en cours (Wi-Fi coupé 60 s)";
           else if (pause_wifi && st != CS::ESTABLISHED) txt = "Wi-Fi perdu : connexion Bluetooth en pause";
           else if (cible == 0) txt = "En attente de détection du matelas";
           else if (st == CS::ESTABLISHED) txt = "Connecté au matelas";
@@ -815,6 +917,21 @@ sensor:
     state_class: measurement
     entity_category: diagnostic
     accuracy_decimals: 0
+  # Repère antenne : un autre appareil fort (> -70 dBm) et le matelas faible = émetteur du matelas en cause.
+  - platform: template
+    id: rssi_voisin
+    name: "Meilleur autre appareil Bluetooth"
+    unit_of_measurement: dBm
+    device_class: signal_strength
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+  - platform: template
+    id: annonces_matelas
+    name: "Annonces du matelas par minute"
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
   - platform: ble_client
     type: rssi
     id: rssi_lien
@@ -851,6 +968,11 @@ text_sensor:
     id: lien_ble
     name: "Lien Bluetooth du matelas"
     icon: mdi:bluetooth-connect
+  - platform: template
+    id: resultat_test_ble
+    name: "Résultat du test Bluetooth seul"
+    icon: mdi:bluetooth-settings
+    entity_category: diagnostic
   - platform: template
     id: erreur_ble
     name: "Erreur Bluetooth"
@@ -1017,6 +1139,14 @@ button:
           ESP_LOGI("mat365", "Matelas oublié : nouvelle recherche");
       - script.execute: mat_publier_adresse
       - script.execute: mat_sauver_flash
+  # Diagnostic : coupe le Wi-Fi 60 s et tente la connexion au matelas sans partage de la radio.
+  # Refusé pendant une chauffe. N'envoie aucune trame au matelas. Wi-Fi rallumé à la fin quoi qu'il arrive.
+  - platform: template
+    name: "Test Bluetooth seul (Wi-Fi coupé 60 s)"
+    icon: mdi:bluetooth-audio
+    entity_category: diagnostic
+    on_press:
+      - script.execute: mat_test_ble_seul
   - platform: template
     name: "Assainissement (5 h)"
     icon: mdi:bacteria-outline

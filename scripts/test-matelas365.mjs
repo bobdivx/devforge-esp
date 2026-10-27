@@ -189,6 +189,10 @@ const roles = Object.fromEntries(
     ["button", "Tout éteindre"],
     ["button", "Assainissement (5 h)"],
     ["button", "Oublier le matelas"],
+    ["button", "Test Bluetooth seul (Wi-Fi coupé 60 s)"],
+    ["text_sensor", "Résultat du test Bluetooth seul"],
+    ["sensor", "Meilleur autre appareil Bluetooth"],
+    ["sensor", "Annonces du matelas par minute"],
   ].map(([d, n]) => [n, blanketRole(ent(d, n))]),
 );
 assert.deepEqual(roles, {
@@ -214,6 +218,10 @@ assert.deepEqual(roles, {
   "Tout éteindre": "off_all",
   "Assainissement (5 h)": "sanitize",
   "Oublier le matelas": "forget",
+  "Test Bluetooth seul (Wi-Fi coupé 60 s)": "ble_test",
+  "Résultat du test Bluetooth seul": "ble_test_result",
+  "Meilleur autre appareil Bluetooth": "other",
+  "Annonces du matelas par minute": "other",
 });
 assert.equal(blanketMismatch(3, 2, true), true, "écart consigne / réel");
 assert.equal(blanketMismatch(3, 3, true), false);
@@ -235,7 +243,17 @@ assert.ok(!planDevice([ent("switch", "Relais")], ["gpio"]).sections.some((s) => 
   assert.match(yy, /Signal faible \(" \+ to_string\(id\(ble_rssi\)\) \+ " dBm\), trop juste pour se connecter : placez la carte "\n\s+"près du boîtier de commande du matelas/);
   assert.match(yy, /meilleur autre appareil %d dBm/, "repère antenne : meilleur autre appareil");
   assert.match(veille, /n >= 10 \? 600000u :/, "après 10 échecs : 10 min entre deux essais");
-  assert.match(yy, /const bool pause_wifi = !wifi_ok && id\(off_pending\) < 0;/, "Wi-Fi perdu : BLE en pause sauf arrêt en attente");
+  // Test « Bluetooth seul » : Wi-Fi coupé au plus 60 s puis toujours rallumé, refusé pendant une chauffe, rien envoyé.
+  const testBle = yy.match(/- id: mat_test_ble_seul[\s\S]*?\n  # Publie l'adresse/)?.[0] || "";
+  assert.ok(testBle, "script test Bluetooth seul");
+  assert.match(testBle, /heat_since_l\) != 0 \|\| id\(heat_since_r\) != 0\) refus = "chauffe en cours/);
+  assert.match(testBle, /- wifi\.disable:\n\s+- wait_until:[\s\S]*?timeout: 60s\n\s+- wifi\.enable:/);
+  assert.ok(!/ble_write|mat_heat|mat_write|mat_off|script\.execute/.test(testBle), "le test n'envoie rien au matelas");
+  assert.match(yy, /!id\(diag_actif\) && wifi::global_wifi_component->is_disabled\(\)/, "filet : Wi-Fi rallumé hors test");
+  assert.match(yy, /name: "Test Bluetooth seul \(Wi-Fi coupé 60 s\)"/);
+  assert.match(yy, /name: "Résultat du test Bluetooth seul"/);
+  assert.match(yy, /name: "Meilleur autre appareil Bluetooth"/);
+  assert.match(yy, /const bool pause_wifi = !wifi_ok && id\(off_pending\) < 0 && !id\(diag_actif\);/, "Wi-Fi perdu : BLE en pause sauf arrêt en attente");
   assert.match(yy, /st == CS::IDLE && !attente && !pause_wifi\)/);
   assert.match(yy, /get_remote_addr_type\(\) == BLE_ADDR_TYPE_RANDOM/, "type d'adresse dans le journal d'échec");
   assert.match(yy, /interval: 320ms\n\s+window: 320ms\n\s+connection_scan_window: 30ms/, "paramètres de scan documentés ESPHome 2026.10");

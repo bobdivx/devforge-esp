@@ -285,6 +285,9 @@ function BlanketView({ entities, extra = [], state, command }: { entities: Nativ
   const offAll = pick("off_all");
   const sanitize = pick("sanitize");
   const forget = pick("forget");
+  const bleTest = pick("ble_test");
+  const bleTestResult = pick("ble_test_result");
+  const bleTestText = String(val(bleTestResult) ?? "").trim();
   const typeEntity = all.find((x) => /\b(type de nappe|mattress type|type)\b/i.test(x.name) && x.domain === "text_sensor");
   const single = /\b(1 zone|single)\b/i.test(String(val(typeEntity) ?? ""));
   const double = /\b(2 zones|double)\b/i.test(String(val(typeEntity) ?? ""));
@@ -334,6 +337,11 @@ function BlanketView({ entities, extra = [], state, command }: { entities: Nativ
         <StatusCell label={t("deviceTemplates.blanket_signal")} value={radio.rssi != null ? `${radio.rssi} dBm` : "—"} tone={radio.rssi == null ? "idle" : radio.weak ? "warn" : "ok"} testid="blanket-rssi" />
         <StatusCell label={t("deviceTemplates.blanket_error")} value={inError ? t("deviceTemplates.blanket_error_code", { code: code ?? "?" }) : t("deviceTemplates.blanket_error_none")} tone={inError ? "bad" : "ok"} testid="blanket-error" />
         <StatusCell label={t("deviceTemplates.blanket_safety")} value={safetyText || "—"} tone={cut ? "bad" : pending ? "warn" : safetyText ? "ok" : "idle"} testid="blanket-safety" />
+        {bleTestText && bleTestText !== "unknown" ? (
+          <p class="text-sm min-[420px]:col-span-2 lg:col-span-3" data-testid="blanket-ble-test-result">
+            {t("deviceTemplates.blanket_ble_test_result", { text: bleTestText })}
+          </p>
+        ) : null}
         {!link && connected ? (
           <div class="flex min-w-0 flex-col gap-2 rounded-xl border border-warning/40 p-3 min-[420px]:col-span-2 lg:col-span-3" data-testid="blanket-link-help">
             {linkOff ? <p class="text-sm font-semibold">{t("deviceTemplates.blanket_link_off")}</p> : null}
@@ -348,6 +356,14 @@ function BlanketView({ entities, extra = [], state, command }: { entities: Nativ
               </p>
             ) : null}
             <p class="text-sm text-base-content/75">{t("deviceTemplates.blanket_one_client")}</p>
+            {bleTest ? (
+              <div class="flex min-w-0 flex-col gap-1" data-testid="blanket-ble-test">
+                <button type="button" class="btn btn-outline min-h-11 w-full rounded-2xl sm:w-fit" disabled={actions.busy} data-entity={bleTest.objectId} onClick={() => void actions.run(bleTest.key)}>
+                  {t("deviceTemplates.blanket_ble_test")}
+                </button>
+                <p class="text-xs text-base-content/65">{t("deviceTemplates.blanket_ble_test_hint")}</p>
+              </div>
+            ) : null}
             {linkOff && bleLink ? (
               <button type="button" class="btn btn-primary min-h-11 w-full rounded-2xl sm:w-fit" disabled={actions.busy} data-testid="blanket-link-on" onClick={() => void actions.run(bleLink.key, true)}>
                 {t("deviceTemplates.blanket_link_on")}

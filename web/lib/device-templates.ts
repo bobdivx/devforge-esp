@@ -86,6 +86,8 @@ export type BlanketRole =
   | "link_state"
   | "rssi"
   | "ble_error"
+  | "ble_test"
+  | "ble_test_result"
   | "other";
 
 export function blanketRole(e: TemplateEntity): BlanketRole {
@@ -112,6 +114,7 @@ export function blanketRole(e: TemplateEntity): BlanketRole {
       if (/\b(connecte|connected|connection|connexion)\b/.test(s)) return "connected";
       return "other";
     case "text_sensor":
+      if (/\b(test bluetooth seul|bluetooth only test)\b/.test(s)) return "ble_test_result";
       if (/\b(erreur bluetooth|bluetooth error)\b/.test(s)) return "ble_error";
       if (/\b(lien|link)\b/.test(s)) return "link_state";
       if (/\b(securite|safety)\b/.test(s)) return "safety";
@@ -119,6 +122,7 @@ export function blanketRole(e: TemplateEntity): BlanketRole {
       if (/\b(detection|discovery)\b/.test(s)) return "detection";
       return "other";
     case "button":
+      if (/\b(test bluetooth seul|bluetooth only test)\b/.test(s)) return "ble_test";
       if (/\b(eteindre|turn off|all off|off)\b/.test(s)) return "off_all";
       if (/\b(assainissement|sanitize|sanitise)\b/.test(s)) return "sanitize";
       if (/\b(oublier|forget)\b/.test(s)) return "forget";
