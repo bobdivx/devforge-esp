@@ -1,7 +1,8 @@
 /** @jsxImportSource preact */
 /**
  * Étape « matériel » du modèle Matelas chauffant 365 (BLE) : pas de câblage, seulement la puce
- * (ESP32 / C3 / S3, Bluetooth requis) et l'adresse BLE du matelas, avec l'aide pour la trouver.
+ * (ESP32 / C3 / S3, Bluetooth requis). L'adresse BLE du matelas est détectée par la carte ;
+ * la saisir reste possible (option avancée), elle prime alors sur la détection.
  */
 import { Bluetooth, ShieldAlert } from "lucide-preact";
 import {
@@ -52,44 +53,73 @@ export function Matelas365Setup({
         <p class="text-xs text-base-content/60">{t("matelas365.chip_hint")}</p>
       </fieldset>
 
-      <label class="flex flex-col gap-1.5 text-sm">
-        <span class="font-medium">{t("matelas365.mac_label")}</span>
-        <input
-          class={`input input-bordered min-h-12 w-full rounded-2xl font-mono uppercase ${macError ? "input-error" : ""}`}
-          type="text"
-          inputMode="text"
-          autoComplete="off"
-          spellcheck={false}
-          placeholder="AA:BB:CC:DD:EE:FF"
-          value={mac}
-          aria-invalid={Boolean(macError)}
-          onInput={(e) => onMac((e.currentTarget as HTMLInputElement).value)}
-          data-testid="matelas365-mac"
+      <div
+        class="flex gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-4 text-sm"
+        data-testid="matelas365-auto"
+      >
+        <Bluetooth
+          class="mt-0.5 h-5 w-5 shrink-0 text-primary"
+          aria-hidden="true"
         />
-        <span
-          class={`text-xs ${macError ? "text-error" : "text-base-content/60"}`}
-        >
-          {macError || t("matelas365.mac_hint")}
-        </span>
-      </label>
+        <div class="flex flex-col gap-1.5">
+          <p class="font-semibold">{t("matelas365.auto_title")}</p>
+          <p class="text-base-content/75">{t("matelas365.auto_detail")}</p>
+          <ul class="list-disc space-y-1 pl-5 text-base-content/75">
+            <li>{t("matelas365.auto_1")}</li>
+            <li>{t("matelas365.auto_2")}</li>
+            <li>{t("matelas365.auto_3")}</li>
+          </ul>
+        </div>
+      </div>
 
       <details
         class="rounded-2xl border border-base-300 p-4"
-        open={!mac.trim()}
+        open={Boolean(mac.trim())}
+        data-testid="matelas365-manual"
       >
-        <summary class="flex cursor-pointer items-center gap-2 text-sm font-semibold">
-          <Bluetooth size={16} aria-hidden="true" />{" "}
-          {t("matelas365.find_mac_title")}
+        <summary class="cursor-pointer text-sm font-semibold">
+          {t("matelas365.manual_title")}
         </summary>
-        <ol class="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-base-content/75">
-          <li>{t("matelas365.find_mac_1")}</li>
-          <li>{t("matelas365.find_mac_2")}</li>
-          <li>
-            {t("matelas365.find_mac_3")}{" "}
-            <code class="break-all rounded bg-base-200 px-1">{LOG_LINE}</code>
-          </li>
-          <li>{t("matelas365.find_mac_4")}</li>
-        </ol>
+        <div class="mt-3 flex flex-col gap-4">
+          <label class="flex flex-col gap-1.5 text-sm">
+            <span class="font-medium">{t("matelas365.mac_label")}</span>
+            <input
+              class={`input input-bordered min-h-12 w-full rounded-2xl font-mono uppercase ${macError ? "input-error" : ""}`}
+              type="text"
+              inputMode="text"
+              autoComplete="off"
+              spellcheck={false}
+              placeholder="AA:BB:CC:DD:EE:FF"
+              value={mac}
+              aria-invalid={Boolean(macError)}
+              onInput={(e) =>
+                onMac((e.currentTarget as HTMLInputElement).value)
+              }
+              data-testid="matelas365-mac"
+            />
+            <span
+              class={`text-xs ${macError ? "text-error" : "text-base-content/60"}`}
+            >
+              {macError || t("matelas365.mac_hint")}
+            </span>
+          </label>
+          <div class="flex flex-col gap-2">
+            <p class="text-sm font-semibold">
+              {t("matelas365.find_mac_title")}
+            </p>
+            <ol class="list-decimal space-y-1.5 pl-5 text-sm text-base-content/75">
+              <li>{t("matelas365.find_mac_1")}</li>
+              <li>{t("matelas365.find_mac_2")}</li>
+              <li>
+                {t("matelas365.find_mac_3")}{" "}
+                <code class="break-all rounded bg-base-200 px-1">
+                  {LOG_LINE}
+                </code>
+              </li>
+              <li>{t("matelas365.find_mac_4")}</li>
+            </ol>
+          </div>
+        </div>
       </details>
 
       <div

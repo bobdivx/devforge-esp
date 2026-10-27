@@ -79,6 +79,19 @@ assert.match(y, /Sécurité : chauffe au-delà de la durée prévue/);
 assert.equal((y.match(/restore_mode: DISABLED/g) || []).length, 2, "un redémarrage de l'ESP n'envoie rien au matelas");
 assert.equal((y.match(/initial_value: 1$/gm) || []).length, 4, "niveau 1 et 1 h par défaut");
 assert.match(y, /Matelas en erreur \(code %d\)/, "erreur matelas → arrêt (comme l'app)");
+// Détection automatique de l'adresse (aucun octet de protocole ajouté)
+assert.match(y, /- id: mac_memorisee\n    type: uint64_t\n    restore_value: true/, "adresse mémorisée en flash");
+assert.match(y, /if \(x\.get_name\(\) != "iBlanket"\)/, "connexion auto seulement vers un nom exactement « iBlanket »");
+assert.match(y, /c\.size\(\) == 1\) \{\n\s+id\(mac_memorisee\) = c\[0\];\n\s+id\(matelas\)\.set_address\(c\[0\]\);/, "un seul matelas vu → retenu");
+assert.match(y, /Plusieurs matelas « iBlanket » vus/, "plusieurs vus → aucune connexion, signalé");
+assert.match(y, /if \(id\(matelas\)\.get_address\(\) != 0\) \{\n\s+id\(mac_manuelle\) = true;/, "adresse saisie : elle prime");
+assert.match(y, /name: "Adresse du matelas"/);
+assert.match(y, /name: "Détection du matelas"/);
+assert.match(y, /name: "Oublier le matelas"/);
+assert.match(y, /Éteignez la chauffe avant d'oublier le matelas/, "oubli refusé pendant une chauffe");
+assert.match(y, /global_preferences->sync\(\)/, "écrit en flash tout de suite");
+assert.equal((y.match(/ble_client\.ble_write:/g) || []).length, 1, "une seule écriture BLE (mat_write, trames connues)");
+assert.equal((y.match(/mat365::frame\(/g) || []).length, 2, "trames construites uniquement par mat_write");
 
 // Portail captif : pas de secret Wi-Fi
 const portal = gen({ wifiMode: "portal" });
@@ -123,11 +136,14 @@ const entities = [
   ent("binary_sensor", "Matelas connecté", { deviceClass: "connectivity" }),
   ent("switch", "Connexion BLE", { category: "config" }),
   ent("sensor", "Code erreur", { category: "diagnostic" }),
+  ent("text_sensor", "Adresse du matelas"),
+  ent("text_sensor", "Détection du matelas"),
+  ent("button", "Oublier le matelas"),
 ];
 const plan = planDevice(entities, ["ble_client", "template", "switch", "number"]);
 assert.equal(plan.sections[0].template.id, "heated_blanket");
 assert.equal(plan.sections[0].template.view, "blanket");
-assert.equal(plan.sections[0].entities.length, 9, "chauffe, niveaux, durées, commandes et connexion");
+assert.equal(plan.sections[0].entities.length, 12, "chauffe, niveaux, durées, commandes, connexion, adresse et détection");
 assert.deepEqual(plan.health.map((e) => e.name).sort(), ["Code erreur", "Connexion BLE"]);
 assert.equal(blanketZone(entities[0]), "left");
 assert.equal(blanketZone(entities[1]), "right");

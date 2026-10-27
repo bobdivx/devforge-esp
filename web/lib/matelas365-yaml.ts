@@ -27,7 +27,10 @@ export const MATELAS365_CHIPS: {
 export const MATELAS365_NAME = "matelas365";
 /** Fichier inclus via `esphome: includes:` (livré avec l'app, dossier components/_includes). */
 export const MATELAS365_INCLUDE = "matelas365.h";
-/** Adresse factice : la carte démarre, scanne et journalise « Matelas365 trouvé : XX:… ». */
+/**
+ * Adresse « vide » : détection automatique. La carte scanne, prend le seul appareil nommé exactement
+ * « iBlanket », le mémorise en flash et s'y connecte (plusieurs vus → aucune connexion, signalé).
+ */
 export const MATELAS365_PLACEHOLDER_MAC = "00:00:00:00:00:00";
 
 /** Adresse BLE normalisée (XX:XX:XX:XX:XX:XX, majuscules) ou null si invalide. Vide → null. */
@@ -45,7 +48,7 @@ export interface Matelas365Input {
   /** Nom ESPHome (déjà normalisé par esphomeName). */
   esphomeName: string;
   chip?: Matelas365Chip;
-  /** Adresse BLE du matelas ; vide → adresse factice (scan dans les logs). */
+  /** Adresse BLE du matelas ; vide → détection automatique (mémorisée en flash). Donnée → prime. */
   mac?: string;
   wifiMode?: "secret" | "portal";
 }
@@ -107,8 +110,10 @@ export function generateMatelas365Yaml(input: Matelas365Input): string {
       "# Les !secret sont fournis par le serveur au moment de la compilation (jamais stockés ici).",
       "# Protocole NON TESTÉ sur le vrai matelas : premier essai niveau bas, 1 h, en présence.",
       "#",
-      "# Adresse du matelas (mac_matelas) : laissez 00:00:00:00:00:00, flashez, ouvrez les logs :",
-      "# la carte scanne le Bluetooth et affiche « Matelas365 trouvé : XX:XX:… (nom 'iBlanket') ».",
+      "# Adresse du matelas (mac_matelas) : 00:00:00:00:00:00 = détection automatique. La carte scanne,",
+      "# prend le SEUL appareil nommé exactement « iBlanket », le mémorise en flash (survit au redémarrage)",
+      "# et s'y connecte. Plusieurs vus : aucune connexion, signalé dans « Détection du matelas ».",
+      "# Bouton « Oublier le matelas » pour en changer. Une adresse saisie ici prime sur la détection.",
       "# Fermez l'app Android : le matelas n'accepte qu'une connexion BLE à la fois.",
     ].join("\n"),
   )
@@ -123,7 +128,7 @@ export function generateMatelas365Yaml(input: Matelas365Input): string {
 const BODY = `@@HEADER@@
 
 substitutions:
-  mac_matelas: "@@MAC@@"   # adresse BLE du matelas (voir les logs)
+  mac_matelas: "@@MAC@@"   # 00:00:00:00:00:00 = détection automatique ; sinon adresse imposée
   svc_uuid: "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"   # Nordic UART Service
   rx_uuid: "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"    # écriture (ESP -> matelas)
   tx_uuid: "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"    # notifications (matelas -> ESP)
@@ -137,6 +142,21 @@ esphome:
   friendly_name: @@FRIENDLY@@
   includes:
     - matelas365.h
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          // Adresse donnée dans le YAML : elle prime. Sinon, celle mémorisée en flash, sinon recherche.
+          if (id(matelas).get_address() != 0) {
+            id(mac_manuelle) = true;
+            id(etat_detection).publish_state("Adresse saisie (manuelle)");
+          } else if (id(mac_memorisee) != 0) {
+            id(matelas).set_address(id(mac_memorisee));
+            id(etat_detection).publish_state("Matelas mémorisé");
+          } else {
+            id(etat_detection).publish_state("Recherche d'un matelas « iBlanket »…");
+          }
+      - script.execute: mat_publier_adresse
 
 esp32:
   board: @@BOARD@@
@@ -186,6 +206,22 @@ globals:
   - id: sans_ha_min
     type: int
     initial_value: "0"
+  # Détection automatique : adresse retenue, mémorisée en flash (0 = aucune)
+  - id: mac_memorisee
+    type: uint64_t
+    restore_value: true
+    initial_value: "0"
+  - id: mac_manuelle          # vrai si mac_matelas est donnée dans le YAML
+    type: bool
+    initial_value: "false"
+  - id: candidats             # adresses distinctes nommées exactement « iBlanket »
+    type: std::vector<uint64_t>
+  - id: premier_vu_ms         # premier « iBlanket » vu (0 = aucun) : 20 s d'écoute avant de choisir
+    type: uint32_t
+    initial_value: "0"
+  - id: candidats_signales
+    type: int
+    initial_value: "0"
 
 esp32_ble_tracker:
   scan_parameters:
@@ -193,11 +229,20 @@ esp32_ble_tracker:
   on_ble_advertise:
     - then:
         - lambda: |-
-            if (x.get_name().find("iBlanket") != std::string::npos) {
-              char addr[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
-              ESP_LOGI("mat365", "Matelas365 trouvé : %s (nom '%s', RSSI %d) -> mac_matelas",
-                       x.address_str_to(addr), x.get_name().c_str(), x.get_rssi());
+            if (x.get_name().find("iBlanket") == std::string::npos) return;
+            char addr[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
+            x.address_str_to(addr);
+            // Connexion automatique uniquement vers un nom EXACTEMENT « iBlanket ».
+            if (x.get_name() != "iBlanket") {
+              ESP_LOGD("mat365", "Ignoré : %s (nom '%s' différent de 'iBlanket')", addr, x.get_name().c_str());
+              return;
             }
+            ESP_LOGI("mat365", "Matelas365 trouvé : %s (nom '%s', RSSI %d)", addr, x.get_name().c_str(), x.get_rssi());
+            if (id(mac_manuelle) || id(mac_memorisee) != 0) return;
+            uint64_t a = x.address_uint64();
+            auto &c = id(candidats);
+            if (std::find(c.begin(), c.end(), a) == c.end() && c.size() < 8) c.push_back(a);
+            if (id(premier_vu_ms) == 0) id(premier_vu_ms) = millis() | 1;
 
 ble_client:
   - id: matelas
@@ -218,6 +263,25 @@ ble_client:
 # Scripts
 # ---------------------------------------------------------------------
 script:
+  # Publie l'adresse utilisée (capteur « Adresse du matelas », visible dans HA et DevForge)
+  - id: mat_publier_adresse
+    then:
+      - lambda: |-
+          uint64_t a = id(matelas).get_address();
+          if (a == 0) { id(adresse_matelas).publish_state("aucune"); return; }
+          char buf[18];
+          snprintf(buf, sizeof(buf), "%02X:%02X:%02X:%02X:%02X:%02X",
+                   (unsigned) ((a >> 40) & 0xFF), (unsigned) ((a >> 32) & 0xFF), (unsigned) ((a >> 24) & 0xFF),
+                   (unsigned) ((a >> 16) & 0xFF), (unsigned) ((a >> 8) & 0xFF), (unsigned) (a & 0xFF));
+          id(adresse_matelas).publish_state(buf);
+
+  # Écrit tout de suite l'adresse mémorisée en flash (après l'enregistrement du global)
+  - id: mat_sauver_flash
+    mode: restart
+    then:
+      - delay: 2s
+      - lambda: "global_preferences->sync();"
+
   # Écrit UNE trame (file d'attente => écritures séquentielles comme l'app)
   - id: mat_write
     mode: queued
@@ -336,6 +400,26 @@ script:
 #  - matelas hors de portée : l'arrêt part dès la reconnexion (off_pending)
 # ---------------------------------------------------------------------
 interval:
+  # Détection automatique : après 20 s d'écoute, un seul « iBlanket » → retenu ; plusieurs → rien.
+  - interval: 5s
+    then:
+      - lambda: |-
+          if (id(mac_manuelle) || id(mac_memorisee) != 0 || id(premier_vu_ms) == 0) return;
+          if (millis() - id(premier_vu_ms) < 20000) return;
+          auto &c = id(candidats);
+          if (c.size() == 1) {
+            id(mac_memorisee) = c[0];
+            id(matelas).set_address(c[0]);
+            id(etat_detection).publish_state("Matelas détecté et mémorisé");
+            id(mat_publier_adresse).execute();
+            id(mat_sauver_flash).execute();
+            ESP_LOGI("mat365", "Matelas retenu et mémorisé : connexion automatique");
+          } else if ((int) c.size() != id(candidats_signales)) {
+            id(candidats_signales) = c.size();
+            ESP_LOGW("mat365", "%u matelas « iBlanket » vus : aucune connexion (saisissez l'adresse dans DevForge)", (unsigned) c.size());
+            id(etat_detection).publish_state("Plusieurs matelas « iBlanket » vus (" + to_string(c.size()) +
+                                             ") : aucune connexion, saisissez l'adresse");
+          }
   - interval: 60s
     then:
       - if:
@@ -452,6 +536,14 @@ sensor:
     accuracy_decimals: 0
 
 text_sensor:
+  - platform: template
+    id: adresse_matelas
+    name: "Adresse du matelas"
+    icon: mdi:bluetooth
+  - platform: template
+    id: etat_detection
+    name: "Détection du matelas"
+    icon: mdi:bluetooth-settings
   - platform: template
     id: type_matelas
     name: "Type de nappe"
@@ -575,6 +667,32 @@ switch:
     restore_mode: ALWAYS_ON
 
 button:
+  # Oublie l'adresse mémorisée et relance la détection (pas pendant une chauffe : l'ESP perdrait la main)
+  - platform: template
+    name: "Oublier le matelas"
+    icon: mdi:link-off
+    on_press:
+      - lambda: |-
+          if (id(mac_manuelle)) {
+            ESP_LOGW("mat365", "Adresse fixée dans le YAML (mac_matelas) : changez-la dans DevForge");
+            id(etat_detection).publish_state("Adresse saisie (manuelle) : à changer dans DevForge");
+            return;
+          }
+          if (id(heat_since_l) != 0 || id(heat_since_r) != 0) {
+            ESP_LOGW("mat365", "Chauffe en cours : éteignez avant d'oublier le matelas");
+            id(etat_detection).publish_state("Éteignez la chauffe avant d'oublier le matelas");
+            return;
+          }
+          id(mac_memorisee) = 0;
+          id(candidats).clear();
+          id(premier_vu_ms) = 0;
+          id(candidats_signales) = 0;
+          id(matelas).disconnect();
+          id(matelas).set_address(0);
+          id(etat_detection).publish_state("Recherche d'un matelas « iBlanket »…");
+          ESP_LOGI("mat365", "Matelas oublié : nouvelle recherche");
+      - script.execute: mat_publier_adresse
+      - script.execute: mat_sauver_flash
   - platform: template
     name: "Assainissement (5 h)"
     icon: mdi:bacteria-outline

@@ -81,7 +81,7 @@ export const TEMPLATES: DeviceTemplate[] = [
     view: "blanket",
     platforms: ["ble_client"],
     requiresPlatform: true,
-    match: (e) => ["switch", "number", "button", "sensor", "binary_sensor"].includes(e.domain) && BLANKET_WORDS.test(text(e)),
+    match: (e) => ["switch", "number", "button", "sensor", "binary_sensor", "text_sensor"].includes(e.domain) && BLANKET_WORDS.test(text(e)),
     chart: (e) => isSensor(e) && /\b(niveau actuel|current level|duree|duration)\b/.test(text(e)) && !/consigne|setpoint/.test(text(e)),
   },
   {
