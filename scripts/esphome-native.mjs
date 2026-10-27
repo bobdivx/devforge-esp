@@ -93,6 +93,15 @@ export async function hasEsphomeSecrets(deviceId) {
   }
 }
 
+/** Redirection de test (base jetable) : « hôte:port » ou « ip=hôte:port;… » choisie selon l'IP de l'appareil. */
+function nativeTestAddr(raw, ip) {
+  if (!raw) return null;
+  const v = String(raw);
+  if (!v.includes("=")) return v.split(":");
+  const hit = v.split(";").map((x) => x.split("=")).find(([k]) => k === ip);
+  return hit ? hit[1].split(":") : null;
+}
+
 class NativeSession {
   constructor(deviceId, ip, port, encryptionKey, factory) {
     this.deviceId = deviceId;
@@ -107,8 +116,9 @@ class NativeSession {
     this.logs = [];
     this.subscribers = new Set();
     this.idleTimer = null;
-    // Tests et captures sur base jetable : DFESP_NATIVE_TEST_ADDR=127.0.0.1:port redirige vers une fausse carte.
-    const testAddr = process.env.DFESP_NATIVE_TEST_ADDR ? String(process.env.DFESP_NATIVE_TEST_ADDR).split(":") : null;
+    // Tests et captures sur base jetable : DFESP_NATIVE_TEST_ADDR=127.0.0.1:port redirige vers une fausse carte
+    // (ou « ip=127.0.0.1:port;ip2=… » : une fausse carte par adresse d'appareil).
+    const testAddr = nativeTestAddr(process.env.DFESP_NATIVE_TEST_ADDR, ip);
     this.client = (factory || ((o) => new Client(o)))({
       host: testAddr ? testAddr[0] : ip,
       port: testAddr ? Number(testAddr[1]) : port,

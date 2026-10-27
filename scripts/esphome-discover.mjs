@@ -14,7 +14,10 @@ import os from "node:os";
 import { privateIpv4 } from "./device-native.mjs";
 
 const MAX_SUBNETS = 4;
-const CACHE_MS = 30 * 1000; // échec mis en cache 30 s (une réussite est enregistrée sur l’appareil)
+// Échec mis en cache 8 s seulement : juste après un flash, la carte démarre et rejoint le Wi‑Fi
+// pendant que l'assistant attend ; un cache plus long faisait rater la carte (une réussite est
+// enregistrée sur l’appareil).
+const CACHE_MS = 8 * 1000;
 const recent = new Map(); // nom → { at, ip }
 
 /** Lit le nom ESPHome dans une trame de réponse (Noise : 0x01, ou texte clair : 0x00). */
@@ -118,6 +121,20 @@ export async function discoverEsphomeDevice(name, { knownIps = [], env = process
   const result = { ip, subnets, found };
   recent.set(key, { at: Date.now(), result });
   return result;
+}
+
+/**
+ * Vérifie une IP donnée (vue dans la box, saisie par l'utilisateur) : port 6053 puis « hello »
+ * natif. Aucune clé n'est envoyée. Renvoie { ok, code, name } :
+ * ok (même nom) · other (autre carte) · closed (6053 fermé ou injoignable) · noname (réponse sans nom).
+ */
+export async function identifyEsphomeAt(ip, name, { hello = nativeHello, probePort = probeOpen } = {}) {
+  const open = await probePort(ip, 6053, 2500);
+  if (!open) return { ok: false, code: "closed", name: "" };
+  const reply = await hello(ip, { timeoutMs: 3000 });
+  if (!reply || !reply.name) return { ok: false, code: "noname", name: "", encrypted: reply ? reply.encrypted : null };
+  if (!sameEsphomeName(reply.name, name)) return { ok: false, code: "other", name: reply.name };
+  return { ok: true, code: "ok", name: reply.name };
 }
 
 export function forgetDiscovery(name) {

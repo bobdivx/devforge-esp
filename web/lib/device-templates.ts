@@ -63,7 +63,72 @@ const isSensor = (e: TemplateEntity) => e.domain === "sensor";
 const RADAR_PLATFORMS = ["ld2450", "ld2451", "ld2410", "ld2412", "ld2420", "at581x", "seeed_mr24hpc1", "seeed_mr60bha2"];
 
 /** Matelas chauffant (pont BLE matelas365) : chauffe, niveaux, durées par zone, commandes. */
-const BLANKET_WORDS = /\b(chauffe|niveau|duree|matelas|assainissement|eteindre|heat|heating|level|duration|blanket|mattress|sanitize|sanitise|turn off)\b/;
+const BLANKET_WORDS = /\b(chauffe|niveau|duree|matelas|assainissement|eteindre|securite|coupure|heat|heating|level|duration|blanket|mattress|sanitize|sanitise|turn off|safety|cut ?off)\b/;
+
+/** Rôle d'une entité du matelas dans la page « Matelas chauffant » (noms FR ou EN, anciens firmwares compris). */
+export type BlanketRole =
+  | "heat"
+  | "level_set"
+  | "duration_set"
+  | "level_real"
+  | "duration_real"
+  | "safety_timer"
+  | "connected"
+  | "error_flag"
+  | "error_code"
+  | "address"
+  | "detection"
+  | "safety"
+  | "off_all"
+  | "sanitize"
+  | "forget"
+  | "ble_link"
+  | "other";
+
+export function blanketRole(e: TemplateEntity): BlanketRole {
+  const s = text(e);
+  const set = /\b(consigne|setpoint|target)\b/.test(s);
+  switch (e.domain) {
+    case "switch":
+      if (/\b(connexion ble|ble connection|ble link)\b/.test(s)) return "ble_link";
+      return /\b(chauffe|heat|heating)\b/.test(s) ? "heat" : "other";
+    case "number":
+      if (/\b(niveau|level)\b/.test(s)) return "level_set";
+      if (/\b(duree|duration)\b/.test(s)) return "duration_set";
+      return "other";
+    case "sensor":
+      if (/\b(code erreur|error code)\b/.test(s)) return "error_code";
+      if (/\b(coupure|cut ?off|safety)\b/.test(s)) return "safety_timer";
+      if (/\b(octet|byte|signal|rssi)\b/.test(s)) return "other";
+      if (!set && /\b(niveau actuel|current level|actual level|niveau reel|real level)\b/.test(s)) return "level_real";
+      if (!set && /\b(duree|duration)\b/.test(s)) return "duration_real";
+      return "other";
+    case "binary_sensor":
+      if (/\b(erreur|error|fault)\b/.test(s)) return "error_flag";
+      if (/\b(connecte|connected|connection|connexion)\b/.test(s)) return "connected";
+      return "other";
+    case "text_sensor":
+      if (/\b(securite|safety)\b/.test(s)) return "safety";
+      if (/\b(adresse|address)\b/.test(s) && !/\b(ip)\b/.test(s)) return "address";
+      if (/\b(detection|discovery)\b/.test(s)) return "detection";
+      return "other";
+    case "button":
+      if (/\b(eteindre|turn off|all off|off)\b/.test(s)) return "off_all";
+      if (/\b(assainissement|sanitize|sanitise)\b/.test(s)) return "sanitize";
+      if (/\b(oublier|forget)\b/.test(s)) return "forget";
+      return "other";
+    default:
+      return "other";
+  }
+}
+
+/**
+ * Consigne ≠ état réel du matelas ? Seulement quand les deux sont connus et que la zone chauffe
+ * (éteinte, le matelas peut garder son dernier niveau : pas d'écart à signaler).
+ */
+export function blanketMismatch(set: unknown, real: unknown, heating: boolean): boolean {
+  return heating && typeof set === "number" && typeof real === "number" && Number.isFinite(set) && Number.isFinite(real) && Math.round(set) !== Math.round(real);
+}
 
 /** Zone d'une entité du matelas : gauche (ou zone unique), droite, sinon commandes générales. */
 export function blanketZone(e: TemplateEntity): "left" | "right" | "controls" {

@@ -17,7 +17,7 @@ import {
   handleDiagnosticRoute,
   yamlForLegacyDevice,
 } from "./device-yaml.mjs";
-import { callDevice, detectCandidates, hostOf, isAllowedNativePath, resolvePrivateHost } from "./device-native.mjs";
+import { callDevice, detectCandidates, hostOf, isAllowedNativePath, privateIpv4, resolvePrivateHost } from "./device-native.mjs";
 import { existingSession, nativeSession } from "./esphome-native.mjs";
 import { handleDeviceHomeAssistantRoute } from "./device-home-assistant.mjs";
 import { componentFiles, componentsUsedBy, includeFilesUsedBy, listIncludes, listLocalComponents, localComponentsDir } from "./esphome-local-components.mjs";
@@ -179,7 +179,7 @@ async function knownDeviceIps() {
  * découverte sur le réseau local (port 6053 + hello natif dont le nom doit correspondre).
  * Une IP trouvée par découverte est enregistrée (adresse automatique, jamais une saisie manuelle).
  */
-async function nativeHostOf(row, { discover = true, report } = {}) {
+async function nativeHostOf(row, { discover = true, report, onDiscovery } = {}) {
   const meta = parseMeta(row.meta);
   for (const candidate of [meta.localUrl, meta.ip]) {
     const host = hostOf(candidate || "");
@@ -191,7 +191,8 @@ async function nativeHostOf(row, { discover = true, report } = {}) {
   if (viaMdns || !discover || !name) return viaMdns;
   report?.("recherche", name);
   const { discoverEsphomeDevice } = await import("./esphome-discover.mjs");
-  const found = await discoverEsphomeDevice(name, { knownIps: await knownDeviceIps() }).catch(() => ({ ip: "" }));
+  const found = await discoverEsphomeDevice(name, { knownIps: await knownDeviceIps() }).catch(() => ({ ip: "", subnets: [], found: [] }));
+  onDiscovery?.(found);
   if (found.ip) {
     await setDeviceLocalAddress(row.id, found.ip, { manual: false }).catch(() => {});
     return found.ip;
@@ -699,6 +700,8 @@ async function routeTurso(req, res, next) {
       });
       if (!ip) {
         // Code + nom ESPHome : le navigateur affiche le message dans sa langue.
+        // Le navigateur se reconnecte dans 5 s : nouvelle recherche (la carte peut encore démarrer).
+        res.write("retry: 5000\n\n");
         res.write(`event: status\ndata: ${JSON.stringify({ status: "sans-adresse", code: "no-address", name: searchedName || (await esphomeNameOf(row)), error: "Adresse locale inconnue : ni IP remontée, ni nom .local résolu, ni carte trouvée sur le réseau local." })}\n\n`);
         res.end();
         return;
@@ -773,16 +776,31 @@ async function routeTurso(req, res, next) {
       }
       // Carte ESPHome : pas de /api/status HTTP ; on la cherche par l'API native (port 6053 + nom).
       if (meta.firmware === "esphome" || meta.migratedToEsphome) {
-        const { forgetDiscovery } = await import("./esphome-discover.mjs");
+        const { forgetDiscovery, identifyEsphomeAt } = await import("./esphome-discover.mjs");
         const name = await esphomeNameOf(row);
         forgetDiscovery(name);
-        const ip = await nativeHostOf(row);
+        // IP donnée (vue dans la box) : vérifiée par l'API native (port 6053 + nom), sans clé.
+        const givenIp = body.address ? privateIpv4(hostOf(String(body.address))) : "";
+        if (givenIp) {
+          const check = await identifyEsphomeAt(givenIp, name).catch(() => ({ ok: false, code: "closed", name: "" }));
+          if (check.ok) {
+            const saved = await setDeviceLocalAddress(row.id, givenIp, { manual: true });
+            json(res, 200, { ok: true, ip: givenIp, localUrl: saved.localUrl, via: "saisie", status: null, tried, code: "ok" }, { "cache-control": "no-store" });
+            return;
+          }
+          tried.push({ host: `${givenIp}:6053`, ip: givenIp, via: "saisie", code: check.code, name: check.name, result: check.code === "other" ? `autre carte (${check.name})` : check.code === "closed" ? "port 6053 fermé ou injoignable depuis le serveur" : "réponse sans nom" });
+        }
+        let discovery = null;
+        const ip = await nativeHostOf(row, { onDiscovery: (d) => (discovery = d) });
+        const scan = discovery ? { subnets: discovery.subnets || [], found: (discovery.found || []).slice(0, 20) } : null;
         if (ip) {
           const saved = parseMeta((await findDeviceRow(row.id))?.meta);
-          json(res, 200, { ok: true, ip, localUrl: saved.localUrl || `http://${ip}`, via: "reseau", status: null, tried }, { "cache-control": "no-store" });
+          json(res, 200, { ok: true, ip, localUrl: saved.localUrl || `http://${ip}`, via: "reseau", status: null, tried, scan }, { "cache-control": "no-store" });
           return;
         }
         tried.push({ host: `${name}:6053`, via: "reseau", result: "aucune carte de ce nom sur le réseau local" });
+        json(res, 200, { ok: false, tried, name, scan }, { "cache-control": "no-store" });
+        return;
       }
       json(res, 200, { ok: false, tried }, { "cache-control": "no-store" });
       return;

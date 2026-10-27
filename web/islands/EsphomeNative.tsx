@@ -11,7 +11,7 @@ import { Activity, Power, RefreshCw, ToggleLeft } from "lucide-preact";
 import { apiJson } from "../lib/spaces";
 import { RadarScope } from "./RadarScope";
 import { t, tServer, intlLocale, formatFixed, formatNumber } from "../i18n";
-import { isHealth, isTroubleshootOnly } from "../lib/device-templates";
+import { blanketRole, isHealth, isTroubleshootOnly } from "../lib/device-templates";
 
 export interface NativeEntity {
   key: number;
@@ -378,11 +378,21 @@ export function EsphomeLogs({ state }: { state: NativeState }) {
 
 /** Réglages de la carte : entités de configuration + commandes (sans code par composant). */
 export function EsphomeSettings({ state, command }: { state: NativeState; command: (key: number, value?: unknown, brightness?: number) => Promise<void> }) {
-  const list = useMemo(() => state.entities.filter((e) => CONTROL.has(e.domain) && (e.category === "config" || e.domain === "number" || e.domain === "select")), [state.entities]);
+  // Matelas chauffant : ses consignes vivent dans la page Live dédiée, pas dans cette grille.
+  const blanket = useMemo(() => state.entities.some((e) => blanketRole(e) === "heat") && state.entities.some((e) => blanketRole(e) === "level_set"), [state.entities]);
+  const list = useMemo(
+    () => state.entities.filter((e) => CONTROL.has(e.domain) && (e.category === "config" || e.domain === "number" || e.domain === "select") && !(blanket && ["level_set", "duration_set"].includes(blanketRole(e)))),
+    [state.entities, blanket],
+  );
   const diag = state.entities.filter((e) => (e.category === "diagnostic" || isHealth(e)) && !isTroubleshootOnly(e));
   return (
     <section class="flex flex-col gap-3">
       <p class="page-kicker">{t("esphomeNative.board_settings_native_api")}</p>
+      {blanket ? (
+        <p class="surface p-3 text-sm text-base-content/70" data-testid="blanket-settings-hint">
+          {t("deviceTemplates.blanket_settings_hint")}
+        </p>
+      ) : null}
       <div class="grid gap-3 sm:grid-cols-2" data-testid="native-settings">
         {list.map((e) => (
           <EntityTile key={e.key} e={e} state={state} command={command} />

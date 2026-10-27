@@ -11,6 +11,7 @@ import { BuildProgress, type ProgressView } from "./BuildProgress";
 import { COMPILE_PHASES, FLASH_PHASES, weightedProgress } from "../lib/build-progress";
 import { flashOtaFromJob, flashUsbFromJob, waitOnline, type FlashPhaseId, type FlashStep } from "../lib/esphome-flash";
 import { publishActivity } from "../lib/activity";
+import { analyzeBootLog, readUsbBootLog } from "../lib/usb-boot-log";
 import { firmwareUrl, waitingText, type BuildState } from "../lib/use-esphome-build";
 import { t, intlLocale, formatFixed } from "../i18n";
 
@@ -65,6 +66,19 @@ export function compileView(build: BuildState, deviceName?: string | null): Prog
   };
 }
 
+interface DetectScan {
+  subnets: string[];
+  found: { ip: string; name: string }[];
+  name: string;
+}
+
+interface DetectReply {
+  ok?: boolean;
+  name?: string;
+  scan?: { subnets: string[]; found: { ip: string; name: string }[] } | null;
+  tried?: { via?: string; code?: string; name?: string }[];
+}
+
 interface FlashRun {
   mode: "usb" | "ota";
   phase: FlashPhaseId;
@@ -111,6 +125,11 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
   const [otaIp, setOtaIp] = useState(deviceIp || "");
   const [run, setRun] = useState<FlashRun | null>(null);
   const [detecting, setDetecting] = useState(false);
+  // Pas détecté : résultat du balayage, IP vue dans la box, journal USB.
+  const [scan, setScan] = useState<DetectScan | null>(null);
+  const [givenIp, setGivenIp] = useState("");
+  const [ipCheck, setIpCheck] = useState<string | null>(null);
+  const [usbLog, setUsbLog] = useState<{ text: string; reading: boolean; error?: string } | null>(null);
   const abort = useRef<AbortController | null>(null);
   const withOnline = Boolean(build.deviceId);
 
@@ -180,12 +199,25 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
     );
   }
 
-  async function detectAgain() {
+  async function detectAgain(address?: string) {
     if (!build.deviceId) return;
     setDetecting(true);
+    setIpCheck(null);
     try {
-      const res = await fetch(`/api/devices/${encodeURIComponent(build.deviceId)}/detect`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: "{}" });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean };
+      const res = await fetch(`/api/devices/${encodeURIComponent(build.deviceId)}/detect`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify(address ? { address } : {}) });
+      const data = (await res.json().catch(() => ({}))) as DetectReply;
+      setScan(data.scan ? { ...data.scan, name: data.name || "" } : null);
+      const given = address ? (data.tried || []).find((x) => x.via === "saisie" && x.code) : undefined;
+      if (address && !data.ok) {
+        setIpCheck(
+          given?.code === "other"
+            ? t("esphomeBuildPanel.ip_other_board", { ip: address, name: given.name || "?" })
+            : given?.code === "noname"
+              ? t("esphomeBuildPanel.ip_no_name", { ip: address })
+              : t("esphomeBuildPanel.ip_closed", { ip: address }),
+        );
+        return;
+      }
       setRun((prev) => prev && { ...prev, status: "running", phase: "online", online: null, detail: data.ok ? t("esphomeBuildPanel.address_found_connecting") : t("esphomeBuildPanel.looking_device_network") });
       await watchOnline(build.deviceId, 60000);
     } finally {
@@ -211,6 +243,51 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
     }
   }
 
+  async function readUsbLog() {
+    setUsbLog({ text: "", reading: true });
+    try {
+      const text = await readUsbBootLog({ seconds: 25, onText: (live) => setUsbLog({ text: live, reading: true }) });
+      setUsbLog({ text, reading: false });
+    } catch (err) {
+      const message =
+        err instanceof DOMException && err.name === "NotFoundError"
+          ? t("esphomeBuildPanel.no_usb_port_selected")
+          : err instanceof Error && err.message === "no-serial"
+            ? t("esphomeBuildPanel.usb_log_unsupported")
+            : err instanceof Error
+              ? err.message
+              : String(err);
+      setUsbLog((prev) => ({ text: prev?.text || "", reading: false, error: message }));
+    }
+  }
+
+  function usbLogView() {
+    if (!usbLog) return null;
+    const found = usbLog.text ? analyzeBootLog(usbLog.text) : null;
+    return (
+      <div class="mt-2 grid gap-1" data-testid="usb-boot-log">
+        {usbLog.reading ? <p>{t("esphomeBuildPanel.usb_log_reading")}</p> : null}
+        {usbLog.error ? <p class="text-error">{usbLog.error}</p> : null}
+        {found && !usbLog.reading ? (
+          <ul>
+            {found.findings.map((f) => (
+              <li key={f}>{t(`esphomeBuildPanel.boot_${f}`, { ip: found.ip ? ` — IP ${found.ip}` : "", ap: found.apName || "… Setup" })}</li>
+            ))}
+          </ul>
+        ) : null}
+        {usbLog.text ? <pre class="max-h-64 overflow-auto whitespace-pre-wrap rounded-xl bg-base-300/60 p-2 text-[11px] leading-snug text-base-content">{usbLog.text.slice(-12000)}</pre> : null}
+      </div>
+    );
+  }
+
+  function scanView() {
+    if (!scan) return null;
+    if (!scan.subnets.length) return <p data-testid="detect-scan">{t("esphomeBuildPanel.scan_no_subnet")}</p>;
+    const nets = scan.subnets.map((s) => `${s}.0/24`).join(", ");
+    const boards = scan.found.map((b) => `${b.name || "?"} (${b.ip})`).join(", ");
+    return <p data-testid="detect-scan">{boards ? t("esphomeBuildPanel.scan_found_others", { nets, boards, name: scan.name }) : t("esphomeBuildPanel.scan_found_none", { nets })}</p>;
+  }
+
   function flashFooter() {
     if (!run || run.status !== "success") return null;
     const fiche = build.deviceId ? `/appareils/fiche/?id=${encodeURIComponent(build.deviceId)}` : null;
@@ -223,6 +300,7 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
             <li>{t("esphomeBuildPanel.no_known_network_board_opens")}</li>
             <li>{t("esphomeBuildPanel.if_got_new_address_run")}</li>
           </ul>
+          {scanView()}
           <div class="bp-actions">
             <button type="button" class="btn btn-primary btn-sm rounded-xl" disabled={detecting} onClick={() => void detectAgain()}>
               {detecting ? <span class="loading loading-spinner loading-xs" /> : null}
@@ -232,6 +310,29 @@ export function EsphomeBuildPanel({ build, onCompile, deviceIp, onFlashed, compi
               {t("esphomeBuildPanel.enter_ip_by_hand")}
             </a>
           </div>
+          <form
+            class="bp-actions"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (givenIp.trim()) void detectAgain(givenIp.trim());
+            }}
+          >
+            <label class="grid gap-1">
+              <span>{t("esphomeBuildPanel.ip_from_router")}</span>
+              <input class="input input-bordered input-sm w-44 rounded-xl" inputMode="decimal" placeholder="10.1.0.251" value={givenIp} data-testid="detect-ip" onInput={(e) => setGivenIp((e.target as HTMLInputElement).value)} />
+            </label>
+            <button type="submit" class="btn btn-ghost btn-sm rounded-xl self-end" disabled={detecting || !/^\d{1,3}(\.\d{1,3}){3}$/.test(givenIp.trim())}>
+              {t("esphomeBuildPanel.check_this_ip")}
+            </button>
+          </form>
+          {ipCheck ? <p role="alert">{ipCheck}</p> : null}
+          <div class="bp-actions">
+            <button type="button" class="btn btn-ghost btn-sm rounded-xl" disabled={usbLog?.reading} data-testid="read-usb-log" onClick={() => void readUsbLog()}>
+              {usbLog?.reading ? <span class="loading loading-spinner loading-xs" /> : <Usb size={14} />}
+              {t("esphomeBuildPanel.read_usb_log")}
+            </button>
+          </div>
+          {usbLogView()}
         </div>
       );
     }

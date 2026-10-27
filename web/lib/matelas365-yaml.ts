@@ -156,12 +156,17 @@ esphome:
           } else {
             id(etat_detection).publish_state("Recherche d'un matelas « iBlanket »…");
           }
+          id(etat_securite).publish_state("Surveillance active, aucune coupure");
       - script.execute: mat_publier_adresse
 
 esp32:
   board: @@BOARD@@
   framework:
     type: esp-idf
+
+# Santé de la carte : cause du dernier redémarrage (watchdog, brownout…)
+debug:
+  update_interval: 600s
 
 logger:
   level: DEBUG
@@ -258,6 +263,11 @@ ble_client:
           state: false
       - lambda: |-
           id(last_status).clear();
+          // Hors connexion : l'état réel du matelas n'est plus connu (les consignes restent).
+          id(niveau_actuel_gauche).publish_state(NAN);
+          id(niveau_actuel_droite).publish_state(NAN);
+          id(duree_gauche).publish_state(NAN);
+          id(duree_droite).publish_state(NAN);
 
 # ---------------------------------------------------------------------
 # Scripts
@@ -347,6 +357,7 @@ script:
             int p = id(off_pending);
             id(off_pending) = (p < 0 || p == zone) ? zone : 2;
             ESP_LOGW("mat365", "Matelas hors connexion : arrêt (zone %d) mis en attente", zone);
+            id(etat_securite).publish_state("Arrêt en attente : matelas hors connexion, envoyé dès la reconnexion");
             return;
           }
           bool dbl = mat365::is_double(s);
@@ -437,11 +448,21 @@ interval:
           bool heating = id(heat_since_l) != 0 || id(heat_since_r) != 0;
           if (expired(id(heat_since_l), id(heat_limit_l)) || expired(id(heat_since_r), id(heat_limit_r))) {
             ESP_LOGE("mat365", "Sécurité : chauffe au-delà de la durée prévue, arrêt");
+            id(etat_securite).publish_state("Coupure : chauffe au-delà de la durée prévue");
             id(mat_off_heating).execute();
           } else if (heating && §{coupure_sans_ha_min} > 0 && id(sans_ha_min) >= §{coupure_sans_ha_min}) {
             ESP_LOGE("mat365", "Sécurité : Home Assistant déconnecté depuis %d min, arrêt", id(sans_ha_min));
+            id(etat_securite).publish_state("Coupure : Home Assistant déconnecté depuis " + to_string(id(sans_ha_min)) + " min");
             id(mat_off_heating).execute();
           }
+          // Minutes avant la coupure de sécurité ESP (durée + marge), par côté ; vide si éteint.
+          auto reste = [&](uint32_t since, int limit) -> float {
+            if (since == 0) return NAN;
+            uint32_t total = (uint32_t) limit * 3600000UL + marge, ecoule = millis() - since;
+            return ecoule >= total ? 0.0f : (float) ((total - ecoule) / 60000UL);
+          };
+          id(coupure_esp_gauche).publish_state(reste(id(heat_since_l), id(heat_limit_l)));
+          id(coupure_esp_droite).publish_state(reste(id(heat_since_r), id(heat_limit_r)));
 
 # ---------------------------------------------------------------------
 # Réception des notifications (état)
@@ -467,6 +488,11 @@ sensor:
       ESP_LOGD("mat365", "RX %s", format_hex_pretty(x).c_str());
       id(last_status) = x;
       id(trame_brute).publish_state(format_hex_pretty(x));
+      // Octets dont le sens n'est pas confirmé : publiés bruts, en diagnostic.
+      id(octet_etat).publish_state(x[2]);
+      id(octet_4).publish_state(x[4]);
+      id(octet_5).publish_state(x[5]);
+      id(octet_7).publish_state(x[7]);
       bool dbl = (x[1] == mat365::ST_DOUBLE);
       if (x[1] == mat365::ST_SINGLE || x[1] == mat365::ST_DOUBLE)
         id(type_matelas).publish_state(dbl ? "2 zones" : "1 zone");
@@ -500,6 +526,7 @@ sensor:
         id(off_pending) = -1;
         if (on_l || on_r) {
           ESP_LOGW("mat365", "Arrêt en attente : envoi maintenant");
+          id(etat_securite).publish_state("Arrêt en attente envoyé à la reconnexion");
           id(mat_off_heating).execute();
         }
       }
@@ -507,9 +534,11 @@ sensor:
       int err = x[6];
       if (err != 0 && id(last_error) == 0 && st != 0) {
         ESP_LOGE("mat365", "Matelas en erreur (code %d) : arrêt de la chauffe", err);
+        id(etat_securite).publish_state("Coupure : le matelas signale l'erreur " + to_string(err));
         id(mat_off).execute(2);
       }
       id(last_error) = err;
+      id(matelas_en_erreur).publish_state(err != 0);
       return (float) err;
 
   - platform: template
@@ -522,18 +551,68 @@ sensor:
     name: "Niveau actuel droite"
     icon: mdi:thermometer
     accuracy_decimals: 0
+  # Octets 4 et 5 de l'état : durée par côté d'après l'app (sens à confirmer sur le vrai matelas).
   - platform: template
     id: duree_gauche
-    name: "Durée gauche"
+    name: "Durée remontée gauche"
     unit_of_measurement: h
     icon: mdi:timer-outline
     accuracy_decimals: 0
   - platform: template
     id: duree_droite
-    name: "Durée droite"
+    name: "Durée remontée droite"
     unit_of_measurement: h
     icon: mdi:timer-outline
     accuracy_decimals: 0
+  # Minuterie de sécurité de l'ESP (pas celle du matelas) : minutes avant coupure.
+  - platform: template
+    id: coupure_esp_gauche
+    name: "Coupure de sécurité gauche dans"
+    unit_of_measurement: min
+    icon: mdi:timer-alert-outline
+    accuracy_decimals: 0
+  - platform: template
+    id: coupure_esp_droite
+    name: "Coupure de sécurité droite dans"
+    unit_of_measurement: min
+    icon: mdi:timer-alert-outline
+    accuracy_decimals: 0
+  # Octets bruts de la trame d'état (diagnostic, sens non confirmé)
+  - platform: template
+    id: octet_etat
+    name: "Octet 2 brut (bits de chauffe)"
+    entity_category: diagnostic
+    accuracy_decimals: 0
+  - platform: template
+    id: octet_4
+    name: "Octet 4 brut (sens non confirmé)"
+    entity_category: diagnostic
+    accuracy_decimals: 0
+  - platform: template
+    id: octet_5
+    name: "Octet 5 brut (sens non confirmé)"
+    entity_category: diagnostic
+    accuracy_decimals: 0
+  - platform: template
+    id: octet_7
+    name: "Octet 7 brut (contrôle supposé)"
+    entity_category: diagnostic
+    accuracy_decimals: 0
+  # Mesures
+  - platform: ble_client
+    type: rssi
+    ble_client_id: matelas
+    name: "Signal Bluetooth du matelas"
+    entity_category: diagnostic
+    update_interval: 60s
+  - platform: wifi_signal
+    name: "Signal Wi-Fi"
+    entity_category: diagnostic
+    update_interval: 60s
+  - platform: uptime
+    name: "Uptime"
+    entity_category: diagnostic
+    update_interval: 60s
 
 text_sensor:
   - platform: template
@@ -552,12 +631,28 @@ text_sensor:
     id: trame_brute
     name: "Dernière trame"
     entity_category: diagnostic
+  - platform: template
+    id: etat_securite
+    name: "Sécurité"
+    icon: mdi:shield-check-outline
+  - platform: debug
+    reset_reason:
+      name: "Cause du redémarrage"
+      entity_category: diagnostic
+  - platform: wifi_info
+    ip_address:
+      name: "Adresse IP"
+      entity_category: diagnostic
 
 binary_sensor:
   - platform: template
     id: matelas_connecte
     name: "Matelas connecté"
     device_class: connectivity
+  - platform: template
+    id: matelas_en_erreur
+    name: "Matelas en erreur"
+    device_class: problem
 
 # ---------------------------------------------------------------------
 # Commandes exposées à Home Assistant (premier essai : niveau 1, 1 h)

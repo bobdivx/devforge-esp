@@ -658,7 +658,7 @@ function ipOf(value) {
   return "";
 }
 
-const SETUP_META_KEYS = ["purposeId", "componentIds", "gpio", "pins", "uart", "esphomeYaml", "board", "wifiId", "setupVersion", "esphomeExtras", "firmware", "migratedToEsphome"];
+const SETUP_META_KEYS = ["purposeId", "componentIds", "gpio", "pins", "uart", "esphomeYaml", "board", "wifiId", "setupVersion", "esphomeExtras", "firmware", "migratedToEsphome", "ble"];
 
 /** Ne garde que les métadonnées de configuration connues (wizard), avec des tailles bornées. */
 export function sanitizeSetupMeta(input) {
@@ -685,6 +685,13 @@ export function sanitizeSetupMeta(input) {
       if (value === "esphome" || value === "dfesp") out[key] = value;
     } else if (key === "migratedToEsphome") {
       out[key] = value ? String(value).slice(0, 40) : null;
+    } else if (key === "ble") {
+      // Matelas365 : puce BLE et adresse imposée (vide = détection automatique)
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        const chip = ["esp32", "esp32c3", "esp32s3"].includes(value.chip) ? value.chip : "esp32";
+        const mac = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i.test(String(value.mac || "")) ? String(value.mac).toUpperCase() : "";
+        out[key] = { chip, mac };
+      } else out[key] = null;
     } else if (key === "esphomeYaml") {
       out[key] = String(value ?? "").replace(/\u0000/g, "").slice(0, 64000);
     } else {

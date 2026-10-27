@@ -96,6 +96,43 @@ function entities() {
   return list;
 }
 
+/** Matelas chauffant (matelas365, 2 zones) : toutes les entités du YAML, avec un écart consigne/réel à gauche. */
+function blanketEntities() {
+  const t = () => Date.now() / 1000;
+  return [
+    { type: "Switch", objectId: "chauffe_gauche", name: "Chauffe gauche", state: true },
+    { type: "Switch", objectId: "chauffe_droite", name: "Chauffe droite", state: false },
+    { type: "Number", objectId: "niveau_gauche", name: "Niveau gauche", min: 1, max: 10, step: 1, state: 4 },
+    { type: "Number", objectId: "niveau_droite", name: "Niveau droite", min: 1, max: 10, step: 1, state: 2 },
+    { type: "Number", objectId: "dur_e_gauche_consigne_", name: "Durée gauche (consigne)", unit: "h", min: 1, max: 12, step: 1, state: 8 },
+    { type: "Number", objectId: "dur_e_droite_consigne_", name: "Durée droite (consigne)", unit: "h", min: 1, max: 12, step: 1, state: 1 },
+    { type: "Sensor", objectId: "niveau_actuel_gauche", name: "Niveau actuel gauche", decimals: 0, value: () => 3 },
+    { type: "Sensor", objectId: "niveau_actuel_droite", name: "Niveau actuel droite", decimals: 0, value: () => 2 },
+    { type: "Sensor", objectId: "dur_e_remont_e_gauche", name: "Durée remontée gauche", unit: "h", decimals: 0, value: () => 8 },
+    { type: "Sensor", objectId: "dur_e_remont_e_droite", name: "Durée remontée droite", unit: "h", decimals: 0, value: () => 0 },
+    { type: "Sensor", objectId: "coupure_de_s_curit_gauche_dans", name: "Coupure de sécurité gauche dans", unit: "min", decimals: 0, value: () => 497 },
+    { type: "Sensor", objectId: "coupure_de_s_curit_droite_dans", name: "Coupure de sécurité droite dans", unit: "min", decimals: 0, value: () => NaN },
+    { type: "BinarySensor", objectId: "matelas_connect_", name: "Matelas connecté", deviceClass: "connectivity", value: () => true },
+    { type: "BinarySensor", objectId: "matelas_en_erreur", name: "Matelas en erreur", deviceClass: "problem", value: () => false },
+    { type: "TextSensor", objectId: "adresse_du_matelas", name: "Adresse du matelas", value: () => "A4:C1:38:12:34:56 (mémorisée)" },
+    { type: "TextSensor", objectId: "d_tection_du_matelas", name: "Détection du matelas", value: () => "Matelas mémorisé" },
+    { type: "TextSensor", objectId: "s_curit_", name: "Sécurité", value: () => "Surveillance active, aucune coupure" },
+    { type: "Button", objectId: "tout_teindre", name: "Tout éteindre" },
+    { type: "Button", objectId: "assainissement_5_h_", name: "Assainissement (5 h)" },
+    { type: "Button", objectId: "oublier_le_matelas", name: "Oublier le matelas" },
+    { type: "Switch", objectId: "connexion_ble", name: "Connexion BLE", category: 1, state: true },
+    { type: "Sensor", objectId: "code_erreur", name: "Code erreur", decimals: 0, category: 2, value: () => 0 },
+    { type: "TextSensor", objectId: "type_de_nappe", name: "Type de nappe", category: 2, value: () => "2 zones" },
+    { type: "TextSensor", objectId: "derni_re_trame", name: "Dernière trame", category: 2, value: () => "41.14.10.43.08.00.00.A0.54 (9)" },
+    { type: "Sensor", objectId: "octet_4_brut_sens_non_confirm_", name: "Octet 4 brut (sens non confirmé)", decimals: 0, category: 2, value: () => 8 },
+    { type: "Sensor", objectId: "octet_7_brut_contr_le_suppos_", name: "Octet 7 brut (contrôle supposé)", decimals: 0, category: 2, value: () => 160 },
+    { type: "Sensor", objectId: "signal_bluetooth_du_matelas", name: "Signal Bluetooth du matelas", unit: "dBm", decimals: 0, deviceClass: "signal_strength", category: 2, value: () => -68 },
+    { type: "Sensor", objectId: "signal_wi_fi", name: "Signal Wi-Fi", unit: "dBm", decimals: 0, deviceClass: "signal_strength", category: 2, value: () => -54 },
+    { type: "Sensor", objectId: "uptime", name: "Uptime", unit: "s", decimals: 0, category: 2, value: () => Math.round(t() % 100000) },
+    { type: "TextSensor", objectId: "adresse_ip", name: "Adresse IP", category: 2, value: () => "10.1.0.251" },
+  ];
+}
+
 function serveStatic(req, res) {
   const dist = join(ROOT, "dist");
   let path = decodeURIComponent((req.url || "/").split("?")[0]);
@@ -155,16 +192,26 @@ export async function startMobileHarness() {
   await store.db().execute({ sql: "INSERT INTO esphome_device_secrets (device_id, ota_password_encrypted, api_key_encrypted, created_at, updated_at) VALUES (?,?,?,?,?)", args: [device.id, encrypt("ota"), encrypt(key), now, now] });
   const port = 20000 + Math.floor(Math.random() * 20000);
   const fake = await startFakeDevice({ port, encryptionKey: key, entities: entities(), periodicLog: () => [5, "[D][ld2450:500]: 2 cibles"] });
-  process.env.DFESP_NATIVE_TEST_ADDR = `127.0.0.1:${port}`;
+  // Matelas chauffant (page dédiée), sur sa propre fausse carte.
+  const { generateEsphomeYaml } = await import("../shared/esphome-yaml.mjs");
+  const blanketYaml = generateEsphomeYaml({ name: "matelas365", deviceKey: "dfesp-matelas365", board: "ESP32", componentIds: ["wifi", "matelas365"] });
+  const blanket = await api("POST", "/api/devices", { name: "Matelas", profile: "custom", chip: "esp32", meta: { firmware: "esphome", esphomeYaml: blanketYaml } });
+  await store.setDeviceLocalAddress(blanket.id, "10.1.0.251");
+  await store.db().execute({ sql: "INSERT INTO esphome_device_secrets (device_id, ota_password_encrypted, api_key_encrypted, created_at, updated_at) VALUES (?,?,?,?,?)", args: [blanket.id, encrypt("ota"), encrypt(key), now, now] });
+  const bport = port + 1;
+  const fakeBlanket = await startFakeDevice({ port: bport, encryptionKey: key, entities: blanketEntities(), periodicLog: () => [5, "[D][mat365:000]: état"] });
+  process.env.DFESP_NATIVE_TEST_ADDR = `10.1.0.31=127.0.0.1:${port};10.1.0.251=127.0.0.1:${bport}`;
   return {
     url,
     token,
     deviceId: device.id,
+    blanketId: blanket.id,
     async close() {
       const { closeAllNativeSessions } = await import("../esphome-native.mjs");
       closeAllNativeSessions();
       await new Promise((r) => server.close(r));
       fake.close?.();
+      fakeBlanket.close?.();
     },
   };
 }

@@ -90,6 +90,14 @@ assert.match(y, /name: "Détection du matelas"/);
 assert.match(y, /name: "Oublier le matelas"/);
 assert.match(y, /Éteignez la chauffe avant d'oublier le matelas/, "oubli refusé pendant une chauffe");
 assert.match(y, /global_preferences->sync\(\)/, "écrit en flash tout de suite");
+// Retours d'état exposés (aucun octet inventé : octets inconnus publiés bruts, en diagnostic)
+for (const n of ["Durée remontée gauche", "Durée remontée droite", "Coupure de sécurité gauche dans", "Coupure de sécurité droite dans", "Octet 2 brut (bits de chauffe)", "Octet 4 brut (sens non confirmé)", "Octet 5 brut (sens non confirmé)", "Octet 7 brut (contrôle supposé)", "Signal Bluetooth du matelas", "Signal Wi-Fi", "Uptime", "Sécurité", "Cause du redémarrage", "Adresse IP", "Matelas en erreur"])
+  assert.ok(y.includes(`name: "${n}"`), n);
+assert.match(y, /id\(octet_4\)\.publish_state\(x\[4\]\);/);
+assert.match(y, /id\(matelas_en_erreur\)\.publish_state\(err != 0\);/);
+assert.match(y, /^debug:\n  update_interval: 600s/m, "santé : cause du redémarrage");
+assert.equal((y.match(/id\(etat_securite\)\.publish_state\(/g) || []).length, 6, "sécurité : surveillance, durée, HA, erreur, attente, envoi");
+assert.match(y, /id\(niveau_actuel_gauche\)\.publish_state\(NAN\);/, "hors connexion : état réel inconnu");
 assert.equal((y.match(/ble_client\.ble_write:/g) || []).length, 1, "une seule écriture BLE (mat_write, trames connues)");
 assert.equal((y.match(/mat365::frame\(/g) || []).length, 2, "trames construites uniquement par mat_write");
 
@@ -148,6 +156,58 @@ assert.deepEqual(plan.health.map((e) => e.name).sort(), ["Code erreur", "Connexi
 assert.equal(blanketZone(entities[0]), "left");
 assert.equal(blanketZone(entities[1]), "right");
 assert.equal(blanketZone(entities[6]), "controls");
+// Rôles de la page « Matelas chauffant » : chaque entité du YAML trouve sa place
+const { blanketRole, blanketMismatch } = await loadWebLib("device-templates");
+const roles = Object.fromEntries(
+  [
+    ["switch", "Chauffe gauche"],
+    ["switch", "Connexion BLE"],
+    ["number", "Niveau droite"],
+    ["number", "Durée gauche (consigne)"],
+    ["sensor", "Niveau actuel gauche"],
+    ["sensor", "Durée remontée droite"],
+    ["sensor", "Durée gauche"],
+    ["sensor", "Coupure de sécurité gauche dans"],
+    ["sensor", "Octet 4 brut (sens non confirmé)"],
+    ["sensor", "Code erreur"],
+    ["sensor", "Signal Bluetooth du matelas"],
+    ["binary_sensor", "Matelas connecté"],
+    ["binary_sensor", "Matelas en erreur"],
+    ["text_sensor", "Adresse du matelas"],
+    ["text_sensor", "Adresse IP"],
+    ["text_sensor", "Détection du matelas"],
+    ["text_sensor", "Sécurité"],
+    ["button", "Tout éteindre"],
+    ["button", "Assainissement (5 h)"],
+    ["button", "Oublier le matelas"],
+  ].map(([d, n]) => [n, blanketRole(ent(d, n))]),
+);
+assert.deepEqual(roles, {
+  "Chauffe gauche": "heat",
+  "Connexion BLE": "ble_link",
+  "Niveau droite": "level_set",
+  "Durée gauche (consigne)": "duration_set",
+  "Niveau actuel gauche": "level_real",
+  "Durée remontée droite": "duration_real",
+  "Durée gauche": "duration_real",
+  "Coupure de sécurité gauche dans": "safety_timer",
+  "Octet 4 brut (sens non confirmé)": "other",
+  "Code erreur": "error_code",
+  "Signal Bluetooth du matelas": "other",
+  "Matelas connecté": "connected",
+  "Matelas en erreur": "error_flag",
+  "Adresse du matelas": "address",
+  "Adresse IP": "other",
+  "Détection du matelas": "detection",
+  "Sécurité": "safety",
+  "Tout éteindre": "off_all",
+  "Assainissement (5 h)": "sanitize",
+  "Oublier le matelas": "forget",
+});
+assert.equal(blanketMismatch(3, 2, true), true, "écart consigne / réel");
+assert.equal(blanketMismatch(3, 3, true), false);
+assert.equal(blanketMismatch(3, 2, false), false, "zone éteinte : pas d'écart");
+assert.equal(blanketMismatch(3, null, true), false, "réel inconnu : pas d'écart affiché");
 // Sans ble_client : aucun effet sur les autres appareils
 assert.ok(!planDevice([ent("switch", "Relais")], ["gpio"]).sections.some((s) => s.template.id === "heated_blanket"));
 

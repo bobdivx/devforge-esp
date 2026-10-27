@@ -22,7 +22,8 @@ const { startMobileHarness } = await import("./test-lib/mobile-harness.mjs");
 const h = await startMobileHarness();
 const TABS = ["live", "donnees", "logs", "reglages", "schema", "yaml", "flash", "depannage"];
 const fiche = (tab) => `/appareils/fiche/?id=${encodeURIComponent(h.deviceId)}&onglet=${tab}`;
-const PAGES = [...TABS.map((tab) => ({ name: `fiche-${tab}`, path: fiche(tab) })), { name: "accueil", path: "/accueil" }, { name: "lab", path: "/lab" }, { name: "appareils", path: "/appareils" }, { name: "assistant", path: "/appareils/nouveau" }, { name: "admin", path: "/admin" }, { name: "vitrine", path: "/vitrine" }];
+const blanketPage = (tab) => `/appareils/fiche/?id=${encodeURIComponent(h.blanketId)}&onglet=${tab}`;
+const PAGES = [...TABS.map((tab) => ({ name: `fiche-${tab}`, path: fiche(tab) })), { name: "matelas-live", path: blanketPage("live"), expect: ["blanket-status", "blanket-side-left", "blanket-side-right", "blanket-mismatch", "blanket-actions", "blanket-diagnostic"] }, { name: "matelas-reglages", path: blanketPage("reglages"), expect: ["blanket-settings-hint"] }, { name: "accueil", path: "/accueil" }, { name: "lab", path: "/lab" }, { name: "appareils", path: "/appareils" }, { name: "assistant", path: "/appareils/nouveau" }, { name: "admin", path: "/admin" }, { name: "vitrine", path: "/vitrine" }];
 
 /** Dans la page : éléments qui sortent de l'écran ou dont le texte déborde de sa carte. */
 function findOverflow() {
@@ -95,6 +96,8 @@ try {
         // Laisse le flux natif livrer entités et états (fiche), puis les animations se poser.
         await page.waitForTimeout(p.name.startsWith("fiche-") ? 3500 : 800);
         const bad = await page.evaluate(findOverflow);
+        // Page dédiée attendue (matelas : bandeau, cartes par côté, écart, actions, diagnostic).
+        for (const id of p.expect || []) if (!(await page.locator(`[data-testid="${id}"]`).count())) bad.push(`élément attendu absent : ${id}`);
         checked++;
         if (bad.length) {
           failures++;

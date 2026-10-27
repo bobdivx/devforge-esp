@@ -8,7 +8,7 @@
 import { useMemo, useState } from "preact/hooks";
 import { ChevronDown, ChevronUp, Square, TriangleAlert } from "lucide-preact";
 import { t } from "../i18n";
-import { planDevice, gaugeRange, gaugeTone, firmwareMismatch, blanketZone, type DeviceTemplate, type TemplateView } from "../lib/device-templates";
+import { planDevice, gaugeRange, gaugeTone, firmwareMismatch, blanketZone, blanketRole, blanketMismatch, type BlanketRole, type DeviceTemplate, type TemplateView } from "../lib/device-templates";
 import { useCompileAndOta, type OtaDevice } from "../lib/use-compile-ota";
 import { OtaProgress } from "./OtaRunner";
 import { EmptyState } from "../components/EmptyState";
@@ -193,66 +193,247 @@ function StatTile({ e, state }: { e: NativeEntity; state: NativeState }) {
   );
 }
 
-/** Matelas chauffant : une carte par zone (chauffe, niveau, durée, mesures), puis les commandes. */
-function BlanketView({ entities, state, command }: { entities: NativeEntity[]; state: NativeState; command: Command }) {
-  const zones = (["left", "right"] as const)
-    .map((zone) => ({ zone, list: entities.filter((e) => blanketZone(e) === zone) }))
-    .filter((z) => z.list.length);
-  const controls = entities.filter((e) => blanketZone(e) === "controls");
+/** Interrupteur / nombre : état local « occupé » + erreur lisible, partagé par la page matelas. */
+function useRun(command: Command) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const run = async (key: number, value?: unknown) => {
+    setBusy(true);
+    setErr("");
+    try {
+      await command(key, value);
+    } catch (x) {
+      setErr(x instanceof Error ? x.message : t("common.command_refused"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, err, run };
+}
+
+const numOf = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const onOf = (v: unknown): boolean => (typeof v === "object" && v && "on" in v ? Boolean((v as { on: boolean }).on) : v === true);
+
+/** Consigne en − valeur + (pas de grande tuile vide), avec le curseur en dessous. */
+function Stepper({ e, state, command, label }: { e: NativeEntity; state: NativeState; command: Command; label: string }) {
+  const { busy, err, run } = useRun(command);
+  const v = numOf(state.values[e.key]?.value);
+  const min = e.min ?? 0;
+  const max = e.max ?? 10;
+  const step = e.step || 1;
+  const cur = v ?? min;
+  const set = (n: number) => void run(e.key, Math.max(min, Math.min(max, n)));
   return (
-    <div class="flex min-w-0 flex-col gap-3" data-view="blanket">
-      <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {zones.map(({ zone, list }) => {
-          const heat = list.find((e) => e.domain === "switch");
-          const v = heat ? state.values[heat.key]?.value : undefined;
-          const on = typeof v === "object" && v && "on" in v ? v.on : Boolean(v);
+    <div class="flex min-w-0 flex-col gap-1" data-entity={e.objectId}>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-sm font-medium text-base-content/70">{label}</span>
+        <div class="flex items-center gap-1">
+          <button type="button" class="btn btn-circle btn-sm" disabled={busy || cur <= min} aria-label={t("deviceTemplates.blanket_less", { name: e.name })} onClick={() => set(cur - step)}>
+            −
+          </button>
+          <span class="min-w-[3.5rem] text-center font-display text-lg font-bold" data-testid="blanket-set-value">
+            {formatValue(e, v)}
+          </span>
+          <button type="button" class="btn btn-circle btn-sm" disabled={busy || cur >= max} aria-label={t("deviceTemplates.blanket_more", { name: e.name })} onClick={() => set(cur + step)}>
+            +
+          </button>
+        </div>
+      </div>
+      <input type="range" class="range range-xs range-primary" min={min} max={max} step={step} value={cur} disabled={busy} aria-label={e.name} onChange={(ev) => set(Number((ev.currentTarget as HTMLInputElement).value))} />
+      {err ? <p class="text-xs text-error">{err}</p> : null}
+    </div>
+  );
+}
+
+function StatusCell({ label, value, tone, testid, mono }: { label: string; value: string; tone?: "ok" | "warn" | "bad" | "idle"; testid?: string; mono?: boolean }) {
+  const dot = tone === "ok" ? "bg-success" : tone === "warn" ? "bg-warning" : tone === "bad" ? "bg-error" : "bg-base-300";
+  return (
+    <div class="flex min-w-0 items-start gap-2 rounded-xl bg-base-200/60 p-3" data-testid={testid}>
+      <span class={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} aria-hidden="true" />
+      <span class="min-w-0">
+        <span class="block text-xs font-semibold uppercase tracking-wide text-base-content/55">{label}</span>
+        <span class={`block break-words text-sm font-semibold ${mono ? "font-mono" : ""}`}>{value}</span>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Page « Matelas chauffant » : bandeau d'état, une grande carte par côté (consigne à gauche,
+ * état réel remonté par le matelas à droite, écart signalé), actions, puis un pli « Diagnostic »
+ * (capteurs bruts + santé de la carte). `extra` : entités de santé/diagnostic de l'appareil.
+ */
+function BlanketView({ entities, extra = [], state, command }: { entities: NativeEntity[]; extra?: NativeEntity[]; state: NativeState; command: Command }) {
+  const all = [...entities, ...extra];
+  const used = new Set<number>();
+  const pick = (role: BlanketRole, zone?: "left" | "right") => {
+    const e = all.find((x) => blanketRole(x) === role && (!zone || blanketZone(x) === zone));
+    if (e) used.add(e.key);
+    return e;
+  };
+  const val = (e?: NativeEntity) => (e ? state.values[e.key]?.value : undefined);
+  const connected = pick("connected");
+  const errorFlag = pick("error_flag");
+  const errorCode = pick("error_code");
+  const address = pick("address");
+  const detection = pick("detection");
+  const safety = pick("safety");
+  const offAll = pick("off_all");
+  const sanitize = pick("sanitize");
+  const forget = pick("forget");
+  const typeEntity = all.find((x) => /\b(type de nappe|mattress type|type)\b/i.test(x.name) && x.domain === "text_sensor");
+  const single = /\b(1 zone|single)\b/i.test(String(val(typeEntity) ?? ""));
+  const double = /\b(2 zones|double)\b/i.test(String(val(typeEntity) ?? ""));
+  const link = val(connected) === true;
+  const code = numOf(val(errorCode));
+  const inError = val(errorFlag) === true || (code != null && code !== 0);
+  const safetyText = String(val(safety) ?? "");
+  const cut = /^(coupure|cut)/i.test(safetyText);
+  const pending = /(attente|pending)/i.test(safetyText);
+  const sides = (["left", "right"] as const)
+    .filter((zone) => !(single && zone === "right"))
+    .map((zone) => ({
+      zone,
+      heat: pick("heat", zone),
+      levelSet: pick("level_set", zone),
+      durationSet: pick("duration_set", zone),
+      levelReal: pick("level_real", zone),
+      durationReal: pick("duration_real", zone),
+      timer: pick("safety_timer", zone),
+    }))
+    .filter((s) => s.heat || s.levelSet || s.levelReal);
+  if (single) all.filter((x) => blanketZone(x) === "right").forEach((x) => used.add(x.key));
+  const diag = all.filter((e) => !used.has(e.key) && e !== typeEntity);
+  if (typeEntity) diag.unshift(typeEntity);
+  const actions = useRun(command);
+  return (
+    <div class="flex min-w-0 flex-col gap-4" data-view="blanket">
+      <div class="surface tile grid min-w-0 grid-cols-1 gap-2 p-3 min-[420px]:grid-cols-2 lg:grid-cols-3" data-testid="blanket-status" role="status">
+        <StatusCell label={t("deviceTemplates.blanket_ble")} value={connected ? (link ? t("deviceTemplates.blanket_ble_on") : t("deviceTemplates.blanket_ble_off")) : "—"} tone={link ? "ok" : "warn"} testid="blanket-ble" />
+        <StatusCell label={t("deviceTemplates.blanket_detection")} value={String(val(detection) ?? "—")} tone={link ? "ok" : "idle"} />
+        <StatusCell label={t("deviceTemplates.blanket_address")} value={String(val(address) ?? "—")} mono />
+        <StatusCell label={t("deviceTemplates.blanket_error")} value={inError ? t("deviceTemplates.blanket_error_code", { code: code ?? "?" }) : t("deviceTemplates.blanket_error_none")} tone={inError ? "bad" : "ok"} testid="blanket-error" />
+        <StatusCell label={t("deviceTemplates.blanket_safety")} value={safetyText || "—"} tone={cut ? "bad" : pending ? "warn" : safetyText ? "ok" : "idle"} testid="blanket-safety" />
+      </div>
+
+      <div class="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
+        {sides.map((s) => {
+          const on = onOf(val(s.heat));
+          const levelSet = numOf(val(s.levelSet));
+          const levelReal = numOf(val(s.levelReal));
+          const mismatch = blanketMismatch(levelSet, levelReal, on);
+          const timer = numOf(val(s.timer));
+          const title = single ? t("deviceTemplates.blanket_single") : s.zone === "left" ? (double ? t("deviceTemplates.blanket_left_side") : t("deviceTemplates.blanket_left")) : t("deviceTemplates.blanket_right");
           return (
-            <div key={zone} class={`surface tile flex min-w-0 flex-col gap-3 p-4 ${on ? "ring-2 ring-amber-300/60" : ""}`} data-zone={zone}>
-              <p class="tile-name font-semibold">{zone === "left" ? t("deviceTemplates.blanket_left") : t("deviceTemplates.blanket_right")}</p>
-              {heat ? (
-                <div class="flex flex-wrap items-center justify-between gap-2" data-entity={heat.objectId}>
-                  <span class="text-sm font-medium">{heat.name}</span>
-                  <Control e={heat} v={v as Value} command={command} />
+            <section key={s.zone} class={`surface tile flex min-w-0 flex-col gap-4 p-4 ${on ? "ring-2 ring-amber-300/70" : ""}`} data-zone={s.zone} data-testid={`blanket-side-${s.zone}`}>
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <h3 class="font-display text-lg font-bold">{title}</h3>
+                {s.heat ? <HeatSwitch e={s.heat} on={on} command={command} /> : null}
+              </div>
+              <div class="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+                <div class="flex min-w-0 flex-col gap-3">
+                  <p class="text-xs font-semibold uppercase tracking-wide text-base-content/55">{t("deviceTemplates.blanket_setpoint")}</p>
+                  {s.levelSet ? <Stepper e={s.levelSet} state={state} command={command} label={t("deviceTemplates.blanket_level")} /> : null}
+                  {s.durationSet ? <Stepper e={s.durationSet} state={state} command={command} label={t("deviceTemplates.blanket_duration")} /> : null}
                 </div>
-              ) : null}
-              {list
-                .filter((e) => e.domain === "number")
-                .map((e) => (
-                  <div key={e.key} class="flex min-w-0 flex-col gap-1" data-entity={e.objectId}>
-                    <span class="text-sm text-base-content/70">{e.name}</span>
-                    <Control e={e} v={state.values[e.key]?.value as Value} command={command} />
-                  </div>
-                ))}
-              <dl class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-sm">
-                {list
-                  .filter((e) => e.domain === "sensor")
-                  .map((e) => (
-                    <>
-                      <dt class="min-w-0 text-base-content/60">{e.name}</dt>
-                      <dd class="font-mono" data-entity={e.objectId}>{formatValue(e, state.values[e.key]?.value)}</dd>
-                    </>
-                  ))}
-              </dl>
-            </div>
+                <div class="flex min-w-0 flex-col gap-2 rounded-xl bg-base-200/60 p-3" data-testid={`blanket-real-${s.zone}`}>
+                  <p class="text-xs font-semibold uppercase tracking-wide text-base-content/55">{t("deviceTemplates.blanket_real")}</p>
+                  {!link && connected ? <p class="text-sm text-base-content/65">{t("deviceTemplates.blanket_unknown")}</p> : null}
+                  <dl class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-sm">
+                    <dt class="text-base-content/65">{t("deviceTemplates.blanket_heating")}</dt>
+                    <dd class="font-semibold">{link || !connected ? (on ? t("deviceTemplates.blanket_heating_on") : t("deviceTemplates.blanket_heating_off")) : "—"}</dd>
+                    {s.levelReal ? (
+                      <>
+                        <dt class="text-base-content/65">{t("deviceTemplates.blanket_real_level")}</dt>
+                        <dd class="font-mono font-semibold" data-entity={s.levelReal.objectId}>{levelReal != null ? String(levelReal) : "—"}</dd>
+                      </>
+                    ) : null}
+                    {s.durationReal ? (
+                      <>
+                        <dt class="text-base-content/65">{t("deviceTemplates.blanket_real_duration")}</dt>
+                        <dd class="font-mono" data-entity={s.durationReal.objectId}>{formatValue(s.durationReal, numOf(val(s.durationReal)))}</dd>
+                      </>
+                    ) : null}
+                    {s.timer ? (
+                      <>
+                        <dt class="text-base-content/65">{t("deviceTemplates.blanket_cutoff")}</dt>
+                        <dd class="font-mono" data-entity={s.timer.objectId}>{timer != null ? formatValue(s.timer, timer) : "—"}</dd>
+                      </>
+                    ) : null}
+                  </dl>
+                  {mismatch ? (
+                    <p class="flex items-center gap-1.5 rounded-lg bg-warning/15 px-2 py-1 text-sm font-semibold text-warning" data-testid="blanket-mismatch">
+                      <TriangleAlert class="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+                      {t("deviceTemplates.blanket_mismatch", { set: levelSet ?? "?", real: levelReal ?? "?" })}
+                    </p>
+                  ) : on && levelReal != null ? (
+                    <p class="text-sm text-success">{t("deviceTemplates.blanket_in_sync")}</p>
+                  ) : null}
+                </div>
+              </div>
+            </section>
           );
         })}
       </div>
-      {controls.length ? (
-        <>
-          <p class="text-sm font-semibold text-base-content/70">{t("deviceTemplates.blanket_controls")}</p>
-          <Grid>
-            {controls.map((e) => (e.domain === "binary_sensor" ? <BinaryChip key={e.key} e={e} state={state} /> : <EntityTile key={e.key} e={e} state={state} command={command} />))}
-          </Grid>
-        </>
+
+      {offAll || sanitize || forget ? (
+        <div class="flex min-w-0 flex-col gap-2">
+          <p class="text-sm font-semibold text-base-content/70">{t("deviceTemplates.blanket_actions")}</p>
+          <div class="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 lg:grid-cols-3" data-testid="blanket-actions">
+            {offAll ? (
+              <button type="button" class="btn btn-error min-h-12 rounded-2xl" disabled={actions.busy} data-entity={offAll.objectId} onClick={() => void actions.run(offAll.key)}>
+                {t("deviceTemplates.blanket_off_all")}
+              </button>
+            ) : null}
+            {sanitize ? (
+              <button type="button" class="btn btn-outline min-h-12 rounded-2xl" disabled={actions.busy} data-entity={sanitize.objectId} onClick={() => confirm(t("deviceTemplates.blanket_confirm_sanitize")) && void actions.run(sanitize.key)}>
+                {t("deviceTemplates.blanket_sanitize")}
+              </button>
+            ) : null}
+            {forget ? (
+              <button type="button" class="btn btn-ghost min-h-12 rounded-2xl" disabled={actions.busy} data-entity={forget.objectId} onClick={() => confirm(t("deviceTemplates.blanket_confirm_forget")) && void actions.run(forget.key)}>
+                {t("deviceTemplates.blanket_forget")}
+              </button>
+            ) : null}
+          </div>
+          {actions.err ? <p class="text-sm text-error">{actions.err}</p> : null}
+        </div>
+      ) : null}
+
+      {diag.length ? (
+        <details class="surface p-3 text-sm" data-testid="blanket-diagnostic">
+          <summary class="cursor-pointer font-semibold text-base-content/70">{t("deviceTemplates.blanket_diagnostic", { n: diag.length })}</summary>
+          <dl class="mt-2 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-1 break-words">
+            {diag.map((e) => (
+              <>
+                <dt class="text-base-content/55">{e.name}</dt>
+                <dd class="min-w-0 font-mono" data-entity={e.objectId}>{formatValue(e, state.values[e.key]?.value)}</dd>
+              </>
+            ))}
+          </dl>
+        </details>
       ) : null}
     </div>
   );
 }
 
-function renderView(view: TemplateView, entities: NativeEntity[], state: NativeState, command: Command) {
+function HeatSwitch({ e, on, command }: { e: NativeEntity; on: boolean; command: Command }) {
+  const { busy, err, run } = useRun(command);
+  return (
+    <div class="flex flex-col items-end gap-1" data-entity={e.objectId}>
+      <label class="flex cursor-pointer items-center gap-2 text-sm font-semibold">
+        {on ? t("deviceTemplates.blanket_heating_on") : t("deviceTemplates.blanket_heating_off")}
+        <input type="checkbox" class="toggle toggle-warning toggle-lg" checked={on} disabled={busy} aria-label={e.name} onChange={() => void run(e.key, !on)} />
+      </label>
+      {err ? <p class="text-xs text-error">{err}</p> : null}
+    </div>
+  );
+}
+
+function renderView(view: TemplateView, entities: NativeEntity[], state: NativeState, command: Command, extra: NativeEntity[] = []) {
   switch (view) {
     case "blanket":
-      return <BlanketView entities={entities} state={state} command={command} />;
+      return <BlanketView entities={entities} extra={extra} state={state} command={command} />;
     case "radar":
       return <RadarView entities={entities} state={state} />;
     case "gauges":
@@ -322,16 +503,18 @@ export function FirmwareMismatch({ state, fw }: { state: NativeState; fw?: Firmw
 export function TemplatedLive({ state, command, platforms, fw }: { state: NativeState; command: Command; platforms: string[]; fw?: FirmwareContext }) {
   const plan = usePlan(state, platforms);
   const empty = !plan.sections.some((s) => s.entities.length);
+  // Matelas : la santé de la carte rejoint le pli « Diagnostic » de la page (un seul pli).
+  const blanket = plan.sections.some((s) => s.template.view === "blanket" && s.entities.length);
   return (
     <div class="flex min-w-0 flex-col gap-5" data-testid="native-tiles">
       <FirmwareMismatch state={state} fw={fw} />
       {plan.sections.map(({ template, entities }) => (
         <Section key={template.id} tpl={template}>
-          {renderView(template.view, entities as NativeEntity[], state, command)}
+          {renderView(template.view, entities as NativeEntity[], state, command, template.view === "blanket" ? (plan.health as NativeEntity[]) : [])}
         </Section>
       ))}
       {empty && state.status === "prêt" ? <EmptyState illustration="devices" title={t("deviceTemplates.empty_title")} description={emptyCause(state, plan)} /> : null}
-      <Health entities={plan.health as NativeEntity[]} state={state} />
+      {blanket ? null : <Health entities={plan.health as NativeEntity[]} state={state} />}
     </div>
   );
 }
