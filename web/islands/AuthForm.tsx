@@ -2,7 +2,8 @@
 import { useEffect, useState } from "preact/hooks";
 import { apiJson, type SessionPayload } from "../lib/spaces";
 import { Banner, Field } from "./Spaces";
-import { t } from "../i18n";
+import { t, tServer } from "../i18n";
+import { fr } from "../i18n/fr";
 
 function goNext(fallback: string) {
   const next = new URLSearchParams(location.search).get("next");
@@ -28,8 +29,9 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           location.replace("/demarrage");
           return;
         }
-      } catch {
-        /* continue */
+      } catch (err) {
+        // Base injoignable : on le dit tout de suite, avant même la saisie.
+        if (err instanceof Error && err.message === fr["api.db_unavailable"]) setError(tServer(err.message));
       }
       try {
         const session = await apiJson<SessionPayload>("/api/session");
@@ -58,7 +60,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       }
       goNext("/accueil");
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("authForm.couldn_t_do_that"));
+      setError(err instanceof Error ? tServer(err.message) : t("authForm.couldn_t_do_that"));
       setPending(false);
     }
   }

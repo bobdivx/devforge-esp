@@ -129,6 +129,7 @@ export const en: Record<keyof typeof fr, string> = {
   "api.restoring_version": "Restoring version {p0}",
   "api.see_server_logs": "See the server logs.",
   "api.sending_firmware": "Sending firmware: {p0} %",
+  "api.db_unavailable": "Database unavailable: try again, or contact the administrator.",
   "api.server_error_check_logs": "Server error. Check the logs.",
   "api.service_unavailable": "Service unavailable.",
   "api.sign_in_continue": "Sign in to continue.",

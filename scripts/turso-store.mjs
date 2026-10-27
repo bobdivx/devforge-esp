@@ -35,6 +35,29 @@ function fail(status, message) {
   return error;
 }
 
+const NETWORK_CODES = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_SOCKET", "UND_ERR_HEADERS_TIMEOUT"]);
+
+/** Base injoignable (réseau, DNS, Turso arrêté) — à distinguer d'un bug : 503 + message clair. */
+export function isDbUnavailable(error) {
+  if (!error) return false;
+  if (error.code === "db-unavailable") return true;
+  const code = String(error.cause?.code || error.cause?.cause?.code || error.code || "");
+  if (NETWORK_CODES.has(code)) return true;
+  return /fetch failed/i.test(String(error.message || ""));
+}
+
+/** Code réseau sous-jacent (pour le journal serveur). */
+export function networkCause(error) {
+  const c = error?.cause;
+  return [c?.code, c?.message, c?.cause?.code].filter(Boolean).join(" · ") || String(error?.code || "");
+}
+
+/** Tests : oublie le client (changement d'URL). */
+export function __resetDbForTests() {
+  client = undefined;
+  ready = undefined;
+}
+
 export function db() {
   if (!client) {
     const url = process.env.TURSO_DATABASE_URL;
@@ -48,7 +71,11 @@ export function db() {
 export async function ensureTurso() {
   loadDotEnv();
   DEVICE_DEFAULTS.mqttHost = process.env.DFESP_MQTT_HOST || DEVICE_DEFAULTS.mqttHost || "127.0.0.1";
-  ready ??= migrate();
+  // Une migration échouée (base injoignable) ne doit pas rester en cache : on réessaie à la requête suivante.
+  ready ??= migrate().catch((error) => {
+    ready = undefined;
+    throw error;
+  });
   return ready;
 }
 

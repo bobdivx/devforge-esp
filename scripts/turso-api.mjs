@@ -81,7 +81,11 @@ import {
   listEsphomeComponents,
   getEsphomeComponent,
   getCatalogStats,
+  isDbUnavailable,
+  networkCause,
 } from "./turso-store.mjs";
+
+const DB_UNAVAILABLE = "Base indisponible : réessayez, ou contactez l’administrateur.";
 
 function json(res, status, body, headers) {
   res.statusCode = status;
@@ -1619,12 +1623,18 @@ async function routeTurso(req, res, next) {
 
     json(res, 404, { error: "Adresse inconnue." });
   } catch (error) {
+    if (isDbUnavailable(error)) {
+      console.error(`[Turso API Error] ${req.method} ${req.url} → 503 base injoignable`, { message: error.message, cause: networkCause(error) });
+      json(res, 503, { error: DB_UNAVAILABLE, code: "db-unavailable" }, { "retry-after": "10" });
+      return;
+    }
     const status = Number(error?.status) || 500;
     const safe = status === 400 || status === 401 || status === 403 || status === 404 || status === 409 || status === 503;
     
     // Journaliser l'erreur côté serveur avec contexte
     console.error(`[Turso API Error] ${req.method} ${req.url} → ${status}`, {
       message: error.message,
+      cause: networkCause(error) || undefined,
       stack: error.stack?.split('\n').slice(0, 3).join('\n'),
       safe
     });

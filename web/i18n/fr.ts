@@ -127,6 +127,7 @@ export const fr = {
   "api.restoring_version": "Restauration de la version {p0}",
   "api.see_server_logs": "Voir les logs serveur.",
   "api.sending_firmware": "Envoi du firmware : {p0} %",
+  "api.db_unavailable": "Base indisponible : réessayez, ou contactez l’administrateur.",
   "api.server_error_check_logs": "Erreur serveur. Consultez les logs.",
   "api.service_unavailable": "Service indisponible.",
   "api.sign_in_continue": "Connectez-vous pour continuer.",
