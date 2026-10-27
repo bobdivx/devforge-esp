@@ -18,7 +18,8 @@ RUN mkdir -p /site \
   && if [ -f dist/client/index.html ] || [ -d dist/client/accueil ]; then cp -a dist/client/. /site/; \
      else cp -a dist/. /site/; fi
 
-FROM node:22-bookworm-slim
+# Debian 13 (trixie) : Python 3.13, exigé par ESPHome ≥ 2026.7 (bookworm n'a que 3.11 → bloqué en 2026.6.5).
+FROM node:22-trixie-slim
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
      ca-certificates \
