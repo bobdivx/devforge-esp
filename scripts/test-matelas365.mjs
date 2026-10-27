@@ -57,6 +57,10 @@ assert.match(y, /6E400002-B5A3-F393-E0A9-E50E24DCCA9E/);
 assert.match(y, /mat365::frame\(cmd, b2, b3, b4, b5\)/);
 assert.match(y, /find\("iBlanket"\)/, "scan BLE : nom iBlanket journalisé");
 assert.match(y, /Matelas365 trouvé : %s/);
+assert.match(y, /millis\(\) - id\(trouve_log_ms\) >= 30000\) \{\n\s+ESP_LOGI\("mat365", "Matelas365 trouvé : %s/, "au plus 1 ligne « trouvé » par 30 s");
+assert.match(y, /ESP_LOGV\("mat365", "Matelas365 trouvé/, "détail par annonce en VERBOSE");
+assert.equal((y.match(/ESP_LOGI\("mat365", "Matelas365 trouvé/g) || []).length, 1, "aucune autre ligne INFO par annonce");
+assert.match(y, /Radio matelas : %d annonces en 60 s/, "bilan 60 s conservé");
 assert.doesNotMatch(y, /address_str\(\)/, "API dépréciée remplacée (address_str_to)");
 // Secrets : uniquement ceux du serveur, aucun en clair
 const secrets = [...y.matchAll(/:\s*!secret\s+(\w+)/g)].map((m) => m[1]).sort();

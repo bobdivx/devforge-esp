@@ -320,6 +320,13 @@ globals:
   - id: ota_en_cours
     type: bool
     initial_value: "false"
+  # Journal « Matelas365 trouvé » limité (~3 annonces/s) : au plus 1 ligne par 30 s, le reste en VERBOSE.
+  - id: trouve_log_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: trouve_n
+    type: int
+    initial_value: "0"
 
 esp32_ble_tracker:
   # Valeurs par défaut d'ESPHome 2026.10 avec le Wi-Fi (coexistence logicielle), écrites pour les figer :
@@ -359,7 +366,16 @@ esp32_ble_tracker:
               ESP_LOGD("mat365", "Ignoré : %s (nom '%s' différent de 'iBlanket')", addr, x.get_name().c_str());
               return;
             }
-            ESP_LOGI("mat365", "Matelas365 trouvé : %s (nom '%s', RSSI %d)", addr, x.get_name().c_str(), x.get_rssi());
+            // Une annonce toutes les ~300 ms : une seule ligne INFO par 30 s (nombre d'annonces depuis la
+            // précédente), le détail de chaque annonce en VERBOSE. Le bilan « Radio matelas » reste toutes les 60 s.
+            id(trouve_n)++;
+            if (id(trouve_log_ms) == 0 || millis() - id(trouve_log_ms) >= 30000) {
+              ESP_LOGI("mat365", "Matelas365 trouvé : %s (nom '%s', RSSI %d) ; %d annonce(s) depuis la ligne précédente", addr, x.get_name().c_str(), x.get_rssi(), id(trouve_n));
+              id(trouve_log_ms) = millis() | 1;
+              id(trouve_n) = 0;
+            } else {
+              ESP_LOGV("mat365", "Matelas365 trouvé : %s (RSSI %d)", addr, x.get_rssi());
+            }
             if (id(mac_cible) == 0) { id(ble_rssi) = x.get_rssi(); id(ble_rssi_ms) = millis() | 1; }
             if (id(mac_manuelle) || id(mac_memorisee) != 0) return;
             uint64_t a = x.address_uint64();
