@@ -83,7 +83,7 @@ export function generateMatelas365Yaml(input) {
         "# prend le SEUL appareil nommé exactement « iBlanket », le mémorise en flash (survit au redémarrage)",
         "# et s'y connecte. Plusieurs vus : aucune connexion, signalé dans « Détection du matelas ».",
         "# Bouton « Oublier le matelas » pour en changer. Une adresse saisie ici prime sur la détection.",
-        "# Fermez l'app Android : le matelas n'accepte qu'une connexion BLE à la fois.",
+        "# Le matelas n'accepte qu'une connexion BLE à la fois (un seul appareil connecté).",
     ].join("\n"))
         .replace("@@MAC@@", mac)
         .replace("@@NAME@@", input.esphomeName)
@@ -126,12 +126,15 @@ esphome:
               } else if (ev == ESP_GATTC_OPEN_EVT && p->open.status != ESP_GATT_OK && p->open.status != ESP_GATT_ALREADY_OPEN) {
                 id(ble_statut) = p->open.status;
                 const int n = ++id(ble_echecs);
-                const uint32_t att = std::min<uint32_t>(60000, 5000u << std::min(n - 1, 4));
+                // Après 10 échecs d'affilée : 10 min entre deux essais (la radio reste au Wi-Fi).
+                const uint32_t att = n >= 10 ? 600000u : std::min<uint32_t>(60000, 5000u << std::min(n - 1, 4));
                 id(ble_reessai_ms) = (millis() + att) | 1;
                 // Pause : sans adresse, le client ignore les annonces ; la surveillance la redonne à l'échéance.
                 id(matelas).set_address(0);
-                ESP_LOGW("mat365", "Connexion au matelas échouée (%d d'affilée, raison 0x%02x, statut %d, RSSI %d dBm) : nouvel essai dans %u s",
-                         n, id(ble_raison), p->open.status, id(ble_rssi), (unsigned) (att / 1000));
+                // Type d'adresse utilisé (repris de l'annonce) : E3:… est une adresse aléatoire statique → « random ».
+                const bool aleatoire = id(matelas).get_remote_addr_type() == BLE_ADDR_TYPE_RANDOM;
+                ESP_LOGW("mat365", "Connexion au matelas échouée (%d d'affilée, raison 0x%02x, statut %d, RSSI %d dBm, adresse %s) : nouvel essai dans %u s",
+                         n, id(ble_raison), p->open.status, id(ble_rssi), aleatoire ? "random" : "public", (unsigned) (att / 1000));
               } else if (ev == ESP_GATTC_SEARCH_CMPL_EVT) {
                 id(ble_echecs) = 0;
                 id(ble_reessai_ms) = 0;
@@ -281,6 +284,10 @@ globals:
   - id: ble_rssi_max
     type: int
     initial_value: "-127"
+  # Meilleur RSSI d'un AUTRE appareil Bluetooth sur la même période : repère pour l'antenne de la carte.
+  - id: ble_voisin_max
+    type: int
+    initial_value: "-127"
   # Mise à jour OTA en cours : aucune reprise de connexion BLE.
   - id: ota_en_cours
     type: bool
@@ -308,6 +315,8 @@ esp32_ble_tracker:
               id(ble_annonces)++;
               if (r < id(ble_rssi_min)) id(ble_rssi_min) = r;
               if (r > id(ble_rssi_max)) id(ble_rssi_max) = r;
+            } else if (x.get_rssi() > id(ble_voisin_max) && x.get_rssi() < 0) {
+              id(ble_voisin_max) = x.get_rssi();
             }
             if (x.get_name().find("iBlanket") == std::string::npos) return;
             char addr[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
@@ -531,9 +540,11 @@ interval:
           static uint32_t bilan = 0;
           if (cible != 0 && millis() - bilan >= 60000) {
             if (bilan != 0) {
+              // « Meilleur autre appareil » fort (> -70) et matelas faible : la carte capte bien, l'émetteur du
+              // matelas (boîtier de commande) est loin, masqué ou peu puissant. Tout faible : antenne de la carte.
               if (id(ble_annonces) > 0)
-                ESP_LOGI("mat365", "Radio matelas : %d annonces en 60 s, RSSI moyen %d dBm (min %d, max %d)",
-                         id(ble_annonces), id(ble_rssi), id(ble_rssi_min), id(ble_rssi_max));
+                ESP_LOGI("mat365", "Radio matelas : %d annonces en 60 s, RSSI moyen %d dBm (min %d, max %d) ; meilleur autre appareil %d dBm",
+                         id(ble_annonces), id(ble_rssi), id(ble_rssi_min), id(ble_rssi_max), id(ble_voisin_max));
               else if (st != CS::ESTABLISHED)
                 ESP_LOGW("mat365", "Radio matelas : aucune annonce en 60 s (matelas connecté ailleurs, hors tension ou hors de portée)");
             }
@@ -541,9 +552,21 @@ interval:
             id(ble_annonces) = 0;
             id(ble_rssi_min) = 0;
             id(ble_rssi_max) = -127;
+            id(ble_voisin_max) = -127;
           }
           const bool attente = id(ble_reessai_ms) != 0 && (int32_t) (millis() - id(ble_reessai_ms)) < 0;
-          if (cible != 0 && cl->enabled && cl->get_address() == 0 && st == CS::IDLE && !attente) {
+          // Wi-Fi perdu : plus de tentative de connexion BLE (la radio est rendue au Wi-Fi pour qu'il se reconnecte),
+          // sauf si un arrêt de chauffe attend la reconnexion (sécurité d'abord). Le scan continue.
+          const bool wifi_ok = wifi::global_wifi_component->is_connected();
+          const bool pause_wifi = !wifi_ok && id(off_pending) < 0;
+          static bool pause_wifi_signalee = false;
+          if (pause_wifi != pause_wifi_signalee) {
+            pause_wifi_signalee = pause_wifi;
+            if (pause_wifi) ESP_LOGW("mat365", "Wi-Fi perdu : connexion Bluetooth en pause jusqu'au retour du Wi-Fi");
+            else ESP_LOGI("mat365", "Wi-Fi revenu : connexion Bluetooth reprise");
+          }
+          if (pause_wifi && st == CS::IDLE && cl->get_address() != 0) cl->set_address(0);
+          if (cible != 0 && cl->enabled && cl->get_address() == 0 && st == CS::IDLE && !attente && !pause_wifi) {
             cl->set_address(cible);
             ESP_LOGI("mat365", "Adresse du matelas redonnée au client BLE : reconnexion automatique");
           }
@@ -563,20 +586,21 @@ interval:
           std::string txt;
           const bool vu = id(cible_vue_ms) != 0 && millis() - id(cible_vue_ms) < 15000;
           if (!cl->enabled) txt = "Connexion BLE coupée (interrupteur) : rallumez-la pour connecter le matelas";
+          else if (pause_wifi && st != CS::ESTABLISHED) txt = "Wi-Fi perdu : connexion Bluetooth en pause";
           else if (cible == 0) txt = "En attente de détection du matelas";
           else if (st == CS::ESTABLISHED) txt = "Connecté au matelas";
           else if (st == CS::CONNECTED) txt = "Connecté, lecture des services du matelas…";
           else if (st == CS::DISCOVERED || st == CS::CONNECTING) txt = "Connexion au matelas…";
           else if (st == CS::DISCONNECTING) txt = "Déconnexion…";
           else if (st == CS::INIT) txt = "Bluetooth en démarrage…";
-          else if (faible) txt = "Signal faible (" + to_string(id(ble_rssi)) + " dBm) : rapprochez la carte (moins de 2 m), antenne dégagée loin du métal ; "
-                                 "vérifiez aussi qu'aucun téléphone ni l'app n'est connecté au matelas";
-          else if (attente) txt = "Connexion échouée (" + to_string(id(ble_echecs)) + " fois) : matelas visible mais sans réponse "
-                                  "(app ou téléphone connecté ?), nouvel essai dans " +
+          else if (faible) txt = "Signal faible (" + to_string(id(ble_rssi)) + " dBm), trop juste pour se connecter : placez la carte "
+                                 "près du boîtier de commande du matelas (l'émetteur), antenne dégagée, loin du métal";
+          else if (attente) txt = "Connexion échouée (" + to_string(id(ble_echecs)) + " fois) : le matelas émet mais ne répond pas "
+                                  "(signal trop juste ?), nouvel essai dans " +
                                   to_string((id(ble_reessai_ms) - millis()) / 1000 + 1) + " s";
           else if (vu) txt = "Matelas visible : connexion automatique en cours";
           else if (millis() < 30000) txt = "Recherche du matelas…";
-          else txt = "Matelas introuvable : il n'émet pas. Fermez l'app Android (un seul appareil à la fois), vérifiez qu'il est sous tension et à portée";
+          else txt = "Matelas introuvable : il n'émet pas. Vérifiez qu'il est sous tension et à portée (un seul appareil connecté à la fois)";
           if (id(lien_ble).state != txt) {
             id(lien_ble).publish_state(txt);
             ESP_LOGI("mat365", "Lien BLE : %s", txt.c_str());
@@ -922,7 +946,7 @@ switch:
       - script.execute:
           id: mat_off
           zone: 1
-  # Coupe la connexion BLE (pour laisser l'app Android se connecter). Rallumée d'office à chaque démarrage.
+  # Coupe la connexion BLE (pour laisser un autre appareil, ex. un téléphone, se connecter). Rallumée d'office à chaque démarrage.
   - platform: ble_client
     ble_client_id: matelas
     id: connexion_ble

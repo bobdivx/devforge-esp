@@ -99,9 +99,10 @@ assert.match(y, /^debug:\n  update_interval: 600s/m, "santé : cause du redémar
 assert.equal((y.match(/id\(etat_securite\)\.publish_state\(/g) || []).length, 6, "sécurité : surveillance, durée, HA, erreur, attente, envoi");
 // Connexion BLE automatique : active d'office au démarrage, adresse redonnée si effacée, état du lien publié
 assert.match(y, /on_boot:[\s\S]*id\(matelas\)\.set_enabled\(true\);\n\s+id\(connexion_ble\)\.publish_state\(true\);/);
-assert.match(y, /if \(cible != 0 && cl->enabled && cl->get_address\(\) == 0 && st == CS::IDLE && !attente\) \{\n\s+cl->set_address\(cible\);/);
+assert.match(y, /if \(cible != 0 && cl->enabled && cl->get_address\(\) == 0 && st == CS::IDLE && !attente && !pause_wifi\) \{\n\s+cl->set_address\(cible\);/);
 assert.match(y, /name: "Lien Bluetooth du matelas"/);
-assert.match(y, /Fermez l'app Android/);
+assert.match(y, /Matelas introuvable : il n'émet pas/);
+assert.doesNotMatch(y, /l'app Android|ni l'app|app ou téléphone/, "l'app n'est plus citée comme cause");
 assert.doesNotMatch(y.split("on_connect:")[1].split("on_disconnect:")[0], /mat_|script\.execute|ble_write/, "la connexion n'envoie rien au matelas");
 assert.match(y, /id\(niveau_actuel_gauche\)\.publish_state\(NAN\);/, "hors connexion : état réel inconnu");
 assert.equal((y.match(/ble_client\.ble_write:/g) || []).length, 1, "une seule écriture BLE (mat_write, trames connues)");
@@ -231,7 +232,12 @@ assert.ok(!planDevice([ent("switch", "Relais")], ["gpio"]).sections.some((s) => 
   assert.ok(!/ble_write|mat_heat|mat_write|script\.execute|\.execute\(/.test(veille), "la veille n'envoie rien au matelas");
   assert.match(yy, /id\(matelas\)\.register_ble_node\(&veille\);/);
   assert.match(yy, /mat365::ble_tx_power_p9\(\)/, "puissance d'émission +9 dBm");
-  assert.match(yy, /Signal faible \(" \+ to_string\(id\(ble_rssi\)\) \+ " dBm\) : rapprochez la carte \(moins de 2 m\), antenne dégagée loin du métal ; "\n\s+"vérifiez aussi qu'aucun téléphone ni l'app n'est connecté au matelas"/);
+  assert.match(yy, /Signal faible \(" \+ to_string\(id\(ble_rssi\)\) \+ " dBm\), trop juste pour se connecter : placez la carte "\n\s+"près du boîtier de commande du matelas/);
+  assert.match(yy, /meilleur autre appareil %d dBm/, "repère antenne : meilleur autre appareil");
+  assert.match(veille, /n >= 10 \? 600000u :/, "après 10 échecs : 10 min entre deux essais");
+  assert.match(yy, /const bool pause_wifi = !wifi_ok && id\(off_pending\) < 0;/, "Wi-Fi perdu : BLE en pause sauf arrêt en attente");
+  assert.match(yy, /st == CS::IDLE && !attente && !pause_wifi\)/);
+  assert.match(yy, /get_remote_addr_type\(\) == BLE_ADDR_TYPE_RANDOM/, "type d'adresse dans le journal d'échec");
   assert.match(yy, /interval: 320ms\n\s+window: 320ms\n\s+connection_scan_window: 30ms/, "paramètres de scan documentés ESPHome 2026.10");
   assert.match(yy, /id\(ble_rssi\) = frais \? \(3 \* id\(ble_rssi\) \+ r - 2\) \/ 4 : r;/, "RSSI lissé");
   assert.match(yy, /id\(ble_rssi\) < -85/);
