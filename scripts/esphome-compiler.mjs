@@ -754,12 +754,32 @@ export async function compileStatus() {
   return { instance: INSTANCE_ID, prewarm: prewarmStatus(), lock, queue: jobs.filter((j) => j.status === "pending" || j.status === "compiling"), jobs };
 }
 
+/** Version d'ESPHome réellement utilisée pour compiler (« esphome version », lue une fois). */
+let esphomeVersionP = null;
+export function esphomeVersion() {
+  esphomeVersionP ||= new Promise((resolveV) => {
+    if (!existsSync(ESPHOME_BIN)) return resolveV(null);
+    let out = "";
+    const p = spawn(ESPHOME_BIN, ["version"], { stdio: ["ignore", "pipe", "ignore"] });
+    const timer = setTimeout(() => p.kill("SIGKILL"), 20000);
+    p.stdout.on("data", (d) => (out += d));
+    p.on("error", () => resolveV(null));
+    p.on("close", () => {
+      clearTimeout(timer);
+      resolveV(/(\d{4}\.\d+\.\d+\S*)/.exec(out)?.[1] || null);
+    });
+  });
+  return esphomeVersionP;
+}
+
 /** Résumé public (sans détail des jobs) pour /api/health. */
 export async function compilerHealth() {
   const lock = await readLock(LOCK_PATH).catch(() => null);
   const p = prewarmStatus();
   return {
     bootAt: health.bootAt,
+    // Sans attendre (Python lent à démarrer) : null au tout premier appel, puis la version.
+    esphomeVersion: await Promise.race([esphomeVersion(), new Promise((r) => setTimeout(() => r(null), 300))]),
     orphansCleaned: health.orphansCleaned,
     staleLockTaken: health.staleLockTaken,
     active: active.size,

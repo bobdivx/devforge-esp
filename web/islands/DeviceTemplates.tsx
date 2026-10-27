@@ -273,6 +273,8 @@ function BlanketView({ entities, extra = [], state, command }: { entities: Nativ
   };
   const val = (e?: NativeEntity) => (e ? state.values[e.key]?.value : undefined);
   const connected = pick("connected");
+  const linkState = pick("link_state");
+  const bleLink = pick("ble_link");
   const errorFlag = pick("error_flag");
   const errorCode = pick("error_code");
   const address = pick("address");
@@ -306,14 +308,27 @@ function BlanketView({ entities, extra = [], state, command }: { entities: Nativ
   const diag = all.filter((e) => !used.has(e.key) && e !== typeEntity);
   if (typeEntity) diag.unshift(typeEntity);
   const actions = useRun(command);
+  // Interrupteur « Connexion BLE » explicitement éteint (ancien firmware : état jamais publié, lu comme éteint).
+  const linkOff = !link && bleLink != null && val(bleLink) === false;
   return (
     <div class="flex min-w-0 flex-col gap-4" data-view="blanket">
       <div class="surface tile grid min-w-0 grid-cols-1 gap-2 p-3 min-[420px]:grid-cols-2 lg:grid-cols-3" data-testid="blanket-status" role="status">
-        <StatusCell label={t("deviceTemplates.blanket_ble")} value={connected ? (link ? t("deviceTemplates.blanket_ble_on") : t("deviceTemplates.blanket_ble_off")) : "—"} tone={link ? "ok" : "warn"} testid="blanket-ble" />
+        <StatusCell label={t("deviceTemplates.blanket_ble")} value={link ? t("deviceTemplates.blanket_ble_on") : String(val(linkState) || (connected ? t("deviceTemplates.blanket_ble_off") : "—"))} tone={link ? "ok" : "warn"} testid="blanket-ble" />
         <StatusCell label={t("deviceTemplates.blanket_detection")} value={String(val(detection) ?? "—")} tone={link ? "ok" : "idle"} />
         <StatusCell label={t("deviceTemplates.blanket_address")} value={String(val(address) ?? "—")} mono />
         <StatusCell label={t("deviceTemplates.blanket_error")} value={inError ? t("deviceTemplates.blanket_error_code", { code: code ?? "?" }) : t("deviceTemplates.blanket_error_none")} tone={inError ? "bad" : "ok"} testid="blanket-error" />
         <StatusCell label={t("deviceTemplates.blanket_safety")} value={safetyText || "—"} tone={cut ? "bad" : pending ? "warn" : safetyText ? "ok" : "idle"} testid="blanket-safety" />
+        {!link && connected ? (
+          <div class="flex min-w-0 flex-col gap-2 rounded-xl border border-warning/40 p-3 min-[420px]:col-span-2 lg:col-span-3" data-testid="blanket-link-help">
+            {linkOff ? <p class="text-sm font-semibold">{t("deviceTemplates.blanket_link_off")}</p> : null}
+            <p class="text-sm text-base-content/75">{t("deviceTemplates.blanket_one_client")}</p>
+            {linkOff && bleLink ? (
+              <button type="button" class="btn btn-primary min-h-11 w-full rounded-2xl sm:w-fit" disabled={actions.busy} data-testid="blanket-link-on" onClick={() => void actions.run(bleLink.key, true)}>
+                {t("deviceTemplates.blanket_link_on")}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div class="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">

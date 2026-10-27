@@ -29,9 +29,12 @@ RUN apt-get update \
      python3-venv \
   && rm -rf /var/lib/apt/lists/*
 
-# ESPHome dans un venv Python
+# ESPHome dans un venv Python, version FIXÉE : sans numéro, la couche Docker en cache gardait une
+# ancienne version (2026.6.5) indéfiniment. 2026.10.0 corrige notamment l'abonnement aux notifications
+# BLE (services libérés avant l'écriture du CCCD) utilisé par matelas365. Monter de version = changer ici.
+ARG ESPHOME_VERSION=2026.10.0
 RUN python3 -m venv /opt/esphome-venv \
-  && /opt/esphome-venv/bin/pip install --no-cache-dir esphome
+  && /opt/esphome-venv/bin/pip install --no-cache-dir "esphome==${ESPHOME_VERSION}"
 
 ENV PATH="/opt/esphome-venv/bin:$PATH"
 ENV PLATFORMIO_CORE_DIR="/app/.platformio"

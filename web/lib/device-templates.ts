@@ -83,6 +83,7 @@ export type BlanketRole =
   | "sanitize"
   | "forget"
   | "ble_link"
+  | "link_state"
   | "other";
 
 export function blanketRole(e: TemplateEntity): BlanketRole {
@@ -108,6 +109,7 @@ export function blanketRole(e: TemplateEntity): BlanketRole {
       if (/\b(connecte|connected|connection|connexion)\b/.test(s)) return "connected";
       return "other";
     case "text_sensor":
+      if (/\b(lien|link)\b/.test(s)) return "link_state";
       if (/\b(securite|safety)\b/.test(s)) return "safety";
       if (/\b(adresse|address)\b/.test(s) && !/\b(ip)\b/.test(s)) return "address";
       if (/\b(detection|discovery)\b/.test(s)) return "detection";

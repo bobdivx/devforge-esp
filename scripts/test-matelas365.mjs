@@ -82,7 +82,7 @@ assert.match(y, /Matelas en erreur \(code %d\)/, "erreur matelas → arrêt (com
 // Détection automatique de l'adresse (aucun octet de protocole ajouté)
 assert.match(y, /- id: mac_memorisee\n    type: uint64_t\n    restore_value: true/, "adresse mémorisée en flash");
 assert.match(y, /if \(x\.get_name\(\) != "iBlanket"\)/, "connexion auto seulement vers un nom exactement « iBlanket »");
-assert.match(y, /c\.size\(\) == 1\) \{\n\s+id\(mac_memorisee\) = c\[0\];\n\s+id\(matelas\)\.set_address\(c\[0\]\);/, "un seul matelas vu → retenu");
+assert.match(y, /c\.size\(\) == 1\) \{\n\s+id\(mac_memorisee\) = c\[0\];\n\s+id\(mac_cible\) = c\[0\];\n[^\n]*\n\s+id\(matelas\)\.set_address\(c\[0\]\);/, "un seul matelas vu → retenu");
 assert.match(y, /Plusieurs matelas « iBlanket » vus/, "plusieurs vus → aucune connexion, signalé");
 assert.match(y, /if \(id\(matelas\)\.get_address\(\) != 0\) \{\n\s+id\(mac_manuelle\) = true;/, "adresse saisie : elle prime");
 assert.match(y, /name: "Adresse du matelas"/);
@@ -97,6 +97,12 @@ assert.match(y, /id\(octet_4\)\.publish_state\(x\[4\]\);/);
 assert.match(y, /id\(matelas_en_erreur\)\.publish_state\(err != 0\);/);
 assert.match(y, /^debug:\n  update_interval: 600s/m, "santé : cause du redémarrage");
 assert.equal((y.match(/id\(etat_securite\)\.publish_state\(/g) || []).length, 6, "sécurité : surveillance, durée, HA, erreur, attente, envoi");
+// Connexion BLE automatique : active d'office au démarrage, adresse redonnée si effacée, état du lien publié
+assert.match(y, /on_boot:[\s\S]*id\(matelas\)\.set_enabled\(true\);\n\s+id\(connexion_ble\)\.publish_state\(true\);/);
+assert.match(y, /if \(cible != 0 && cl->enabled && cl->get_address\(\) == 0 && st == CS::IDLE\) \{\n\s+cl->set_address\(cible\);/);
+assert.match(y, /name: "Lien Bluetooth du matelas"/);
+assert.match(y, /Fermez l'app Android/);
+assert.doesNotMatch(y.split("on_connect:")[1].split("on_disconnect:")[0], /mat_|script\.execute|ble_write/, "la connexion n'envoie rien au matelas");
 assert.match(y, /id\(niveau_actuel_gauche\)\.publish_state\(NAN\);/, "hors connexion : état réel inconnu");
 assert.equal((y.match(/ble_client\.ble_write:/g) || []).length, 1, "une seule écriture BLE (mat_write, trames connues)");
 assert.equal((y.match(/mat365::frame\(/g) || []).length, 2, "trames construites uniquement par mat_write");
@@ -177,6 +183,7 @@ const roles = Object.fromEntries(
     ["text_sensor", "Adresse IP"],
     ["text_sensor", "Détection du matelas"],
     ["text_sensor", "Sécurité"],
+    ["text_sensor", "Lien Bluetooth du matelas"],
     ["button", "Tout éteindre"],
     ["button", "Assainissement (5 h)"],
     ["button", "Oublier le matelas"],
@@ -200,6 +207,7 @@ assert.deepEqual(roles, {
   "Adresse IP": "other",
   "Détection du matelas": "detection",
   "Sécurité": "safety",
+  "Lien Bluetooth du matelas": "link_state",
   "Tout éteindre": "off_all",
   "Assainissement (5 h)": "sanitize",
   "Oublier le matelas": "forget",

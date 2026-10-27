@@ -147,11 +147,16 @@ esphome:
     then:
       - lambda: |-
           // Adresse donnée dans le YAML : elle prime. Sinon, celle mémorisée en flash, sinon recherche.
+          // Connexion BLE active d'office : la carte se connecte seule au matelas (aucune commande de chauffe envoyée).
+          id(matelas).set_enabled(true);
+          id(connexion_ble).publish_state(true);
           if (id(matelas).get_address() != 0) {
             id(mac_manuelle) = true;
+            id(mac_cible) = id(matelas).get_address();
             id(etat_detection).publish_state("Adresse saisie (manuelle)");
           } else if (id(mac_memorisee) != 0) {
             id(matelas).set_address(id(mac_memorisee));
+            id(mac_cible) = id(mac_memorisee);
             id(etat_detection).publish_state("Matelas mémorisé");
           } else {
             id(etat_detection).publish_state("Recherche d'un matelas « iBlanket »…");
@@ -227,6 +232,13 @@ globals:
   - id: candidats_signales
     type: int
     initial_value: "0"
+  # Lien BLE : adresse visée (saisie ou mémorisée, 0 = aucune) et dernière annonce vue de ce matelas
+  - id: mac_cible
+    type: uint64_t
+    initial_value: "0"
+  - id: cible_vue_ms
+    type: uint32_t
+    initial_value: "0"
 
 esp32_ble_tracker:
   scan_parameters:
@@ -234,6 +246,7 @@ esp32_ble_tracker:
   on_ble_advertise:
     - then:
         - lambda: |-
+            if (id(mac_cible) != 0 && x.address_uint64() == id(mac_cible)) id(cible_vue_ms) = millis() | 1;
             if (x.get_name().find("iBlanket") == std::string::npos) return;
             char addr[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
             x.address_str_to(addr);
@@ -420,6 +433,8 @@ interval:
           auto &c = id(candidats);
           if (c.size() == 1) {
             id(mac_memorisee) = c[0];
+            id(mac_cible) = c[0];
+            id(cible_vue_ms) = millis() | 1;
             id(matelas).set_address(c[0]);
             id(etat_detection).publish_state("Matelas détecté et mémorisé");
             id(mat_publier_adresse).execute();
@@ -430,6 +445,36 @@ interval:
             ESP_LOGW("mat365", "%u matelas « iBlanket » vus : aucune connexion (saisissez l'adresse dans DevForge)", (unsigned) c.size());
             id(etat_detection).publish_state("Plusieurs matelas « iBlanket » vus (" + to_string(c.size()) +
                                              ") : aucune connexion, saisissez l'adresse");
+          }
+  # Lien BLE : connexion automatique pilotée par l'adresse visée, reprise seule si le lien tombe.
+  # Ne fait que (re)donner l'adresse au client BLE : aucune trame envoyée, jamais de chauffe.
+  - interval: 5s
+    then:
+      - lambda: |-
+          using CS = esp32_ble_tracker::ClientState;
+          auto *cl = id(matelas);
+          const uint64_t cible = id(mac_cible);
+          const CS st = cl->state();
+          // L'adresse a été effacée par la pile BLE (échec de connexion…) : on la redonne, la connexion repart seule.
+          if (cible != 0 && cl->enabled && cl->get_address() == 0 && st == CS::IDLE) {
+            cl->set_address(cible);
+            ESP_LOGI("mat365", "Adresse du matelas redonnée au client BLE : reconnexion automatique");
+          }
+          std::string txt;
+          const bool vu = id(cible_vue_ms) != 0 && millis() - id(cible_vue_ms) < 15000;
+          if (!cl->enabled) txt = "Connexion BLE coupée (interrupteur) : rallumez-la pour connecter le matelas";
+          else if (cible == 0) txt = "En attente de détection du matelas";
+          else if (st == CS::ESTABLISHED) txt = "Connecté au matelas";
+          else if (st == CS::CONNECTED) txt = "Connecté, lecture des services du matelas…";
+          else if (st == CS::DISCOVERED || st == CS::CONNECTING) txt = "Connexion au matelas…";
+          else if (st == CS::DISCONNECTING) txt = "Déconnexion…";
+          else if (st == CS::INIT) txt = "Bluetooth en démarrage…";
+          else if (vu) txt = "Matelas visible : connexion automatique en cours";
+          else if (millis() < 30000) txt = "Recherche du matelas…";
+          else txt = "Matelas introuvable : il n'émet pas. Fermez l'app Android (un seul appareil à la fois), vérifiez qu'il est sous tension et à portée";
+          if (id(lien_ble).state != txt) {
+            id(lien_ble).publish_state(txt);
+            ESP_LOGI("mat365", "Lien BLE : %s", txt.c_str());
           }
   - interval: 60s
     then:
@@ -632,6 +677,10 @@ text_sensor:
     name: "Dernière trame"
     entity_category: diagnostic
   - platform: template
+    id: lien_ble
+    name: "Lien Bluetooth du matelas"
+    icon: mdi:bluetooth-connect
+  - platform: template
     id: etat_securite
     name: "Sécurité"
     icon: mdi:shield-check-outline
@@ -754,9 +803,10 @@ switch:
       - script.execute:
           id: mat_off
           zone: 1
-  # Coupe la connexion BLE (pour laisser l'app Android se connecter)
+  # Coupe la connexion BLE (pour laisser l'app Android se connecter). Rallumée d'office à chaque démarrage.
   - platform: ble_client
     ble_client_id: matelas
+    id: connexion_ble
     name: "Connexion BLE"
     entity_category: config
     restore_mode: ALWAYS_ON
@@ -779,6 +829,7 @@ button:
             return;
           }
           id(mac_memorisee) = 0;
+          id(mac_cible) = 0;
           id(candidats).clear();
           id(premier_vu_ms) = 0;
           id(candidats_signales) = 0;
