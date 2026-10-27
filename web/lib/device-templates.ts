@@ -359,7 +359,7 @@ export interface BlanketRadio {
  * « Erreur Bluetooth ») sinon lecture des journaux (anciens firmwares : « RSSI -94 », « rsn 0x3e »,
  * « reason 0x3e », « status=133 »). Les journaux les plus récents l'emportent.
  */
-export function blanketRadio(input: { rssi?: unknown; error?: unknown; logs?: { message: string }[] }): BlanketRadio {
+export function blanketRadio(input: { rssi?: unknown; error?: unknown; logs?: { message: string }[]; mac?: unknown }): BlanketRadio {
   let rssi = typeof input.rssi === "number" && Number.isFinite(input.rssi) && input.rssi < 0 ? input.rssi : null;
   let reason: string | null = null;
   let status: number | null = null;
@@ -369,10 +369,14 @@ export function blanketRadio(input: { rssi?: unknown; error?: unknown; logs?: { 
   if (er && er[1].toLowerCase() !== "0x00") reason = er[1].toLowerCase();
   if (es) status = Number(es[1]);
   const fromSensor = rssi != null;
+  // « Found device XX:… RSSI=… » est journalisé pour CHAQUE appareil Bluetooth vu : on ne le retient
+  // que pour l'adresse du matelas, sinon le RSSI d'un appareil voisin passerait pour celui du matelas.
+  const mac = String(input.mac ?? "").toUpperCase().match(/([0-9A-F]{2}:){5}[0-9A-F]{2}/)?.[0] || "";
   for (const l of input.logs || []) {
     const m = String(l.message || "");
     const r = m.match(/RSSI[ =]*(-\d{2,3})\b/);
-    if (r && !fromSensor && /(iBlanket|Matelas365|Found device)/i.test(m)) rssi = Number(r[1]);
+    const ours = /Matelas365 trouvé|\(nom 'iBlanket'/i.test(m) || (/Found device/i.test(m) && mac !== "" && m.toUpperCase().includes(mac));
+    if (r && !fromSensor && ours) rssi = Number(r[1]);
     const x = m.match(/\b(?:rsn|reason)\s*(0x[0-9a-f]{2})/i);
     if (x && !er && x[1].toLowerCase() !== "0x00") reason = x[1].toLowerCase();
     const y = m.match(/open error, status=(\d+)/i);

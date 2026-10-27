@@ -313,7 +313,7 @@ function BlanketView({ entities, extra = [], state, command }: { entities: Nativ
   // Interrupteur « Connexion BLE » explicitement éteint (ancien firmware : état jamais publié, lu comme éteint).
   const linkOff = !link && bleLink != null && val(bleLink) === false;
   // Radio : capteurs du firmware récent, sinon journaux (anciens firmwares : « RSSI -94 », « rsn 0x3e », « status=133 »).
-  const radio = blanketRadio({ rssi: val(rssiE), error: val(bleErr), logs: state.logs });
+  const radio = blanketRadio({ rssi: val(rssiE), error: val(bleErr), logs: state.logs, mac: val(address) });
   const errCode = [radio.reason, radio.status != null ? String(radio.status) : null].filter(Boolean).join(" / ");
   const errKey =
     radio.reason === "0x3e" || radio.status === 133

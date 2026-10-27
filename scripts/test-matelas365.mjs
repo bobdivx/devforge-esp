@@ -231,7 +231,9 @@ assert.ok(!planDevice([ent("switch", "Relais")], ["gpio"]).sections.some((s) => 
   assert.ok(!/ble_write|mat_heat|mat_write|script\.execute|\.execute\(/.test(veille), "la veille n'envoie rien au matelas");
   assert.match(yy, /id\(matelas\)\.register_ble_node\(&veille\);/);
   assert.match(yy, /mat365::ble_tx_power_p9\(\)/, "puissance d'émission +9 dBm");
-  assert.match(yy, /Signal trop faible \(" \+ to_string\(id\(ble_rssi\)\) \+ " dBm\) : rapprochez la carte du matelas \(moins de 2 m\)/);
+  assert.match(yy, /Signal faible \(" \+ to_string\(id\(ble_rssi\)\) \+ " dBm\) : rapprochez la carte \(moins de 2 m\), antenne dégagée loin du métal ; "\n\s+"vérifiez aussi qu'aucun téléphone ni l'app n'est connecté au matelas"/);
+  assert.match(yy, /interval: 320ms\n\s+window: 320ms\n\s+connection_scan_window: 30ms/, "paramètres de scan documentés ESPHome 2026.10");
+  assert.match(yy, /id\(ble_rssi\) = frais \? \(3 \* id\(ble_rssi\) \+ r - 2\) \/ 4 : r;/, "RSSI lissé");
   assert.match(yy, /id\(ble_rssi\) < -85/);
   assert.match(yy, /name: "Erreur Bluetooth"/);
   assert.match(yy, /id: rssi_matelas\n\s+name: "Signal Bluetooth du matelas"/);
@@ -258,6 +260,10 @@ assert.ok(!planDevice([ent("switch", "Relais")], ["gpio"]).sections.some((s) => 
   assert.deepEqual(blanketRadio({ rssi: -70, error: "aucune", logs }), { rssi: -70, reason: "0x3e", status: 133, weak: false });
   assert.deepEqual(blanketRadio({ rssi: -88, error: "rsn 0x08 status -1 (1 échecs d'affilée)" }), { rssi: -88, reason: "0x08", status: null, weak: true });
   assert.deepEqual(blanketRadio({}), { rssi: null, reason: null, status: null, weak: false });
+  // « Found device » est journalisé pour tous les appareils : seul celui du matelas compte.
+  const voisins = [{ message: "Found device E3:FB:94:08:38:BE RSSI=-70" }, { message: "Found device 11:22:33:44:55:66 RSSI=-96" }];
+  assert.equal(blanketRadio({ logs: voisins, mac: "E3:FB:94:08:38:BE" }).rssi, -70);
+  assert.equal(blanketRadio({ logs: voisins }).rssi, null, "sans adresse connue : pas de RSSI d'un voisin");
 }
 // Mise à jour du modèle avant OTA : nom, puce, adresse, Wi-Fi et sécurité conservés
 {

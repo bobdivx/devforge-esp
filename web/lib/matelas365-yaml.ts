@@ -304,21 +304,43 @@ globals:
   - id: ble_statut
     type: int
     initial_value: "-1"
+  # Annonces du matelas reçues depuis le dernier bilan (60 s), RSSI min / max sur la période.
+  - id: ble_annonces
+    type: int
+    initial_value: "0"
+  - id: ble_rssi_min
+    type: int
+    initial_value: "0"
+  - id: ble_rssi_max
+    type: int
+    initial_value: "-127"
   # Mise à jour OTA en cours : aucune reprise de connexion BLE.
   - id: ota_en_cours
     type: bool
     initial_value: "false"
 
 esp32_ble_tracker:
+  # Valeurs par défaut d'ESPHome 2026.10 avec le Wi-Fi (coexistence logicielle), écrites pour les figer :
+  # écoute pendant tout l'intervalle (la radio est partagée avec le Wi-Fi par l'arbitre), fenêtre réduite
+  # à 30 ms pendant une connexion pour laisser l'air au lien avec le matelas.
   scan_parameters:
     active: true
+    interval: 320ms
+    window: 320ms
+    connection_scan_window: 30ms
   on_ble_advertise:
     - then:
         - lambda: |-
             if (id(mac_cible) != 0 && x.address_uint64() == id(mac_cible)) {
               id(cible_vue_ms) = millis() | 1;
-              id(ble_rssi) = x.get_rssi();
+              // RSSI lissé (une annonce isolée varie de ±10 dB) + statistiques sur 60 s pour le journal.
+              const int r = x.get_rssi();
+              const bool frais = id(ble_rssi_ms) != 0 && millis() - id(ble_rssi_ms) < 60000 && id(ble_rssi) != 0;
+              id(ble_rssi) = frais ? (3 * id(ble_rssi) + r - 2) / 4 : r;
               id(ble_rssi_ms) = millis() | 1;
+              id(ble_annonces)++;
+              if (r < id(ble_rssi_min)) id(ble_rssi_min) = r;
+              if (r > id(ble_rssi_max)) id(ble_rssi_max) = r;
             }
             if (x.get_name().find("iBlanket") == std::string::npos) return;
             char addr[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
@@ -537,6 +559,22 @@ interval:
             puissance = mat365::ble_tx_power_p9();
             if (puissance) ESP_LOGI("mat365", "Puissance d'émission Bluetooth : +9 dBm");
           }
+          // Bilan radio toutes les 60 s : peu d'annonces = radio occupée (Wi-Fi) ou matelas qui n'émet plus ;
+          // RSSI bas mais régulier = atténuation (distance, antenne, métal).
+          static uint32_t bilan = 0;
+          if (cible != 0 && millis() - bilan >= 60000) {
+            if (bilan != 0) {
+              if (id(ble_annonces) > 0)
+                ESP_LOGI("mat365", "Radio matelas : %d annonces en 60 s, RSSI moyen %d dBm (min %d, max %d)",
+                         id(ble_annonces), id(ble_rssi), id(ble_rssi_min), id(ble_rssi_max));
+              else if (st != CS::ESTABLISHED)
+                ESP_LOGW("mat365", "Radio matelas : aucune annonce en 60 s (matelas connecté ailleurs, hors tension ou hors de portée)");
+            }
+            bilan = millis();
+            id(ble_annonces) = 0;
+            id(ble_rssi_min) = 0;
+            id(ble_rssi_max) = -127;
+          }
           const bool attente = id(ble_reessai_ms) != 0 && (int32_t) (millis() - id(ble_reessai_ms)) < 0;
           if (cible != 0 && cl->enabled && cl->get_address() == 0 && st == CS::IDLE && !attente) {
             cl->set_address(cible);
@@ -564,8 +602,10 @@ interval:
           else if (st == CS::DISCOVERED || st == CS::CONNECTING) txt = "Connexion au matelas…";
           else if (st == CS::DISCONNECTING) txt = "Déconnexion…";
           else if (st == CS::INIT) txt = "Bluetooth en démarrage…";
-          else if (faible) txt = "Signal trop faible (" + to_string(id(ble_rssi)) + " dBm) : rapprochez la carte du matelas (moins de 2 m)";
-          else if (attente) txt = "Connexion échouée (" + to_string(id(ble_echecs)) + " fois) : nouvel essai dans " +
+          else if (faible) txt = "Signal faible (" + to_string(id(ble_rssi)) + " dBm) : rapprochez la carte (moins de 2 m), antenne dégagée loin du métal ; "
+                                 "vérifiez aussi qu'aucun téléphone ni l'app n'est connecté au matelas";
+          else if (attente) txt = "Connexion échouée (" + to_string(id(ble_echecs)) + " fois) : matelas visible mais sans réponse "
+                                  "(app ou téléphone connecté ?), nouvel essai dans " +
                                   to_string((id(ble_reessai_ms) - millis()) / 1000 + 1) + " s";
           else if (vu) txt = "Matelas visible : connexion automatique en cours";
           else if (millis() < 30000) txt = "Recherche du matelas…";
