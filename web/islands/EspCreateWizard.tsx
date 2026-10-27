@@ -1,6 +1,7 @@
 /** @jsxImportSource preact */
 import {
   Activity,
+  BedDouble,
   Boxes,
   Check,
   ChevronLeft,
@@ -56,6 +57,8 @@ import { choices, insertComponent, loadReference, type Reference } from "../lib/
 import { Banner, Field, Loading, Locked, useGuard } from "./Spaces";
 import { t } from "../i18n";
 import { baseNameFor, nameProblem, slugOf, uniqueName } from "../lib/device-naming";
+import { normalizeMac, type Matelas365Chip } from "../lib/matelas365-yaml";
+import { Matelas365Setup, matelasMacError } from "./wizard/Matelas365Setup";
 
 interface LastJob {
   id: string;
@@ -124,7 +127,9 @@ function parseProgress(status: string): number | null {
 }
 
 function purposeIcon(id: string) {
-  return id === "actuator"
+  return id === "matelas365"
+    ? BedDouble
+    : id === "actuator"
     ? Zap
     : id === "generic"
       ? Wifi
@@ -162,6 +167,10 @@ export function EspCreateWizard() {
   const [gpio, setGpio] = useState<number>(ESP32_DEFAULTS.gpio);
   const [pins, setPins] = useState<Record<string, number>>({});
   const [dallas, setDallas] = useState<DallasProbe[]>([]);
+  // Modèle Matelas chauffant 365 (BLE) : puce et adresse du matelas (pas de câblage).
+  const [bleChip, setBleChip] = useState<Matelas365Chip>("esp32");
+  const [bleMac, setBleMac] = useState("");
+  const isMatelas = purposeId === "matelas365";
   const [doneMessage, setDoneMessage] = useState("");
 
   // Wi-Fi : la liste ne contient jamais de mot de passe.
@@ -301,6 +310,9 @@ export function EspCreateWizard() {
           if (g != null) setGpio(g);
         }
         setPins(restored.pins);
+        const ble = (meta.ble || {}) as { chip?: string; mac?: string };
+        if (ble.chip === "esp32" || ble.chip === "esp32c3" || ble.chip === "esp32s3") setBleChip(ble.chip);
+        if (typeof ble.mac === "string") setBleMac(ble.mac);
         if (Array.isArray(meta.esphomeExtras)) setExtras(meta.esphomeExtras.filter((x: unknown) => typeof x === "string"));
         if (typeof meta.esphomeYaml === "string" && meta.esphomeYaml.trim()) {
           setYaml(meta.esphomeYaml);
@@ -370,6 +382,7 @@ export function EspCreateWizard() {
       wifiId: currentWifiId(),
       esphomeYaml: yamlText,
       esphomeExtras: extras,
+      ble: isMatelas ? { chip: bleChip, mac: normalizeMac(bleMac) || "" } : null,
     });
   }
 
@@ -433,6 +446,8 @@ export function EspCreateWizard() {
       pins: resolvedPins,
       wifiMode: wifiChoice === "portal" ? "portal" : "secret",
       heartbeat: heartbeat && target ? { url: `${location.origin}/api/devices/${encodeURIComponent(target.id)}/heartbeat` } : null,
+      bleChip,
+      bleMac,
     });
     if (reference && extras.length) {
       const all = choices(reference);
@@ -450,7 +465,7 @@ export function EspCreateWizard() {
     const next = buildYaml();
     setYaml(next);
     setYamlErrors(validateEsphomeYaml(next));
-  }, [step, yamlDirty, board, componentIds, resolvedPins, wifiChoice, heartbeat, device?.id, deviceName, extras, reference]);
+  }, [step, yamlDirty, board, componentIds, resolvedPins, wifiChoice, heartbeat, device?.id, deviceName, extras, reference, bleChip, bleMac]);
 
   async function openYamlStep() {
     setBusy(true);
@@ -798,12 +813,17 @@ export function EspCreateWizard() {
             {ESP_PURPOSES.map((purpose) => {
               const active = purposeId === purpose.id;
               const Icon = purposeIcon(purpose.id);
+              // Pont Bluetooth : ESP32 uniquement (l'ESP8266 n'a pas de BLE).
+              const blocked = purpose.id === "matelas365" && board === "ESP8266";
               return (
                 <button
                   key={purpose.id}
                   type="button"
-                  class={`record-tile text-left ${active ? "is-warn" : ""}`}
+                  class={`record-tile text-left ${active ? "is-warn" : ""} ${blocked ? "opacity-60" : ""}`}
+                  disabled={blocked}
+                  title={blocked ? t("matelas365.needs_esp32") : undefined}
                   onClick={() => applyPurpose(purpose.id)}
+                  data-purpose={purpose.id}
                 >
                   <div class="record-tile-body">
                     <div class="record-tile-head">
@@ -815,7 +835,7 @@ export function EspCreateWizard() {
                         <span class="record-tile-hint">{purpose.hint}</span>
                       </div>
                     </div>
-                    <p class="text-sm text-base-content/70">{purpose.detail}</p>
+                    <p class="text-sm text-base-content/70">{blocked ? t("matelas365.needs_esp32") : purpose.detail}</p>
                   </div>
                   <span class={`quick-btn ${active ? "quick-btn-primary" : "quick-btn-ghost"}`}>
                     {active ? t("common.selected") : t("espCreateWizard.choose")}
@@ -832,7 +852,7 @@ export function EspCreateWizard() {
             <button
               class="btn btn-primary min-h-12 rounded-2xl px-6"
               type="button"
-              disabled={!purposeId}
+              disabled={!purposeId || (isMatelas && board === "ESP8266")}
               onClick={() => go(purposeId === "custom" ? "hardware" : "wiring")}
             >
               {t("common.continue")}
@@ -881,11 +901,21 @@ export function EspCreateWizard() {
       {step === "wiring" ? (
         <section class="wizard-panel surface p-5 sm:p-6" key="wiring">
           <p class="page-kicker">{t("espCreateWizard.step", { p0: stepNumber("wiring") })} {TOTAL_STEPS}</p>
-          <h2 class="font-display text-2xl font-bold sm:text-3xl">{t("espCreateWizard.wire_like")}</h2>
-          <p class="mt-2 mb-4 text-sm text-base-content/65">
-            {t("espCreateWizard.follow_diagram_pins_can_still", { board })}
-          </p>
-          <WiringGuide board={board} componentIds={componentIds} pins={resolvedPins} />
+          {isMatelas ? (
+            <>
+              <h2 class="font-display text-2xl font-bold sm:text-3xl">{t("matelas365.step_title")}</h2>
+              <p class="mt-2 mb-4 text-sm text-base-content/65">{t("matelas365.step_detail")}</p>
+              <Matelas365Setup chip={bleChip} mac={bleMac} onChip={setBleChip} onMac={setBleMac} />
+            </>
+          ) : (
+            <>
+              <h2 class="font-display text-2xl font-bold sm:text-3xl">{t("espCreateWizard.wire_like")}</h2>
+              <p class="mt-2 mb-4 text-sm text-base-content/65">
+                {t("espCreateWizard.follow_diagram_pins_can_still", { board })}
+              </p>
+              <WiringGuide board={board} componentIds={componentIds} pins={resolvedPins} />
+            </>
+          )}
           {needsDallas ? (
             <Field label={t("espCreateWizard.data_pin")}>
               <select
@@ -915,18 +945,21 @@ export function EspCreateWizard() {
               <ChevronLeft size={18} aria-hidden="true" />
               {t("common.back")}
             </button>
-            <button class="btn btn-outline min-h-12 rounded-2xl" type="button" onClick={() => go("hardware")}>
-              {t("espCreateWizard.change_hardware")}
-            </button>
+            {isMatelas ? null : (
+              <button class="btn btn-outline min-h-12 rounded-2xl" type="button" onClick={() => go("hardware")}>
+                {t("espCreateWizard.change_hardware")}
+              </button>
+            )}
             <button
               class="btn btn-primary min-h-12 rounded-2xl px-6"
               type="button"
+              disabled={isMatelas && Boolean(matelasMacError(bleMac))}
               onClick={() => {
                 void persistSetup();
                 go("network");
               }}
             >
-              {t("common.wiring_done")}
+              {isMatelas ? t("common.continue") : t("common.wiring_done")}
               <ChevronRight size={18} aria-hidden="true" />
             </button>
           </div>

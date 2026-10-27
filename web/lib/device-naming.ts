@@ -34,6 +34,7 @@ const PERIPHERAL_BASE: [string, () => string][] = [
   ["aht20", () => t("deviceNaming.climate") + " AHT20"],
   ["scd40", () => t("deviceNaming.co2") + " SCD40"],
   ["relay", () => t("deviceNaming.relay")],
+  ["matelas365", () => "matelas365"],
 ];
 
 /** Nom de base selon le périphérique principal (ou la fonction / profil), sinon la carte. */

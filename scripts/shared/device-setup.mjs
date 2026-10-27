@@ -84,5 +84,7 @@ export function setupMeta(input) {
         meta.esphomeYaml = input.esphomeYaml;
     if (input.esphomeExtras?.length)
         meta.esphomeExtras = [...input.esphomeExtras];
+    if (input.ble)
+        meta.ble = { ...input.ble };
     return meta;
 }

@@ -9,6 +9,7 @@ import { markerLine } from "./yaml-templates.mjs";
 import { QUIET_LOG_TAGS } from "./esphome-components.mjs";
 import { LD2451_MAX_TARGETS, ld2451ControlItems, targetDirectionLines, targetSensorLines } from "./ld2451-yaml.mjs";
 import { t } from "./i18n/index.mjs";
+import { generateMatelas365Yaml } from "./matelas365-yaml.mjs";
 /** Secrets fournis par le serveur dans secrets.yaml. */
 /** Dépôt qui publie les composants externes (components/ld2451). */
 /**
@@ -153,6 +154,9 @@ export function generateEsphomeYaml(input) {
     const pins = resolvePins(ids, board, input.pins);
     const name = esphomeName(input.deviceKey);
     const friendly = (input.name || name).slice(0, 60);
+    // Modèle prêt à l'emploi (pont BLE) : YAML complet dédié, pas de câblage.
+    if (ids.includes("matelas365"))
+        return generateMatelas365Yaml({ name: friendly, esphomeName: name, chip: input.bleChip, mac: input.bleMac, wifiMode: input.wifiMode });
     const lines = [];
     const push = (...items) => lines.push(...items);
     push("# Généré par DevForgeESP — modifiable avant compilation.", "# Les !secret sont fournis par le serveur au moment de la compilation (jamais stockés ici).", "", "esphome:", `  name: ${name}`, `  friendly_name: ${q(friendly)}`, "");

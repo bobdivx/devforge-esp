@@ -1,0 +1,590 @@
+/**
+ * Modèle prêt à l'emploi « Matelas chauffant 365 (BLE) » : pont ESPHome entre Home Assistant et la
+ * nappe chauffante Le matelas 365 / Thermoclean (« iBlanket », Nordic UART en BLE).
+ *
+ * Protocole : rétro-ingénierie de l'app Android (trames 9 octets `41 cmd b2 b3 b4 b5 00 cks 54`,
+ * helpers dans components/_includes/matelas365.h, copié dans le dossier de build par le compilateur).
+ * AUCUN octet de protocole n'est ajouté ici : la sécurité côté ESP réutilise les commandes d'arrêt
+ * déjà connues (mat_off), déclenchées par une minuterie locale, la perte de Home Assistant et une
+ * file « arrêt en attente » quand le matelas est hors de portée.
+ */
+import { markerLine } from "./yaml-templates";
+
+export type Matelas365Chip = "esp32" | "esp32c3" | "esp32s3";
+
+/** Puces compatibles BLE (pas d'ESP8266) et carte ESPHome correspondante. */
+export const MATELAS365_CHIPS: {
+  id: Matelas365Chip;
+  label: string;
+  board: string;
+}[] = [
+  { id: "esp32", label: "ESP32", board: "esp32dev" },
+  { id: "esp32c3", label: "ESP32-C3", board: "esp32-c3-devkitm-1" },
+  { id: "esp32s3", label: "ESP32-S3", board: "esp32-s3-devkitc-1" },
+];
+
+/** Nom proposé (et nom ESPHome dérivé) pour ce modèle. */
+export const MATELAS365_NAME = "matelas365";
+/** Fichier inclus via `esphome: includes:` (livré avec l'app, dossier components/_includes). */
+export const MATELAS365_INCLUDE = "matelas365.h";
+/** Adresse factice : la carte démarre, scanne et journalise « Matelas365 trouvé : XX:… ». */
+export const MATELAS365_PLACEHOLDER_MAC = "00:00:00:00:00:00";
+
+/** Adresse BLE normalisée (XX:XX:XX:XX:XX:XX, majuscules) ou null si invalide. Vide → null. */
+export function normalizeMac(raw: string): string | null {
+  const hex = String(raw || "")
+    .trim()
+    .replace(/[^0-9a-fA-F]/g, "");
+  if (hex.length !== 12) return null;
+  return hex.toUpperCase().match(/../g)!.join(":");
+}
+
+export interface Matelas365Input {
+  /** Nom convivial (friendly_name). */
+  name: string;
+  /** Nom ESPHome (déjà normalisé par esphomeName). */
+  esphomeName: string;
+  chip?: Matelas365Chip;
+  /** Adresse BLE du matelas ; vide → adresse factice (scan dans les logs). */
+  mac?: string;
+  wifiMode?: "secret" | "portal";
+}
+
+/** Puce lue dans un YAML matelas (esp32.board), pour reprendre l'assistant. */
+export function matelasChipOfYaml(yaml: string): Matelas365Chip {
+  const board =
+    String(yaml).match(
+      /^esp32:\s*\n(?:[ ]+.*\n)*?[ ]+board:\s*([\w-]+)/m,
+    )?.[1] || "";
+  return MATELAS365_CHIPS.find((c) => c.board === board)?.id || "esp32";
+}
+
+/** Adresse lue dans un YAML matelas (substitution mac_matelas). */
+export function matelasMacOfYaml(yaml: string): string {
+  const mac =
+    String(yaml).match(/^\s+mac_matelas:\s*["']?([0-9A-Fa-f:]{17})/m)?.[1] ||
+    "";
+  return mac && mac !== MATELAS365_PLACEHOLDER_MAC ? mac.toUpperCase() : "";
+}
+
+const q = (v: string) => JSON.stringify(String(v));
+
+/** YAML ESPHome complet du pont matelas (les `§{…}` deviennent des substitutions ESPHome `${…}`). */
+export function generateMatelas365Yaml(input: Matelas365Input): string {
+  const chip =
+    MATELAS365_CHIPS.find((c) => c.id === input.chip) || MATELAS365_CHIPS[0];
+  const mac = normalizeMac(input.mac || "") || MATELAS365_PLACEHOLDER_MAC;
+  const friendly = (input.name || input.esphomeName).slice(0, 60);
+  const apName =
+    friendly
+      .replace(/[^A-Za-z0-9 _-]/g, "")
+      .trim()
+      .slice(0, 23) || "Matelas365";
+  const wifi =
+    input.wifiMode === "portal"
+      ? [
+          "# Portail captif : la carte ouvre son propre Wi-Fi pour choisir le réseau.", // i18n-ignore
+          markerLine("wifi"),
+          "wifi:",
+          "  power_save_mode: light",
+          "  ap:",
+          `    ssid: ${q(`${apName} Setup`)}`,
+        ]
+      : [
+          markerLine("wifi"),
+          "wifi:",
+          "  ssid: !secret wifi_ssid",
+          "  password: !secret wifi_password",
+          "  # BLE + Wi-Fi partagent la radio : ESPHome impose « light » quand le Bluetooth est actif.", // i18n-ignore
+          "  power_save_mode: light",
+          "  ap:",
+          `    ssid: ${q(`${apName} Setup`)}`,
+        ];
+  return BODY.replace(
+    "@@HEADER@@",
+    [
+      "# Généré par DevForgeESP — modèle « Matelas chauffant 365 (BLE) », modifiable avant compilation.",
+      "# Les !secret sont fournis par le serveur au moment de la compilation (jamais stockés ici).",
+      "# Protocole NON TESTÉ sur le vrai matelas : premier essai niveau bas, 1 h, en présence.",
+      "#",
+      "# Adresse du matelas (mac_matelas) : laissez 00:00:00:00:00:00, flashez, ouvrez les logs :",
+      "# la carte scanne le Bluetooth et affiche « Matelas365 trouvé : XX:XX:… (nom 'iBlanket') ».",
+      "# Fermez l'app Android : le matelas n'accepte qu'une connexion BLE à la fois.",
+    ].join("\n"),
+  )
+    .replace("@@MAC@@", mac)
+    .replace("@@NAME@@", input.esphomeName)
+    .replace("@@FRIENDLY@@", q(friendly))
+    .replace("@@BOARD@@", chip.board)
+    .replace("@@WIFI@@", wifi.join("\n"))
+    .replace(/§\{/g, "${");
+}
+
+const BODY = `@@HEADER@@
+
+substitutions:
+  mac_matelas: "@@MAC@@"   # adresse BLE du matelas (voir les logs)
+  svc_uuid: "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"   # Nordic UART Service
+  rx_uuid: "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"    # écriture (ESP -> matelas)
+  tx_uuid: "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"    # notifications (matelas -> ESP)
+  # Sécurité côté ESP (aucun octet de protocole nouveau : on renvoie l'arrêt connu de l'app)
+  duree_max_h: "12"            # plafond de durée (h), consigne et chauffe lancée depuis l'app
+  marge_minuterie_min: "10"    # l'ESP coupe si la chauffe dure plus que la durée + cette marge
+  coupure_sans_ha_min: "30"    # coupe si Home Assistant est déconnecté depuis N min (0 = jamais)
+
+esphome:
+  name: @@NAME@@
+  friendly_name: @@FRIENDLY@@
+  includes:
+    - matelas365.h
+
+esp32:
+  board: @@BOARD@@
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  # Pas de redémarrage si Home Assistant n'est pas connecté (la coupure de chauffe est gérée plus bas)
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+@@WIFI@@
+
+captive_portal:
+
+globals:
+  - id: last_status          # dernière trame d'état (9 octets) reçue du matelas
+    type: std::vector<uint8_t>
+  - id: last_error
+    type: int
+    initial_value: "0"
+  # Minuterie de sécurité ESP : début de chauffe (millis, 0 = éteint) et durée autorisée (h)
+  - id: heat_since_l
+    type: uint32_t
+    initial_value: "0"
+  - id: heat_since_r
+    type: uint32_t
+    initial_value: "0"
+  - id: heat_limit_l
+    type: int
+    initial_value: "0"
+  - id: heat_limit_r
+    type: int
+    initial_value: "0"
+  # Arrêt demandé alors que le matelas était hors connexion (-1 = aucun, 0/1/2 = zone)
+  - id: off_pending
+    type: int
+    initial_value: "-1"
+  - id: sans_ha_min
+    type: int
+    initial_value: "0"
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+  on_ble_advertise:
+    - then:
+        - lambda: |-
+            if (x.get_name().find("iBlanket") != std::string::npos) {
+              char addr[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
+              ESP_LOGI("mat365", "Matelas365 trouvé : %s (nom '%s', RSSI %d) -> mac_matelas",
+                       x.address_str_to(addr), x.get_name().c_str(), x.get_rssi());
+            }
+
+ble_client:
+  - id: matelas
+    mac_address: §{mac_matelas}
+    auto_connect: true
+    on_connect:
+      - binary_sensor.template.publish:
+          id: matelas_connecte
+          state: true
+    on_disconnect:
+      - binary_sensor.template.publish:
+          id: matelas_connecte
+          state: false
+      - lambda: |-
+          id(last_status).clear();
+
+# ---------------------------------------------------------------------
+# Scripts
+# ---------------------------------------------------------------------
+script:
+  # Écrit UNE trame (file d'attente => écritures séquentielles comme l'app)
+  - id: mat_write
+    mode: queued
+    max_runs: 12
+    parameters:
+      cmd: int
+      b2: int
+      b3: int
+      b4: int
+      b5: int
+    then:
+      - lambda: |-
+          auto f = mat365::frame(cmd, b2, b3, b4, b5);
+          ESP_LOGI("mat365", "TX %s", format_hex_pretty(f).c_str());
+      - ble_client.ble_write:
+          id: matelas
+          service_uuid: §{svc_uuid}
+          characteristic_uuid: §{rx_uuid}
+          value: !lambda |-
+            return mat365::frame(cmd, b2, b3, b4, b5);
+      - delay: 400ms
+
+  # Chauffe immédiate. zone : 0 = gauche (ou zone unique), 1 = droite, 2 = les deux
+  - id: mat_heat
+    mode: queued
+    parameters:
+      zone: int
+      level: int
+      hours: int
+    then:
+      - lambda: |-
+          auto s = id(last_status);
+          if (!mat365::status_ok(s)) {
+            ESP_LOGW("mat365", "Aucun état reçu du matelas : chauffe ignorée");
+            return;
+          }
+          bool dbl = mat365::is_double(s);
+          if (!dbl && zone == 1) { ESP_LOGW("mat365", "Nappe 1 zone : pas de zone droite"); return; }
+          int z = dbl ? zone : 0;
+          int lv = std::max(1, std::min(10, level));
+          int h  = std::max(1, std::min((int) §{duree_max_h}, std::min(16, hours)));
+          uint8_t PL = mat365::cmd_left_power(s), SL = mat365::cmd_left_set(s);
+          // Minuterie de sécurité ESP armée dès l'envoi (indépendante des notifications)
+          if (z == 0 || z == 2) { id(heat_since_l) = millis() | 1; id(heat_limit_l) = h; }
+          if (z == 1 || z == 2) { id(heat_since_r) = millis() | 1; id(heat_limit_r) = h; }
+          // 1) mise sous tension (switchOn de l'app)
+          if (z == 0 || z == 2) id(mat_write).execute(PL, 0x10, s[3], s[4], s[5]);
+          if (z == 1 || z == 2) id(mat_write).execute(mat365::CMD_RIGHT_POWER, 0x01, s[3], s[4], s[5]);
+          // 2) thermostat (0x11 * niveau) + durée en heures (startHeating de l'app)
+          if (z == 0 || z == 2) id(mat_write).execute(SL, s[2], 17 * lv, h, s[5]);
+          if (z == 1 || z == 2) id(mat_write).execute(mat365::CMD_RIGHT_SET, s[2], 17 * lv, s[4], h);
+
+  # Arrêt. zone : 0 = gauche (ou zone unique), 1 = droite, 2 = les deux.
+  # Matelas hors connexion : l'arrêt est mis en attente et envoyé dès la prochaine trame d'état.
+  - id: mat_off
+    mode: queued
+    parameters:
+      zone: int
+    then:
+      - lambda: |-
+          auto s = id(last_status);
+          if (!mat365::status_ok(s)) {
+            int p = id(off_pending);
+            id(off_pending) = (p < 0 || p == zone) ? zone : 2;
+            ESP_LOGW("mat365", "Matelas hors connexion : arrêt (zone %d) mis en attente", zone);
+            return;
+          }
+          bool dbl = mat365::is_double(s);
+          if (!dbl && zone == 1) { ESP_LOGW("mat365", "Nappe 1 zone : pas de zone droite"); return; }
+          int z = dbl ? zone : 0;
+          uint8_t PL = mat365::cmd_left_power(s);
+          int st = s[2];
+          if (z == 0) id(mat_write).execute(PL, std::max(st - 16, 0), s[3], s[4], s[5]);
+          else if (z == 1) id(mat_write).execute(mat365::CMD_RIGHT_POWER, std::max(st - 1, 0), s[3], s[4], s[5]);
+          else {
+            id(mat_write).execute(PL, 0x01, s[3], s[4], s[5]);
+            id(mat_write).execute(mat365::CMD_RIGHT_POWER, 0x00, s[3], s[4], s[5]);
+          }
+
+  # Arrêt des seules zones allumées (sécurité : jamais d'octet calculé pour une zone déjà éteinte)
+  - id: mat_off_heating
+    mode: queued
+    then:
+      - lambda: |-
+          auto s = id(last_status);
+          if (!mat365::status_ok(s)) { id(mat_off).execute(2); return; }
+          bool dbl = mat365::is_double(s);
+          bool l = (s[2] & 0x10) != 0, r = dbl && (s[2] & 0x01) != 0;
+          if (l && r) id(mat_off).execute(2);
+          else if (l) id(mat_off).execute(0);
+          else if (r) id(mat_off).execute(1);
+
+  # Assainissement : thermostat 8 (0x88), 5 h, toutes zones (≈60 °C selon l'app)
+  - id: mat_sanitize
+    mode: single
+    then:
+      - lambda: |-
+          auto s = id(last_status);
+          if (!mat365::status_ok(s)) {
+            ESP_LOGW("mat365", "Aucun état reçu du matelas : assainissement ignoré");
+            return;
+          }
+          bool dbl = mat365::is_double(s);
+          uint8_t PL = mat365::cmd_left_power(s), SL = mat365::cmd_left_set(s);
+          id(heat_since_l) = millis() | 1; id(heat_limit_l) = 5;
+          if (dbl) { id(heat_since_r) = millis() | 1; id(heat_limit_r) = 5; }
+          id(mat_write).execute(PL, 0x10, s[3], s[4], s[5]);
+          if (dbl) id(mat_write).execute(mat365::CMD_RIGHT_POWER, 0x01, s[3], s[4], s[5]);
+          id(mat_write).execute(SL, s[2], 0x88, 5, s[5]);
+          if (dbl) id(mat_write).execute(mat365::CMD_RIGHT_SET, s[2], 0x88, s[4], 5);
+
+# ---------------------------------------------------------------------
+# Sécurité côté ESP (toutes les minutes)
+#  - chauffe plus longue que la durée (plafonnée à duree_max_h) + marge : arrêt
+#  - Home Assistant déconnecté depuis coupure_sans_ha_min : arrêt
+#  - matelas hors de portée : l'arrêt part dès la reconnexion (off_pending)
+# ---------------------------------------------------------------------
+interval:
+  - interval: 60s
+    then:
+      - if:
+          condition:
+            api.connected:
+          then:
+            - lambda: "id(sans_ha_min) = 0;"
+          else:
+            - lambda: "id(sans_ha_min) += 1;"
+      - lambda: |-
+          const uint32_t marge = (uint32_t) §{marge_minuterie_min} * 60000UL;
+          auto expired = [&](uint32_t since, int limit) {
+            return since != 0 && (millis() - since) > (uint32_t) limit * 3600000UL + marge;
+          };
+          bool heating = id(heat_since_l) != 0 || id(heat_since_r) != 0;
+          if (expired(id(heat_since_l), id(heat_limit_l)) || expired(id(heat_since_r), id(heat_limit_r))) {
+            ESP_LOGE("mat365", "Sécurité : chauffe au-delà de la durée prévue, arrêt");
+            id(mat_off_heating).execute();
+          } else if (heating && §{coupure_sans_ha_min} > 0 && id(sans_ha_min) >= §{coupure_sans_ha_min}) {
+            ESP_LOGE("mat365", "Sécurité : Home Assistant déconnecté depuis %d min, arrêt", id(sans_ha_min));
+            id(mat_off_heating).execute();
+          }
+
+# ---------------------------------------------------------------------
+# Réception des notifications (état)
+# ---------------------------------------------------------------------
+sensor:
+  - platform: ble_client
+    ble_client_id: matelas
+    type: characteristic
+    id: code_erreur
+    name: "Code erreur"
+    icon: mdi:alert-circle-outline
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    service_uuid: §{svc_uuid}
+    characteristic_uuid: §{tx_uuid}
+    notify: true
+    update_interval: never
+    lambda: |-
+      if (x.size() != 9) {
+        ESP_LOGW("mat365", "Trame inattendue (%u octets) : %s", (unsigned) x.size(), format_hex_pretty(x).c_str());
+        return NAN;
+      }
+      ESP_LOGD("mat365", "RX %s", format_hex_pretty(x).c_str());
+      id(last_status) = x;
+      id(trame_brute).publish_state(format_hex_pretty(x));
+      bool dbl = (x[1] == mat365::ST_DOUBLE);
+      if (x[1] == mat365::ST_SINGLE || x[1] == mat365::ST_DOUBLE)
+        id(type_matelas).publish_state(dbl ? "2 zones" : "1 zone");
+      else
+        id(type_matelas).publish_state("inconnu (0x" + format_hex(x[1]) + ")");
+      uint8_t st = x[2];
+      bool on_l = (st & 0x10) != 0, on_r = dbl && (st & 0x01) != 0;
+      id(chauffe_gauche).publish_state(on_l);
+      id(chauffe_droite).publish_state(on_r);
+      id(niveau_actuel_gauche).publish_state(x[3] >> 4);
+      id(duree_gauche).publish_state(x[4]);
+      if (dbl) {
+        id(niveau_actuel_droite).publish_state(x[3] & 0x0F);
+        id(duree_droite).publish_state(x[5]);
+      }
+      // Minuterie ESP : chauffe lancée ailleurs (app, bouton) -> durée remontée, plafonnée
+      auto track = [&](bool on, uint32_t &since, int &limit, int reported, const char *zone) {
+        if (on && since == 0) {
+          since = millis() | 1;
+          if (limit <= 0) limit = (reported >= 1 && reported <= §{duree_max_h}) ? reported : §{duree_max_h};
+          ESP_LOGI("mat365", "Chauffe %s : arrêt de sécurité ESP après %d h (+ marge)", zone, limit);
+        } else if (!on) {
+          since = 0;
+          limit = 0;
+        }
+      };
+      track(on_l, id(heat_since_l), id(heat_limit_l), x[4], "gauche");
+      track(on_r, id(heat_since_r), id(heat_limit_r), dbl ? x[5] : 0, "droite");
+      // Arrêt demandé pendant la déconnexion : on l'envoie maintenant
+      if (id(off_pending) >= 0) {
+        id(off_pending) = -1;
+        if (on_l || on_r) {
+          ESP_LOGW("mat365", "Arrêt en attente : envoi maintenant");
+          id(mat_off_heating).execute();
+        }
+      }
+      // Comme l'app : si le matelas remonte une erreur, on coupe la chauffe.
+      int err = x[6];
+      if (err != 0 && id(last_error) == 0 && st != 0) {
+        ESP_LOGE("mat365", "Matelas en erreur (code %d) : arrêt de la chauffe", err);
+        id(mat_off).execute(2);
+      }
+      id(last_error) = err;
+      return (float) err;
+
+  - platform: template
+    id: niveau_actuel_gauche
+    name: "Niveau actuel gauche"
+    icon: mdi:thermometer
+    accuracy_decimals: 0
+  - platform: template
+    id: niveau_actuel_droite
+    name: "Niveau actuel droite"
+    icon: mdi:thermometer
+    accuracy_decimals: 0
+  - platform: template
+    id: duree_gauche
+    name: "Durée gauche"
+    unit_of_measurement: h
+    icon: mdi:timer-outline
+    accuracy_decimals: 0
+  - platform: template
+    id: duree_droite
+    name: "Durée droite"
+    unit_of_measurement: h
+    icon: mdi:timer-outline
+    accuracy_decimals: 0
+
+text_sensor:
+  - platform: template
+    id: type_matelas
+    name: "Type de nappe"
+    entity_category: diagnostic
+  - platform: template
+    id: trame_brute
+    name: "Dernière trame"
+    entity_category: diagnostic
+
+binary_sensor:
+  - platform: template
+    id: matelas_connecte
+    name: "Matelas connecté"
+    device_class: connectivity
+
+# ---------------------------------------------------------------------
+# Commandes exposées à Home Assistant (premier essai : niveau 1, 1 h)
+# ---------------------------------------------------------------------
+number:
+  - platform: template
+    id: consigne_niveau_gauche
+    name: "Niveau gauche"
+    icon: mdi:thermostat
+    min_value: 1
+    max_value: 10
+    step: 1
+    initial_value: 1
+    optimistic: true
+    restore_value: true
+    on_value:
+      - if:
+          condition:
+            switch.is_on: chauffe_gauche
+          then:
+            - script.execute:
+                id: mat_heat
+                zone: 0
+                level: !lambda "return (int) x;"
+                hours: !lambda "return (int) id(consigne_duree_gauche).state;"
+  - platform: template
+    id: consigne_duree_gauche
+    name: "Durée gauche (consigne)"
+    icon: mdi:timer-cog-outline
+    unit_of_measurement: h
+    min_value: 1
+    max_value: §{duree_max_h}
+    step: 1
+    initial_value: 1
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: consigne_niveau_droite
+    name: "Niveau droite"
+    icon: mdi:thermostat
+    min_value: 1
+    max_value: 10
+    step: 1
+    initial_value: 1
+    optimistic: true
+    restore_value: true
+    on_value:
+      - if:
+          condition:
+            switch.is_on: chauffe_droite
+          then:
+            - script.execute:
+                id: mat_heat
+                zone: 1
+                level: !lambda "return (int) x;"
+                hours: !lambda "return (int) id(consigne_duree_droite).state;"
+  - platform: template
+    id: consigne_duree_droite
+    name: "Durée droite (consigne)"
+    icon: mdi:timer-cog-outline
+    unit_of_measurement: h
+    min_value: 1
+    max_value: §{duree_max_h}
+    step: 1
+    initial_value: 1
+    optimistic: true
+    restore_value: true
+
+switch:
+  # Gauche = zone unique sur une nappe 1 place.
+  # restore_mode DISABLED : un redémarrage de l'ESP n'envoie rien au matelas (l'état vient des trames).
+  - platform: template
+    id: chauffe_gauche
+    name: "Chauffe gauche"
+    icon: mdi:heating-coil
+    restore_mode: DISABLED
+    turn_on_action:
+      - script.execute:
+          id: mat_heat
+          zone: 0
+          level: !lambda "return (int) id(consigne_niveau_gauche).state;"
+          hours: !lambda "return (int) id(consigne_duree_gauche).state;"
+    turn_off_action:
+      - script.execute:
+          id: mat_off
+          zone: 0
+  - platform: template
+    id: chauffe_droite
+    name: "Chauffe droite"
+    icon: mdi:heating-coil
+    restore_mode: DISABLED
+    turn_on_action:
+      - script.execute:
+          id: mat_heat
+          zone: 1
+          level: !lambda "return (int) id(consigne_niveau_droite).state;"
+          hours: !lambda "return (int) id(consigne_duree_droite).state;"
+    turn_off_action:
+      - script.execute:
+          id: mat_off
+          zone: 1
+  # Coupe la connexion BLE (pour laisser l'app Android se connecter)
+  - platform: ble_client
+    ble_client_id: matelas
+    name: "Connexion BLE"
+    entity_category: config
+    restore_mode: ALWAYS_ON
+
+button:
+  - platform: template
+    name: "Assainissement (5 h)"
+    icon: mdi:bacteria-outline
+    on_press:
+      - script.execute: mat_sanitize
+  - platform: template
+    name: "Tout éteindre"
+    icon: mdi:power
+    on_press:
+      - script.execute:
+          id: mat_off
+          zone: 2
+`;

@@ -48,3 +48,52 @@ export function componentsUsedBy(yaml, available = listLocalComponents()) {
   const wanted = named.filter((n) => available.includes(n));
   return wanted.length ? [...new Set(wanted)] : available;
 }
+
+/** Fichiers C/C++ livrés avec l'app pour `esphome: includes:` (ex. matelas365.h), dans <composants>/_includes. */
+export function includesDir(dir = localComponentsDir()) {
+  return dir ? join(dir, "_includes") : "";
+}
+
+/** Noms listés sous `includes:` (liste en tirets ou en crochets), sans chemin. */
+export function includeNames(yaml) {
+  const lines = String(yaml || "").split("\n");
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^(\s*)includes:\s*(\[[^\]]*\])?\s*(#.*)?$/);
+    if (!m) continue;
+    if (m[2]) {
+      out.push(...m[2].slice(1, -1).split(",").map((x) => x.trim().replace(/["']/g, "")));
+      continue;
+    }
+    const indent = m[1].length;
+    for (let j = i + 1; j < lines.length; j++) {
+      const l = lines[j];
+      if (!l.trim() || /^\s*#/.test(l)) continue;
+      const item = l.match(/^(\s*)-\s*["']?([^"'#\s]+)["']?/);
+      if (!item || item[1].length < indent) break;
+      out.push(item[2]);
+    }
+  }
+  return [...new Set(out.filter(Boolean))];
+}
+
+/**
+ * Includes demandés par le YAML et livrés avec l'app : copiés à côté de config.yaml (build, zip).
+ * Seuls les fichiers présents dans _includes sont pris (nom simple, aucun chemin accepté).
+ */
+export function includeFilesUsedBy(yaml, dir = includesDir()) {
+  if (!dir || !existsSync(dir)) return [];
+  const available = new Set(readdirSync(dir).filter((f) => !f.startsWith(".")));
+  return includeNames(yaml)
+    .filter((name) => /^[\w.-]+$/.test(name) && available.has(name))
+    .map((name) => ({ path: name, data: readFileSync(join(dir, name)) }));
+}
+
+/** Includes livrés (pour /api/health). */
+export function listIncludes(dir = includesDir()) {
+  try {
+    return dir && existsSync(dir) ? readdirSync(dir).filter((f) => !f.startsWith(".")).sort() : [];
+  } catch {
+    return [];
+  }
+}

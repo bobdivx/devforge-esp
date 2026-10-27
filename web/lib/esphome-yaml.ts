@@ -9,6 +9,7 @@ import { markerLine } from "./yaml-templates";
 import { QUIET_LOG_TAGS } from "./esphome-components";
 import { LD2451_MAX_TARGETS, ld2451ControlItems, targetDirectionLines, targetSensorLines } from "./ld2451-yaml";
 import { t } from "../i18n";
+import { generateMatelas365Yaml, type Matelas365Chip } from "./matelas365-yaml";
 
 /** Secrets fournis par le serveur dans secrets.yaml. */
 /** Dépôt qui publie les composants externes (components/ld2451). */
@@ -67,6 +68,9 @@ export interface EsphomeYamlInput {
   heartbeat?: { url: string } | null;
   /** Source des composants externes DevForge (components/ld2451…). */
   externalSource?: string;
+  /** Modèle « matelas365 » (pont BLE) : puce ESP32 / C3 / S3 et adresse BLE du matelas. */
+  bleChip?: Matelas365Chip;
+  bleMac?: string;
 }
 
 /** UART : composants qui ouvrent un port série, avec leur débit par défaut. */
@@ -194,6 +198,8 @@ export function generateEsphomeYaml(input: EsphomeYamlInput): string {
   const pins = resolvePins(ids, board, input.pins);
   const name = esphomeName(input.deviceKey);
   const friendly = (input.name || name).slice(0, 60);
+  // Modèle prêt à l'emploi (pont BLE) : YAML complet dédié, pas de câblage.
+  if (ids.includes("matelas365")) return generateMatelas365Yaml({ name: friendly, esphomeName: name, chip: input.bleChip, mac: input.bleMac, wifiMode: input.wifiMode });
   const lines: string[] = [];
   const push = (...items: string[]) => lines.push(...items);
 

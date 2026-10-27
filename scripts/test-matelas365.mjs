@@ -1,0 +1,152 @@
+#!/usr/bin/env node
+/**
+ * Modèle « Matelas chauffant 365 (BLE) » : YAML généré (ESP32 / C3 / S3, secrets, sécurité),
+ * includes livrés avec l'app (build + zip), famille de puce du manifest, modèle d'affichage.
+ * Optionnel : DFESP_TEST_ESPHOME=/chemin/esphome → `esphome config` sur les 3 puces.
+ */
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { generateEsphomeYaml, validateEsphomeYaml } from "./shared/esphome-yaml.mjs";
+import { normalizeMac, matelasChipOfYaml, matelasMacOfYaml, MATELAS365_CHIPS } from "./shared/matelas365-yaml.mjs";
+import { ESP_PURPOSES } from "./shared/esp-purposes.mjs";
+import { baseNameFor } from "./shared/device-naming.mjs";
+import { includeNames, includeFilesUsedBy, listIncludes } from "./esphome-local-components.mjs";
+import { loadWebLib } from "./test-lib/load-web-lib.mjs";
+
+process.env.DFESP_NO_COMPILER_BOOT = "1"; // pas de nettoyage ni préchauffage au chargement
+const { chipFamilyOfJob } = await import("./esphome-compiler.mjs");
+
+const gen = (extra = {}) =>
+  generateEsphomeYaml({ name: "matelas365", deviceKey: "dfesp-matelas365", board: "ESP32", componentIds: ["wifi", "matelas365"], ...extra });
+
+// Entrée « par fonction »
+const purpose = ESP_PURPOSES.find((p) => p.id === "matelas365");
+assert.ok(purpose, "usage matelas365 proposé dans l'assistant");
+assert.deepEqual(purpose.componentIds, ["wifi", "matelas365"]);
+assert.equal(baseNameFor({ componentIds: purpose.componentIds }), "matelas365", "nom proposé : matelas365");
+
+// MAC
+assert.equal(normalizeMac("aa:bb:cc:dd:ee:ff"), "AA:BB:CC:DD:EE:FF");
+assert.equal(normalizeMac("AABBCCDDEEFF"), "AA:BB:CC:DD:EE:FF");
+assert.equal(normalizeMac("aa-bb-cc-dd-ee-ff"), "AA:BB:CC:DD:EE:FF");
+assert.equal(normalizeMac("AA:BB:CC"), null);
+assert.equal(normalizeMac(""), null);
+
+for (const chip of MATELAS365_CHIPS) {
+  const y = gen({ bleChip: chip.id, bleMac: "a4:c1:38:01:02:03" });
+  assert.deepEqual(validateEsphomeYaml(y), [], `${chip.id} : YAML valide`);
+  assert.match(y, new RegExp(`^  board: ${chip.board}$`, "m"), `${chip.id} : carte ${chip.board}`);
+  assert.match(y, /^    type: esp-idf$/m);
+  assert.equal(matelasChipOfYaml(y), chip.id);
+  assert.equal(matelasMacOfYaml(y), "A4:C1:38:01:02:03");
+}
+
+const y = gen();
+// Nom ESPHome dérivé de la clé (unicité DevForge), adresse factice tant qu'elle est inconnue.
+assert.match(y, /^  name: dfesp-matelas365$/m);
+assert.match(y, /^  friendly_name: "matelas365"$/m);
+assert.match(y, /mac_matelas: "00:00:00:00:00:00"/);
+assert.equal(matelasMacOfYaml(y), "");
+assert.equal(matelasChipOfYaml(y), "esp32");
+// includes + protocole repris tel quel
+assert.match(y, /^  includes:\n    - matelas365\.h$/m);
+assert.match(y, /6E400002-B5A3-F393-E0A9-E50E24DCCA9E/);
+assert.match(y, /mat365::frame\(cmd, b2, b3, b4, b5\)/);
+assert.match(y, /find\("iBlanket"\)/, "scan BLE : nom iBlanket journalisé");
+assert.match(y, /Matelas365 trouvé : %s/);
+assert.doesNotMatch(y, /address_str\(\)/, "API dépréciée remplacée (address_str_to)");
+// Secrets : uniquement ceux du serveur, aucun en clair
+const secrets = [...y.matchAll(/:\s*!secret\s+(\w+)/g)].map((m) => m[1]).sort();
+assert.deepEqual(secrets, ["api_encryption_key", "ota_password", "wifi_password", "wifi_ssid"]);
+assert.doesNotMatch(y, /^\s+(password|key):\s*["']?(?!!secret)\S/m, "aucun mot de passe ni clé en clair");
+assert.match(y, /^api:\n  encryption:\n    key: !secret api_encryption_key/m, "clé API chiffrée (Ajouter à Home Assistant)");
+// Wi-Fi : marqueur v2 (pas de mise à jour « power_save none » proposée), light imposé par le BLE
+assert.match(y, /^# devforge: wifi v2\nwifi:/m);
+assert.match(y, /^  power_save_mode: light$/m);
+assert.doesNotMatch(y, /\$\{(?!mac_matelas|svc_uuid|rx_uuid|tx_uuid|duree_max_h|marge_minuterie_min|coupure_sans_ha_min)/, "substitutions connues uniquement");
+assert.doesNotMatch(y, /§/);
+// Sécurité
+assert.match(y, /duree_max_h: "12"/);
+assert.match(y, /max_value: \$\{duree_max_h\}/);
+assert.match(y, /std::min\(\(int\) \$\{duree_max_h\}, std::min\(16, hours\)\)/, "durée plafonnée");
+assert.match(y, /api\.connected:/, "coupure si Home Assistant déconnecté");
+assert.match(y, /coupure_sans_ha_min: "30"/);
+assert.match(y, /id\(off_pending\)/, "arrêt en attente hors connexion");
+assert.match(y, /Sécurité : chauffe au-delà de la durée prévue/);
+assert.equal((y.match(/restore_mode: DISABLED/g) || []).length, 2, "un redémarrage de l'ESP n'envoie rien au matelas");
+assert.equal((y.match(/initial_value: 1$/gm) || []).length, 4, "niveau 1 et 1 h par défaut");
+assert.match(y, /Matelas en erreur \(code %d\)/, "erreur matelas → arrêt (comme l'app)");
+
+// Portail captif : pas de secret Wi-Fi
+const portal = gen({ wifiMode: "portal" });
+assert.doesNotMatch(portal, /wifi_ssid|wifi_password/);
+assert.deepEqual(validateEsphomeYaml(portal), []);
+
+// Includes livrés avec l'app
+assert.deepEqual(includeNames(y), ["matelas365.h"]);
+assert.deepEqual(includeNames("esphome:\n  includes: [a.h, 'b.h']\n"), ["a.h", "b.h"]);
+assert.ok(listIncludes().includes("matelas365.h"), "components/_includes/matelas365.h présent (copié dans l'image Docker)");
+const files = includeFilesUsedBy(y);
+assert.deepEqual(files.map((f) => f.path), ["matelas365.h"]);
+assert.match(files[0].data.toString(), /namespace mat365/);
+assert.deepEqual(includeFilesUsedBy("esphome:\n  includes:\n    - ../../etc/passwd\n    - inconnu.h\n"), [], "aucun chemin, seulement les fichiers livrés");
+
+// Famille de puce du manifest (flash USB : variante exacte)
+assert.equal(chipFamilyOfJob({ chip: "esp32", yaml_content: gen({ bleChip: "esp32c3" }) }), "ESP32-C3");
+assert.equal(chipFamilyOfJob({ chip: "esp32", yaml_content: gen({ bleChip: "esp32s3" }) }), "ESP32-S3");
+assert.equal(chipFamilyOfJob({ chip: "esp32", yaml_content: y }), "ESP32");
+assert.equal(chipFamilyOfJob({ chip: "esp8266", yaml_content: "esp8266:\n  board: d1_mini\n" }), "ESP8266");
+const { sameChipFamily } = await loadWebLib("esphome-flash");
+assert.equal(sameChipFamily("ESP32", "ESP32"), true);
+assert.equal(sameChipFamily("ESP32-C3", "ESP32-C3"), true);
+assert.equal(sameChipFamily("ESP32-S3", "ESP32"), false, "S3 branché, firmware ESP32 classique : refusé");
+assert.equal(sameChipFamily("ESP32", "ESP32-C3"), false);
+assert.equal(sameChipFamily("ESP8266", "ESP8266"), true);
+assert.equal(sameChipFamily("ESP32", "ESP8266"), false);
+
+// Modèle d'affichage
+const { planDevice, blanketZone } = await loadWebLib("device-templates");
+let k = 0;
+const ent = (domain, name, extra = {}) => ({ key: ++k, domain, objectId: name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_"), name, unit: "", deviceClass: "", category: "", ...extra });
+const entities = [
+  ent("switch", "Chauffe gauche"),
+  ent("switch", "Chauffe droite"),
+  ent("number", "Niveau gauche"),
+  ent("number", "Durée gauche (consigne)", { unit: "h" }),
+  ent("sensor", "Niveau actuel gauche"),
+  ent("sensor", "Durée gauche", { unit: "h" }),
+  ent("button", "Tout éteindre"),
+  ent("button", "Assainissement (5 h)"),
+  ent("binary_sensor", "Matelas connecté", { deviceClass: "connectivity" }),
+  ent("switch", "Connexion BLE", { category: "config" }),
+  ent("sensor", "Code erreur", { category: "diagnostic" }),
+];
+const plan = planDevice(entities, ["ble_client", "template", "switch", "number"]);
+assert.equal(plan.sections[0].template.id, "heated_blanket");
+assert.equal(plan.sections[0].template.view, "blanket");
+assert.equal(plan.sections[0].entities.length, 9, "chauffe, niveaux, durées, commandes et connexion");
+assert.deepEqual(plan.health.map((e) => e.name).sort(), ["Code erreur", "Connexion BLE"]);
+assert.equal(blanketZone(entities[0]), "left");
+assert.equal(blanketZone(entities[1]), "right");
+assert.equal(blanketZone(entities[6]), "controls");
+// Sans ble_client : aucun effet sur les autres appareils
+assert.ok(!planDevice([ent("switch", "Relais")], ["gpio"]).sections.some((s) => s.template.id === "heated_blanket"));
+
+// Optionnel : validation ESPHome réelle
+const esphome = process.env.DFESP_TEST_ESPHOME;
+if (esphome && existsSync(esphome)) {
+  for (const chip of MATELAS365_CHIPS) {
+    const dir = mkdtempSync(join(tmpdir(), `m365-${chip.id}-`));
+    const text = gen({ bleChip: chip.id });
+    writeFileSync(join(dir, "config.yaml"), text);
+    for (const f of includeFilesUsedBy(text)) writeFileSync(join(dir, f.path), f.data);
+    writeFileSync(join(dir, "secrets.yaml"), 'wifi_ssid: "t"\nwifi_password: "testtest1"\napi_encryption_key: "pH6S0cR4z3Gm6zXQ5vQ0lq7nqfV9oCzv3yW5Z8K1q2Y="\nota_password: "otaotaota"\n');
+    execFileSync(esphome, ["config", join(dir, "config.yaml")], { stdio: "ignore" });
+    console.log(`  esphome config ${chip.label} : OK`);
+  }
+}
+
+console.log("matelas365 : OK");

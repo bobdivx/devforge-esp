@@ -51,6 +51,14 @@ export const ESP_PURPOSES = [
         componentIds: ["wifi", "mqtt", "relay"],
     },
     {
+        id: "matelas365",
+        title: t("espPurposes.matelas365_title"),
+        hint: t("espPurposes.matelas365_hint"),
+        detail: t("espPurposes.matelas365_detail"),
+        profile: "generic",
+        componentIds: ["wifi", "matelas365"],
+    },
+    {
         id: "generic",
         title: t("espPurposes.generic_node"),
         hint: "Heartbeat MQTT",

@@ -26,7 +26,7 @@ export interface TemplateEntity {
 }
 
 /** Rendus disponibles (implémentés dans web/islands/DeviceTemplates.tsx). */
-export type TemplateView = "radar" | "gauges" | "toggles" | "light" | "cover" | "binary" | "level" | "tiles";
+export type TemplateView = "blanket" | "radar" | "gauges" | "toggles" | "light" | "cover" | "binary" | "level" | "tiles";
 
 export interface DeviceTemplate {
   id: string;
@@ -62,8 +62,28 @@ const isSensor = (e: TemplateEntity) => e.domain === "sensor";
 
 const RADAR_PLATFORMS = ["ld2450", "ld2451", "ld2410", "ld2412", "ld2420", "at581x", "seeed_mr24hpc1", "seeed_mr60bha2"];
 
+/** Matelas chauffant (pont BLE matelas365) : chauffe, niveaux, durées par zone, commandes. */
+const BLANKET_WORDS = /\b(chauffe|niveau|duree|matelas|assainissement|eteindre|heat|heating|level|duration|blanket|mattress|sanitize|sanitise|turn off)\b/;
+
+/** Zone d'une entité du matelas : gauche (ou zone unique), droite, sinon commandes générales. */
+export function blanketZone(e: TemplateEntity): "left" | "right" | "controls" {
+  const s = text(e);
+  if (/\b(gauche|left)\b/.test(s)) return "left";
+  if (/\b(droite|right)\b/.test(s)) return "right";
+  return "controls";
+}
+
 /** Le registre : l'ordre compte (premier qui revendique une entité l'emporte). */
 export const TEMPLATES: DeviceTemplate[] = [
+  {
+    id: "heated_blanket",
+    titleKey: "deviceTemplates.heated_blanket",
+    view: "blanket",
+    platforms: ["ble_client"],
+    requiresPlatform: true,
+    match: (e) => ["switch", "number", "button", "sensor", "binary_sensor"].includes(e.domain) && BLANKET_WORDS.test(text(e)),
+    chart: (e) => isSensor(e) && /\b(niveau actuel|current level|duree|duration)\b/.test(text(e)) && !/consigne|setpoint/.test(text(e)),
+  },
   {
     id: "radar",
     titleKey: "deviceTemplates.radar",

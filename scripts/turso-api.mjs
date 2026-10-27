@@ -20,7 +20,7 @@ import {
 import { callDevice, detectCandidates, hostOf, isAllowedNativePath, resolvePrivateHost } from "./device-native.mjs";
 import { existingSession, nativeSession } from "./esphome-native.mjs";
 import { handleDeviceHomeAssistantRoute } from "./device-home-assistant.mjs";
-import { componentFiles, componentsUsedBy, listLocalComponents, localComponentsDir } from "./esphome-local-components.mjs";
+import { componentFiles, componentsUsedBy, includeFilesUsedBy, listIncludes, listLocalComponents, localComponentsDir } from "./esphome-local-components.mjs";
 import { zipStore } from "./zip-store.mjs";
 import {
   createFirstAdmin,
@@ -421,9 +421,9 @@ async function routeTurso(req, res, next) {
         mqttState: status.state,
         transport: status.transport,
         // Repère de déploiement (vérifiable sans session).
-        features: ["appareils", "wifi-networks", "provisioning", "esphome-yaml-wizard", "heartbeat", "native-relay", "detect", "firmware-2.3", "device-yaml", "esphome-reference", "esphome-native", "migrate-esphome", "esphome-local-components"],
+        features: ["appareils", "wifi-networks", "provisioning", "esphome-yaml-wizard", "heartbeat", "native-relay", "detect", "firmware-2.3", "device-yaml", "esphome-reference", "esphome-native", "migrate-esphome", "esphome-local-components", "esphome-includes"],
         // Composants maison embarqués dans l'image (compilés en `type: local`, sans GitHub).
-        esphomeComponents: { dir: localComponentsDir() || null, components: listLocalComponents() },
+        esphomeComponents: { dir: localComponentsDir() || null, components: listLocalComponents(), includes: listIncludes() },
         // Garde-fous de compilation : jobs orphelins nettoyés au démarrage, verrou (sans détail des jobs).
         compiler: await import("./esphome-compiler.mjs")
           .then(async (m) => {
@@ -636,6 +636,8 @@ async function routeTurso(req, res, next) {
       if (usesDevforgeComponents(yaml)) {
         for (const name of componentsUsedBy(yaml)) for (const f of componentFiles(name)) files.push({ path: `${base}/components/${f.path}`, data: f.data });
       }
+      // `esphome: includes:` livrés avec l'app (ex. matelas365.h) : à côté du YAML.
+      for (const f of includeFilesUsedBy(yaml)) files.push({ path: `${base}/${f.path}`, data: f.data });
       files.push({
         path: `${base}/secrets.yaml.example`,
         data: Buffer.from('wifi_ssid: "MonWifi"\nwifi_password: "motdepasse"\napi_encryption_key: "clé base64 de 32 octets (esphome : api encryption key)"\nota_password: "motdepasse-ota"\ndfesp_device_token: "none"\n'),
@@ -1514,7 +1516,7 @@ async function routeTurso(req, res, next) {
     const manifestJson = path.match(/^\/api\/esphome\/compile\/([^/]+)\/manifest\.json$/);
     if (manifestJson && method === "GET") {
       await requireAuthSession(req);
-      const { getCompileJob } = await import("./esphome-compiler.mjs");
+      const { getCompileJob, chipFamilyOfJob } = await import("./esphome-compiler.mjs");
       const { existsSync } = await import("node:fs");
       const job = await getCompileJob(decodeURIComponent(manifestJson[1]));
       
@@ -1533,7 +1535,7 @@ async function routeTurso(req, res, next) {
         new_install_prompt_erase: true,
         builds: [
           {
-            chipFamily: job.chip === "esp8266" ? "ESP8266" : "ESP32",
+            chipFamily: chipFamilyOfJob(job),
             parts: hasFactory
               ? [{ path: `/api/esphome/compile/${job.id}/firmware.factory.bin`, offset: 0 }]
               : [{ path: `/api/esphome/compile/${job.id}/firmware.bin`, offset: job.chip === "esp8266" ? 0 : 0x10000 }],

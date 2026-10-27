@@ -25,6 +25,15 @@ interface SerialPortLike {
 
 const quietTerminal = { clean() {}, writeLine() {}, write() {} };
 
+/** « ESP32-C3 » ≈ « esp32c3 » ; « ESP32 » ne correspond qu'à l'ESP32 classique. */
+export function sameChipFamily(chip: string, family: string): boolean {
+  const norm = (v: string) => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const c = norm(chip);
+  const f = norm(family || "ESP32");
+  if (/8266/.test(c) || /8266/.test(f)) return /8266/.test(c) && /8266/.test(f);
+  return c === f || (f === "ESP32" && /^ESP32(D0WD|D2WD|PICO|U4WDH|S0WD)?/.test(c) && !/^ESP32(C|S|H|P)\d/.test(c));
+}
+
 /** Flash USB depuis le manifest du job (mêmes fichiers et offsets que esp-web-tools). */
 export async function flashUsbFromJob(jobId: string, report: Report, options: { eraseAll?: boolean } = {}): Promise<{ chip: string }> {
   const nav = navigator as Navigator & { serial?: { requestPort(o: unknown): Promise<SerialPortLike> } };
@@ -53,7 +62,8 @@ export async function flashUsbFromJob(jobId: string, report: Report, options: { 
     await loader.main("default_reset");
     const chip = String(loader.chip?.CHIP_NAME || build.chipFamily);
     const family = /8266/.test(chip) ? "ESP8266" : "ESP32";
-    if (family !== (build.chipFamily === "ESP8266" ? "ESP8266" : "ESP32")) {
+    // Variante exacte (ESP32 ≠ ESP32-C3 ≠ ESP32-S3) : un firmware d'une autre puce ne démarrerait pas.
+    if (!sameChipFamily(chip, build.chipFamily)) {
       throw new Error(t("esphomeFlash.board_plugged_firmware_built", { chip, chipFamily: build.chipFamily }));
     }
     report({ phase: "connect", phaseProgress: 1, detail: t("esphomeFlash.board_detected", { chip }) });

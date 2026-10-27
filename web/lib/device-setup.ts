@@ -17,6 +17,8 @@ export interface DeviceSetupMeta {
   wifiId?: string;
   esphomeYaml?: string;
   esphomeExtras?: string[];
+  /** Modèle BLE (matelas365) : puce ESP32 / C3 / S3 et adresse BLE du matelas. */
+  ble?: { chip?: string; mac?: string };
   setupVersion?: number;
 }
 
@@ -107,6 +109,7 @@ export function setupMeta(input: {
   wifiId?: string | null;
   esphomeYaml?: string;
   esphomeExtras?: string[];
+  ble?: { chip?: string; mac?: string } | null;
 }): DeviceSetupMeta {
   const meta: DeviceSetupMeta = {
     purposeId: input.purposeId,
@@ -119,5 +122,6 @@ export function setupMeta(input: {
   if (input.wifiId) meta.wifiId = input.wifiId;
   if (typeof input.esphomeYaml === "string") meta.esphomeYaml = input.esphomeYaml;
   if (input.esphomeExtras?.length) meta.esphomeExtras = [...input.esphomeExtras];
+  if (input.ble) meta.ble = { ...input.ble };
   return meta;
 }

@@ -8,7 +8,7 @@
 import { useMemo, useState } from "preact/hooks";
 import { ChevronDown, ChevronUp, Square, TriangleAlert } from "lucide-preact";
 import { t } from "../i18n";
-import { planDevice, gaugeRange, gaugeTone, firmwareMismatch, type DeviceTemplate, type TemplateView } from "../lib/device-templates";
+import { planDevice, gaugeRange, gaugeTone, firmwareMismatch, blanketZone, type DeviceTemplate, type TemplateView } from "../lib/device-templates";
 import { useCompileAndOta, type OtaDevice } from "../lib/use-compile-ota";
 import { OtaProgress } from "./OtaRunner";
 import { EmptyState } from "../components/EmptyState";
@@ -193,8 +193,66 @@ function StatTile({ e, state }: { e: NativeEntity; state: NativeState }) {
   );
 }
 
+/** Matelas chauffant : une carte par zone (chauffe, niveau, durée, mesures), puis les commandes. */
+function BlanketView({ entities, state, command }: { entities: NativeEntity[]; state: NativeState; command: Command }) {
+  const zones = (["left", "right"] as const)
+    .map((zone) => ({ zone, list: entities.filter((e) => blanketZone(e) === zone) }))
+    .filter((z) => z.list.length);
+  const controls = entities.filter((e) => blanketZone(e) === "controls");
+  return (
+    <div class="flex min-w-0 flex-col gap-3" data-view="blanket">
+      <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+        {zones.map(({ zone, list }) => {
+          const heat = list.find((e) => e.domain === "switch");
+          const v = heat ? state.values[heat.key]?.value : undefined;
+          const on = typeof v === "object" && v && "on" in v ? v.on : Boolean(v);
+          return (
+            <div key={zone} class={`surface tile flex min-w-0 flex-col gap-3 p-4 ${on ? "ring-2 ring-amber-300/60" : ""}`} data-zone={zone}>
+              <p class="tile-name font-semibold">{zone === "left" ? t("deviceTemplates.blanket_left") : t("deviceTemplates.blanket_right")}</p>
+              {heat ? (
+                <div class="flex flex-wrap items-center justify-between gap-2" data-entity={heat.objectId}>
+                  <span class="text-sm font-medium">{heat.name}</span>
+                  <Control e={heat} v={v as Value} command={command} />
+                </div>
+              ) : null}
+              {list
+                .filter((e) => e.domain === "number")
+                .map((e) => (
+                  <div key={e.key} class="flex min-w-0 flex-col gap-1" data-entity={e.objectId}>
+                    <span class="text-sm text-base-content/70">{e.name}</span>
+                    <Control e={e} v={state.values[e.key]?.value as Value} command={command} />
+                  </div>
+                ))}
+              <dl class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-sm">
+                {list
+                  .filter((e) => e.domain === "sensor")
+                  .map((e) => (
+                    <>
+                      <dt class="min-w-0 text-base-content/60">{e.name}</dt>
+                      <dd class="font-mono" data-entity={e.objectId}>{formatValue(e, state.values[e.key]?.value)}</dd>
+                    </>
+                  ))}
+              </dl>
+            </div>
+          );
+        })}
+      </div>
+      {controls.length ? (
+        <>
+          <p class="text-sm font-semibold text-base-content/70">{t("deviceTemplates.blanket_controls")}</p>
+          <Grid>
+            {controls.map((e) => (e.domain === "binary_sensor" ? <BinaryChip key={e.key} e={e} state={state} /> : <EntityTile key={e.key} e={e} state={state} command={command} />))}
+          </Grid>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function renderView(view: TemplateView, entities: NativeEntity[], state: NativeState, command: Command) {
   switch (view) {
+    case "blanket":
+      return <BlanketView entities={entities} state={state} command={command} />;
     case "radar":
       return <RadarView entities={entities} state={state} />;
     case "gauges":

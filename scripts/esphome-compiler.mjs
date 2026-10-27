@@ -17,7 +17,7 @@ import { randomUUID, randomBytes } from "node:crypto";
 import { ensureTurso, db } from "./turso-store.mjs";
 import { getAllWifiSecretsDecrypted, getWifiSecret, findDeviceRow } from "./turso-store.mjs";
 import { resolveDevforgeComponents, usesDevforgeComponents } from "./shared/esphome-yaml.mjs";
-import { listLocalComponents, localComponentsDir } from "./esphome-local-components.mjs";
+import { includeFilesUsedBy, listLocalComponents, localComponentsDir } from "./esphome-local-components.mjs";
 import { BuildTracker, cleanBuildLog } from "./shared/build-progress.mjs";
 import { parseEsphomeYaml } from "./shared/esphome-model.mjs";
 import {
@@ -421,6 +421,16 @@ export function targetOfDevice({ yaml = "", board = "", chip = "" } = {}) {
   // Assistant DevForge : ESP32 en Arduino.
   for (const v of ["esp32c3", "esp32s3", "esp32s2", "esp32c6", "esp32h2"]) if (b.replace(/[^a-z0-9]/g, "").includes(v)) return parseTarget(`${v}:arduino`);
   return /esp32/.test(b) ? parseTarget("esp32:arduino") : null;
+}
+
+/**
+ * Famille de puce du manifest de flash (noms esp-web-tools : ESP32, ESP32-C3, ESP32-S3…), d'après
+ * le YAML compilé : le flash USB refuse une carte d'une autre famille (ex. firmware C3 sur un S3).
+ */
+export function chipFamilyOfJob(job) {
+  if (String(job?.chip || "") === "esp8266") return "ESP8266";
+  const t = targetOfDevice({ yaml: String(job?.yaml_content || ""), chip: String(job?.chip || "") });
+  return (t && PREWARM_CHIPS[t.chip]?.label) || "ESP32";
 }
 
 /** Liste à préparer, avec la raison : [{ key, source, devices: [noms] }]. */
@@ -964,6 +974,8 @@ async function compile(jobId, yamlContent, chip, secretsOptions = {}, ctl = cont
   // Créer le fichier de config
   const configPath = join(buildDir, "config.yaml");
   await writeFile(configPath, yamlForBuild(yamlContent));
+  // `esphome: includes:` livrés avec l'app (ex. matelas365.h) : à côté de config.yaml.
+  for (const f of includeFilesUsedBy(yamlContent)) await writeFile(join(buildDir, f.path), f.data);
   
   // Générer secrets.yaml côté serveur avec Wi-Fi + API + OTA (par device)
   const secretsPath = join(buildDir, "secrets.yaml");
