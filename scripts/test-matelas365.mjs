@@ -82,6 +82,23 @@ assert.match(y, /^api:\n  encryption:\n    key: !secret api_encryption_key/m, "c
 // Wi-Fi : marqueur v2 (pas de mise à jour « power_save none » proposée), light imposé par le BLE
 assert.match(y, /^# devforge: wifi v2\nwifi:/m);
 assert.match(y, /^  power_save_mode: light$/m);
+// Wi-Fi faible : jamais de redémarrage sur perte du Wi-Fi (la chauffe et ses coupures resteraient oubliées),
+// émission au maximum, roaming 802.11k/v, AP de secours tardif, pas de fast_connect (choix de la borne la plus forte).
+for (const yy of [y, gen({ wifiMode: "portal" })]) {
+  const w = yy.match(/\nwifi:\n[\s\S]*?\n(?=\S)/)[0];
+  assert.match(w, /^  reboot_timeout: 0s$/m);
+  assert.match(w, /^  output_power: 20dB$/m);
+  assert.match(w, /^  enable_btm: true$/m);
+  assert.match(w, /^  enable_rrm: true$/m);
+  assert.match(w, /^    ap_timeout: 10min$/m);
+  assert.doesNotMatch(w, /fast_connect: true/);
+}
+// Wi-Fi perdu, matelas non connecté : scan BLE arrêté puis repris (jamais si un arrêt de chauffe attend).
+assert.match(y, /const bool couper_scan = pause_wifi && st == CS::IDLE && wifi_perdu_ms != 0 && millis\(\) - wifi_perdu_ms >= 10000;/);
+assert.match(y, /trk->stop_scan\(\);/);
+assert.match(y, /else if \(!pause_wifi && scan_coupe\) \{\n\s+scan_coupe = false;\n\s+trk->set_scan_continuous\(true\);\n\s+trk->start_scan_if_idle\(\);/);
+assert.match(y, /pause_wifi = !wifi_ok && id\(off_pending\) < 0/, "arrêt de chauffe en attente : scan et connexion gardés");
+assert.match(y, /^  reboot_timeout: 0s$/m);
 assert.doesNotMatch(y, /\$\{(?!mac_matelas|svc_uuid|rx_uuid|tx_uuid|duree_max_h|marge_minuterie_min|coupure_sans_ha_min)/, "substitutions connues uniquement");
 assert.doesNotMatch(y, /§/);
 // Sécurité

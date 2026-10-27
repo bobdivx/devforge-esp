@@ -90,8 +90,17 @@ export function generateMatelas365Yaml(input: Matelas365Input): string {
           markerLine("wifi"),
           "wifi:",
           "  power_save_mode: light",
+          "  # Signal faible (boîtier du matelas loin de la borne) : émission Wi-Fi au maximum utile, roaming vers une", // i18n-ignore
+          "  # borne plus proche (802.11k/v, UniFi), et jamais de redémarrage quand le Wi-Fi tombe (défaut ESPHome 15 min) :", // i18n-ignore
+          "  # un redémarrage ferait oublier à la carte la chauffe en cours et ses coupures de sécurité. Pas de fast_connect :", // i18n-ignore
+          "  # le scan complet choisit la borne la plus forte. Wi-Fi de secours seulement après 10 min sans réseau.", // i18n-ignore
+          "  output_power: 20dB",
+          "  enable_btm: true",
+          "  enable_rrm: true",
+          "  reboot_timeout: 0s",
           "  ap:",
           `    ssid: ${q(`${apName} Setup`)}`,
+          "    ap_timeout: 10min",
         ]
       : [
           markerLine("wifi"),
@@ -100,8 +109,17 @@ export function generateMatelas365Yaml(input: Matelas365Input): string {
           "  password: !secret wifi_password",
           "  # BLE + Wi-Fi partagent la radio : ESPHome impose « light » quand le Bluetooth est actif.", // i18n-ignore
           "  power_save_mode: light",
+          "  # Signal faible (boîtier du matelas loin de la borne) : émission Wi-Fi au maximum utile, roaming vers une", // i18n-ignore
+          "  # borne plus proche (802.11k/v, UniFi), et jamais de redémarrage quand le Wi-Fi tombe (défaut ESPHome 15 min) :", // i18n-ignore
+          "  # un redémarrage ferait oublier à la carte la chauffe en cours et ses coupures de sécurité. Pas de fast_connect :", // i18n-ignore
+          "  # le scan complet choisit la borne la plus forte. Wi-Fi de secours seulement après 10 min sans réseau.", // i18n-ignore
+          "  output_power: 20dB",
+          "  enable_btm: true",
+          "  enable_rrm: true",
+          "  reboot_timeout: 0s",
           "  ap:",
           `    ssid: ${q(`${apName} Setup`)}`,
+          "    ap_timeout: 10min",
         ];
   return BODY.replace(
     "@@HEADER@@",
@@ -718,6 +736,25 @@ interval:
           // sauf si un arrêt de chauffe attend la reconnexion (sécurité d'abord). Le scan continue.
           const bool wifi_ok = wifi::global_wifi_component->is_connected();
           const bool pause_wifi = !wifi_ok && id(off_pending) < 0 && !id(diag_actif);
+          // Wi-Fi perdu depuis 10 s et matelas non connecté : scan Bluetooth arrêté, toute la radio va au Wi-Fi pour
+          // se reconnecter. Repris dès le retour du Wi-Fi, ou tout de suite si un arrêt de chauffe attend le matelas.
+          // Matelas connecté : le lien est gardé (il sert à couper la chauffe).
+          static uint32_t wifi_perdu_ms = 0;
+          if (wifi_ok) wifi_perdu_ms = 0;
+          else if (wifi_perdu_ms == 0) wifi_perdu_ms = millis() | 1;
+          static bool scan_coupe = false;
+          auto *trk = esp32_ble_tracker::global_esp32_ble_tracker;
+          const bool couper_scan = pause_wifi && st == CS::IDLE && wifi_perdu_ms != 0 && millis() - wifi_perdu_ms >= 10000;
+          if (couper_scan && !scan_coupe) {
+            scan_coupe = true;
+            trk->stop_scan();
+            ESP_LOGW("mat365", "Wi-Fi perdu : scan Bluetooth arrêté pour laisser la radio au Wi-Fi");
+          } else if (!pause_wifi && scan_coupe) {
+            scan_coupe = false;
+            trk->set_scan_continuous(true);
+            trk->start_scan_if_idle();
+            ESP_LOGI("mat365", "Scan Bluetooth repris");
+          }
           // Filet de sécurité : hors test, le Wi-Fi n'est jamais laissé coupé.
           if (!id(diag_actif) && wifi::global_wifi_component->is_disabled()) {
             ESP_LOGW("mat365", "Wi-Fi coupé hors test : rallumage");
