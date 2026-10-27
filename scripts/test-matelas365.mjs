@@ -57,6 +57,18 @@ assert.match(y, /6E400002-B5A3-F393-E0A9-E50E24DCCA9E/);
 assert.match(y, /mat365::frame\(cmd, b2, b3, b4, b5\)/);
 assert.match(y, /find\("iBlanket"\)/, "scan BLE : nom iBlanket journalisé");
 assert.match(y, /Matelas365 trouvé : %s/);
+// Démarrage protégé : 2 redémarrages anormaux d'affilée → Bluetooth coupé (évite le mode sans échec, API fermée).
+assert.match(y, /id\(garde_boot\) = mat365::boot_crash_count\(\);/);
+assert.match(y, /if \(id\(garde_boot\) >= 2\) \{\n\s+id\(connexion_ble\)\.turn_off\(\);/);
+assert.match(y, /millis\(\) > 600000UL && id\(garde_boot\) != 0\) \{ mat365::boot_stable\(\);/);
+assert.match(y, /Démarrage protégé : /);
+{
+  const { readFileSync } = await import("node:fs");
+  const h = readFileSync(new URL("../components/_includes/matelas365.h", import.meta.url), "utf8");
+  assert.match(h, /RTC_NOINIT_ATTR uint32_t rtc_crashes/);
+  assert.match(h, /ESP_RST_BROWNOUT/);
+  assert.match(h, /r == ESP_RST_POWERON/);
+}
 assert.match(y, /millis\(\) - id\(trouve_log_ms\) >= 30000\) \{\n\s+ESP_LOGI\("mat365", "Matelas365 trouvé : %s/, "au plus 1 ligne « trouvé » par 30 s");
 assert.match(y, /ESP_LOGV\("mat365", "Matelas365 trouvé/, "détail par annonce en VERBOSE");
 assert.equal((y.match(/ESP_LOGI\("mat365", "Matelas365 trouvé/g) || []).length, 1, "aucune autre ligne INFO par annonce");

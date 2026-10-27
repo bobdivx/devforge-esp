@@ -117,6 +117,7 @@ const ERR_CODE: Record<string, string> = {
   disconnected: "esphomeNative.err_disconnected",
   timeout: "esphomeNative.err_timeout",
   unreachable: "esphomeNative.err_unreachable",
+  refused: "esphomeNative.err_refused",
   "bad-key": "esphomeNative.err_bad_key",
   "native-error": "esphomeNative.err_generic",
 };

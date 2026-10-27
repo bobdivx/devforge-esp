@@ -117,6 +117,16 @@ esphome:
           // Connexion BLE active d'office : la carte se connecte seule au matelas (aucune commande de chauffe envoyée).
           id(matelas).set_enabled(true);
           id(connexion_ble).publish_state(true);
+          // Démarrage protégé : après 2 redémarrages anormaux d'affilée (plantage, chien de garde, chute de tension)
+          // à moins de 10 min du démarrage, le Bluetooth reste coupé. Sinon une boucle de plantages mène au mode
+          // sans échec d'ESPHome (API fermée : « Carte injoignable sur le port 6053 »). Rien n'est envoyé au matelas.
+          id(garde_boot) = mat365::boot_crash_count();
+          if (id(garde_boot) > 0)
+            ESP_LOGW("mat365", "Redémarrage anormal (%s), %d d'affilée", mat365::reset_name(), id(garde_boot));
+          if (id(garde_boot) >= 2) {
+            id(connexion_ble).turn_off();
+            ESP_LOGW("mat365", "Démarrage protégé : Bluetooth coupé après %d redémarrages anormaux", id(garde_boot));
+          }
           // Veille des échecs de connexion : raison HCI (0x3e…) et statut GATT (133…), puis attente
           // croissante avant le prochain essai (5, 10, 20, 40, 60 s) au lieu de réessayer à chaque annonce.
           struct VeilleBle : public ble_client::BLEClientNode {
@@ -320,6 +330,10 @@ globals:
   - id: ota_en_cours
     type: bool
     initial_value: "false"
+  # Redémarrages anormaux d'affilée (mémoire RTC, remis à zéro après 10 min de marche ou une coupure de courant).
+  - id: garde_boot
+    type: int
+    initial_value: "0"
   # Journal « Matelas365 trouvé » limité (~3 annonces/s) : au plus 1 ligne par 30 s, le reste en VERBOSE.
   - id: trouve_log_ms
     type: uint32_t
@@ -702,7 +716,10 @@ interval:
           const bool faible = rssi_frais && id(ble_rssi) < -85;
           std::string txt;
           const bool vu = id(cible_vue_ms) != 0 && millis() - id(cible_vue_ms) < 15000;
-          if (!cl->enabled) txt = "Connexion BLE coupée (interrupteur) : rallumez-la pour connecter le matelas";
+          if (!cl->enabled && id(garde_boot) >= 2)
+            txt = "Démarrage protégé : " + to_string(id(garde_boot)) + " redémarrages anormaux d'affilée (" + mat365::reset_name() +
+                  ") : Bluetooth coupé. Rallumez « Connexion BLE » pour réessayer";
+          else if (!cl->enabled) txt = "Connexion BLE coupée (interrupteur) : rallumez-la pour connecter le matelas";
           else if (id(diag_actif) && st != CS::ESTABLISHED) txt = "Test Bluetooth seul en cours (Wi-Fi coupé 60 s)";
           else if (pause_wifi && st != CS::ESTABLISHED) txt = "Wi-Fi perdu : connexion Bluetooth en pause";
           else if (cible == 0) txt = "En attente de détection du matelas";
@@ -732,6 +749,9 @@ interval:
             - lambda: "id(sans_ha_min) = 0;"
           else:
             - lambda: "id(sans_ha_min) += 1;"
+      - lambda: |-
+          // 10 min de marche sans plantage : le compteur de redémarrages anormaux repart de zéro.
+          if (millis() > 600000UL && id(garde_boot) != 0) { mat365::boot_stable(); id(garde_boot) = 0; }
       - lambda: |-
           const uint32_t marge = (uint32_t) §{marge_minuterie_min} * 60000UL;
           auto expired = [&](uint32_t since, int limit) {

@@ -13,7 +13,30 @@ const wae = Object.assign(new Error("write after end"), { code: "ERR_STREAM_WRIT
 assert.deepEqual(classifyNativeError(wae).code, "disconnected");
 assert.doesNotMatch(classifyNativeError(wae).message, /write after end/);
 assert.equal(classifyNativeError(Object.assign(new Error("x"), { code: "EPIPE" })).code, "disconnected");
-assert.equal(classifyNativeError(new Error("connect ECONNREFUSED 10.1.0.31:6053")).code, "unreachable");
+assert.equal(classifyNativeError(new Error("connect ECONNREFUSED 10.1.0.31:6053")).code, "refused", "API fermée (démarrage, mode sans échec)");
+assert.equal(classifyNativeError(new Error("connect EHOSTUNREACH 10.1.0.251:6053")).code, "unreachable");
+assert.equal(classifyNativeError(Object.assign(new Error("socket timeout"), { code: "ETIMEDOUT" })).code, "timeout");
+// Chien de garde : un socket muet est détruit (la bibliothèque n'a ni délai de connexion ni de poignée de main).
+{
+  await (await import("./turso-store.mjs")).ensureTurso();
+  const net = await import("node:net");
+  const { nativeSession, SOCKET_IDLE_MS } = await import("./esphome-native.mjs");
+  assert.equal(SOCKET_IDLE_MS, 45000);
+  const sock = new net.Socket();
+  let destroyed = null;
+  sock.destroy = (e) => { destroyed = e; return sock; };
+  const handlers = {};
+  const { EventEmitter } = await import("node:events");
+  const fh = Object.assign(new EventEmitter(), { socket: sock });
+  const fake = { connection: { frameHelper: fh }, on: (ev, fn) => { (handlers[ev] ||= []).push(fn); }, connect() {}, disconnect() {} };
+  const s = await nativeSession("wd1", "10.1.0.251", { factory: () => fake });
+  assert.equal(sock.timeout, 45000, "délai d'inactivité posé sur le socket");
+  sock.emit("timeout");
+  assert.equal(destroyed?.code, "ETIMEDOUT", "socket muet détruit → close → reconnexion de la bibliothèque");
+  handlers.error.forEach((fn) => fn(destroyed));
+  assert.equal(s.code, "timeout");
+  s.close();
+}
 const res = new PassThrough();
 let dead = 0;
 assert.equal(safeWrite(res, "a", () => dead++), true);

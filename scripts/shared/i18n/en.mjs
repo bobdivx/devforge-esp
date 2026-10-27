@@ -951,6 +951,7 @@ export const en = {
     "esphomeNative.err_disconnected": "Board disconnected, retrying…",
     "esphomeNative.err_timeout": "The board isn’t responding (timed out).",
     "esphomeNative.err_unreachable": "Board unreachable on port 6053.",
+    "esphomeNative.err_refused": "The board answers on the network but its API (port 6053) is closed: it is booting, or in safe mode after repeated restarts. Unplug it for 10 s, then plug it back in.",
     "esphomeNative.err_bad_key": "The board rejected the encryption key.",
     "esphomeNative.err_generic": "Native API error.",
     "esphomeNative.binary_sensor": "Binary sensor",

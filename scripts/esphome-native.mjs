@@ -16,6 +16,7 @@ const HISTORY_POINTS = 720; // 1 h à une mesure toutes les 5 s, ou moins si plu
 const HISTORY_MS = 60 * 60 * 1000;
 const LOG_LINES = 300;
 const IDLE_MS = 60 * 1000;
+export const SOCKET_IDLE_MS = 45 * 1000;
 
 const sessions = new Map();
 
@@ -180,10 +181,22 @@ class NativeSession {
         onLog({ level: m.getLevel(), message: Buffer.from(m.getMessage_asU8()).toString("utf8") });
       });
     } else this.client.on("logs", onLog);
+    // Chien de garde du socket : la bibliothèque n'a ni délai de connexion ni délai de poignée de main, et après
+    // 3 pings sans réponse elle ne fait qu'un end() (FIN) qui attend la carte indéfiniment si elle ne répond plus
+    // sur le réseau : la session restait figée sur « Connexion à la carte… ». 45 s sans aucun échange (la carte
+    // envoie logs et réponses aux pings toutes les 15 s) → socket détruit, la reconnexion repart 10 s plus tard.
+    const sock = this.client.connection?.frameHelper?.socket;
+    if (sock?.setTimeout) {
+      sock.setTimeout(SOCKET_IDLE_MS);
+      sock.on("timeout", () => sock.destroy(Object.assign(new Error("socket timeout"), { code: "ETIMEDOUT" })));
+    }
     this.client.on("error", (err) => {
       // Erreurs de socket pendant une reconnexion (« write after end », EPIPE, ECONNRESET…) : la
       // bibliothèque se reconnecte seule ; on publie un code traduisible, jamais le message brut.
       const { code, message } = classifyNativeError(err);
+      // Journal serveur : une ligne par changement de cause (IP + code système), pour distinguer
+      // carte absente du réseau (EHOSTUNREACH, délai) et API fermée (ECONNREFUSED : démarrage, mode sans échec).
+      if (code !== this.code) console.warn(`[esphome-native] ${this.ip}:${this.port} ${code} (${err?.code || String(err?.message || err).slice(0, 80)})`);
       this.error = message;
       this.code = code;
       this.broadcast("status", { status: this.status, error: this.error, code });
@@ -331,7 +344,9 @@ export function classifyNativeError(err) {
   const raw = err instanceof Error ? `${err.code || ""} ${err.message}` : String(err || "");
   if (/write after end|EPIPE|ECONNRESET|socket hang up|ERR_STREAM|closed/i.test(raw)) return { code: "disconnected", message: "Carte déconnectée, nouvelle tentative…" };
   if (/ETIMEDOUT|timeout/i.test(raw)) return { code: "timeout", message: "La carte ne répond pas (délai dépassé)." };
-  if (/ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/i.test(raw)) return { code: "unreachable", message: "Carte injoignable sur le port 6053." };
+  // Refus : la carte répond sur le réseau mais son API est fermée (démarrage, mode sans échec après des redémarrages en boucle).
+  if (/ECONNREFUSED/i.test(raw)) return { code: "refused", message: "La carte répond mais son API (port 6053) est fermée : démarrage en cours ou mode sans échec." };
+  if (/EHOSTUNREACH|ENETUNREACH/i.test(raw)) return { code: "unreachable", message: "Carte injoignable sur le port 6053." };
   if (/encrypt|noise|handshake|key|psk/i.test(raw)) return { code: "bad-key", message: "Clé de chiffrement refusée par la carte." };
   console.warn("[esphome-native]", raw);
   return { code: "native-error", message: "Erreur de l'API native." };

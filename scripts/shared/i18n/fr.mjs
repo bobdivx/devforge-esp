@@ -953,6 +953,7 @@ export const fr = {
     "esphomeNative.err_disconnected": "Carte déconnectée, nouvelle tentative…",
     "esphomeNative.err_timeout": "La carte ne répond pas (délai dépassé).",
     "esphomeNative.err_unreachable": "Carte injoignable sur le port 6053.",
+    "esphomeNative.err_refused": "La carte répond sur le réseau mais son API (port 6053) est fermée : elle démarre, ou elle est en mode sans échec après des redémarrages en boucle. Débranchez-la 10 s puis rebranchez-la.",
     "esphomeNative.err_bad_key": "Clé de chiffrement refusée par la carte.",
     "esphomeNative.err_generic": "Erreur de l’API native.",
     "esphomeNative.binary_sensor": "Capteur binaire",

@@ -54,3 +54,48 @@ namespace mat365 {
 inline bool ble_tx_power_p9() { return false; }
 }  // namespace mat365
 #endif
+
+// Redémarrages anormaux d'affilée (plantage, chien de garde, chute de tension), comptés en mémoire RTC
+// (conservée par ces redémarrages, effacée par une coupure de courant). Sert au « démarrage protégé ».
+#if defined(ESP_PLATFORM) && __has_include(<esp_system.h>) && __has_include(<esp_attr.h>)
+#include <esp_system.h>
+#include <esp_attr.h>
+namespace mat365 {
+static RTC_NOINIT_ATTR uint32_t rtc_magic;
+static RTC_NOINIT_ATTR uint32_t rtc_crashes;
+inline bool reset_anormal(esp_reset_reason_t r) {
+  return r == ESP_RST_PANIC || r == ESP_RST_INT_WDT || r == ESP_RST_TASK_WDT || r == ESP_RST_WDT || r == ESP_RST_BROWNOUT;
+}
+inline const char *reset_name() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_PANIC: return "plantage";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: return "chien de garde";
+    case ESP_RST_BROWNOUT: return "chute de tension";
+    default: return "normal";
+  }
+}
+// À appeler une seule fois au démarrage.
+inline int boot_crash_count() {
+  const esp_reset_reason_t r = esp_reset_reason();
+  if (rtc_magic != 0x4D333635u || r == ESP_RST_POWERON) {
+    rtc_magic = 0x4D333635u;
+    rtc_crashes = 0;
+  }
+  if (reset_anormal(r)) {
+    if (rtc_crashes < 1000) rtc_crashes++;
+  } else {
+    rtc_crashes = 0;  // redémarrage voulu (OTA, bouton) ou mise sous tension
+  }
+  return (int) rtc_crashes;
+}
+inline void boot_stable() { rtc_crashes = 0; }
+}  // namespace mat365
+#else
+namespace mat365 {
+inline int boot_crash_count() { return 0; }
+inline void boot_stable() {}
+inline const char *reset_name() { return "normal"; }
+}  // namespace mat365
+#endif
