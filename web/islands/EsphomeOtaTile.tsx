@@ -21,10 +21,14 @@ interface Props {
   /** Version ESPHome du firmware en place (API native), si connue. */
   boardVersion?: string | null;
   onSaved: () => Promise<void> | void;
+  /** Interrupteur « Connexion BLE » (matelas) : coupé juste avant l'envoi, rallumé si l'envoi échoue. */
+  bleSwitch?: { on: boolean; set: (on: boolean) => Promise<void> } | null;
 }
 
-export function EsphomeOtaTile({ device, yaml, online, boardVersion, onSaved }: Props) {
+export function EsphomeOtaTile({ device, yaml, online, boardVersion, onSaved, bleSwitch }: Props) {
   const ota = useCompileAndOta(device);
+  const [pauseBle, setPauseBle] = useState(true);
+  const [paused, setPaused] = useState(false);
   const [serverVersion, setServerVersion] = useState<string | null>(null);
   const [error, setError] = useState("");
   const refreshed = useMemo(() => refreshMatelas365Yaml(yaml), [yaml]);
@@ -53,8 +57,21 @@ export function EsphomeOtaTile({ device, yaml, online, boardVersion, onSaved }: 
         return;
       }
     }
-    await ota.run(target);
+    await ota.run(target, () => setPaused(false));
   }
+
+  // Compilation finie, envoi qui commence : on coupe le Bluetooth à ce moment-là (pas pendant la compilation).
+  useEffect(() => {
+    if (ota.phase !== "ota" || !pauseBle || !bleSwitch?.on || paused) return;
+    setPaused(true);
+    void bleSwitch.set(false).catch(() => undefined);
+  }, [ota.phase]);
+  // Envoi échoué : la carte garde l'ancien firmware, on rallume la connexion BLE.
+  useEffect(() => {
+    if (ota.phase !== "failed" || !paused || !bleSwitch) return;
+    setPaused(false);
+    void bleSwitch.set(true).catch(() => undefined);
+  }, [ota.phase]);
 
   const versions = [boardVersion ? t("esphomeOta.board_version", { v: boardVersion }) : null, serverVersion ? t("esphomeOta.server_version", { v: serverVersion }) : null].filter(Boolean).join(" · ");
   return (
@@ -76,6 +93,12 @@ export function EsphomeOtaTile({ device, yaml, online, boardVersion, onSaved }: 
         <p class="rounded-xl bg-info/10 p-3 text-sm" data-testid="esphome-ota-new-model">
           {t("esphomeOta.new_model")}
         </p>
+      ) : null}
+      {bleSwitch ? (
+        <label class="flex min-w-0 cursor-pointer items-start gap-2 text-sm">
+          <input type="checkbox" class="checkbox checkbox-sm mt-0.5" checked={pauseBle} disabled={ota.busy} onChange={(e) => setPauseBle((e.currentTarget as HTMLInputElement).checked)} data-testid="esphome-ota-pause-ble" />
+          <span class="min-w-0">{t("esphomeOta.pause_ble")}</span>
+        </label>
       ) : null}
       {!online && device.ip ? <p class="text-sm text-warning">{t("esphomeOta.offline")}</p> : null}
       <button

@@ -1627,6 +1627,7 @@ export const en = {
     "esphomeOta.new_model": "A new version of the Matelas365 template is available (automatic connection, growing wait between attempts, Bluetooth signal and error). It will be saved as a new YAML version before the build: name, chip, mattress address and safety settings are kept.",
     "esphomeOta.offline": "The board is not answering live right now: sending will fail if it cannot be reached.",
     "esphomeOta.run": "Wireless update (OTA)",
+    "esphomeOta.pause_ble": "Turn off the mattress Bluetooth connection during the upload (recommended: Wi-Fi keeps the radio; it turns back on at reboot, or right away if the upload fails). No heating command is sent.",
     "esphomeOta.model_note": "Matelas365 template updated before OTA",
     "useCompileOta.board_ip_address_unknown_open": "Board IP address unknown: open the Live tab to detect it, then try again.",
     "useCompileOta.board_updated_rebooting_about_20": "Board updated: it’s rebooting (about 20 s).",

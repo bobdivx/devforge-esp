@@ -11,7 +11,7 @@ import { MigrateToEsphome } from "./MigrateToEsphome";
 import { EsphomeLogs, EsphomeSettings, NativeStatus, useEsphomeStream } from "./EsphomeNative";
 import { NameBanner, RenameOta, TemplatedData, TemplatedLive, type FirmwareContext } from "./DeviceTemplates";
 import { baseNameFor, esphomeNodeName, isPlaceholderName, nameProblem, uniqueName } from "../lib/device-naming";
-import { expectedEntityNames } from "../lib/device-templates";
+import { blanketRole, expectedEntityNames } from "../lib/device-templates";
 import { YamlEditor } from "./YamlEditor";
 import { YamlHistory } from "./YamlHistory";
 import { YamlComponentsPanel } from "./YamlComponentsPanel";
@@ -854,6 +854,12 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
           online={native.state.status === "prêt"}
           boardVersion={native.state.info?.esphomeVersion || null}
           onSaved={() => load().catch(() => undefined)}
+          bleSwitch={(() => {
+            // Matelas : interrupteur « Connexion BLE » coupé pendant l'envoi (le Wi-Fi garde la radio).
+            const sw = native.state.entities.find((e) => e.domain === "switch" && blanketRole(e) === "ble_link");
+            if (!sw) return null;
+            return { on: native.state.values[sw.key]?.value === true, set: (v: boolean) => native.command(sw.key, v) };
+          })()}
         />
       ) : null}
       {desk && tab === "flash" ? (

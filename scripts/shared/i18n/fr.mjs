@@ -1629,6 +1629,7 @@ export const fr = {
     "esphomeOta.new_model": "Nouvelle version du modèle Matelas365 disponible (connexion automatique, attente croissante entre les essais, signal et erreur Bluetooth). Elle sera enregistrée comme nouvelle version du YAML avant la compilation : nom, puce, adresse du matelas et réglages de sécurité sont conservés.",
     "esphomeOta.offline": "La carte ne répond pas en direct pour l'instant : l'envoi échouera si elle n'est pas joignable.",
     "esphomeOta.run": "Mettre à jour sans fil (OTA)",
+    "esphomeOta.pause_ble": "Couper la connexion Bluetooth du matelas pendant l'envoi (recommandé : le Wi-Fi garde la radio ; elle se rallume au redémarrage, ou tout de suite si l'envoi échoue). Aucune commande de chauffe n'est envoyée.",
     "esphomeOta.model_note": "Modèle Matelas365 mis à jour avant OTA",
     "useCompileOta.board_ip_address_unknown_open": "Adresse IP de la carte inconnue : ouvrez l'onglet Live pour la détecter, puis réessayez.",
     "useCompileOta.board_updated_rebooting_about_20": "Carte mise à jour : elle redémarre (environ 20 s).",
