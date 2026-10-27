@@ -8,7 +8,7 @@
 import { useMemo, useState } from "preact/hooks";
 import { ChevronDown, ChevronUp, Square, TriangleAlert } from "lucide-preact";
 import { t } from "../i18n";
-import { planDevice, gaugeRange, gaugeTone, firmwareMismatch, blanketZone, blanketRole, blanketMismatch, type BlanketRole, type DeviceTemplate, type TemplateView } from "../lib/device-templates";
+import { planDevice, gaugeRange, gaugeTone, firmwareMismatch, blanketZone, blanketRole, blanketMismatch, blanketRadio, type BlanketRole, type DeviceTemplate, type TemplateView } from "../lib/device-templates";
 import { useCompileAndOta, type OtaDevice } from "../lib/use-compile-ota";
 import { OtaProgress } from "./OtaRunner";
 import { EmptyState } from "../components/EmptyState";
@@ -274,6 +274,8 @@ function BlanketView({ entities, extra = [], state, command }: { entities: Nativ
   const val = (e?: NativeEntity) => (e ? state.values[e.key]?.value : undefined);
   const connected = pick("connected");
   const linkState = pick("link_state");
+  const rssiE = pick("rssi");
+  const bleErr = pick("ble_error");
   const bleLink = pick("ble_link");
   const errorFlag = pick("error_flag");
   const errorCode = pick("error_code");
@@ -310,17 +312,41 @@ function BlanketView({ entities, extra = [], state, command }: { entities: Nativ
   const actions = useRun(command);
   // Interrupteur « Connexion BLE » explicitement éteint (ancien firmware : état jamais publié, lu comme éteint).
   const linkOff = !link && bleLink != null && val(bleLink) === false;
+  // Radio : capteurs du firmware récent, sinon journaux (anciens firmwares : « RSSI -94 », « rsn 0x3e », « status=133 »).
+  const radio = blanketRadio({ rssi: val(rssiE), error: val(bleErr), logs: state.logs });
+  const errCode = [radio.reason, radio.status != null ? String(radio.status) : null].filter(Boolean).join(" / ");
+  const errKey =
+    radio.reason === "0x3e" || radio.status === 133
+      ? "deviceTemplates.blanket_err_conn_failed"
+      : radio.reason === "0x08"
+        ? "deviceTemplates.blanket_err_timeout"
+        : radio.reason === "0x13"
+          ? "deviceTemplates.blanket_err_peer_closed"
+          : radio.reason === "0x16"
+            ? "deviceTemplates.blanket_err_local_closed"
+            : "deviceTemplates.blanket_err_other";
   return (
     <div class="flex min-w-0 flex-col gap-4" data-view="blanket">
       <div class="surface tile grid min-w-0 grid-cols-1 gap-2 p-3 min-[420px]:grid-cols-2 lg:grid-cols-3" data-testid="blanket-status" role="status">
         <StatusCell label={t("deviceTemplates.blanket_ble")} value={link ? t("deviceTemplates.blanket_ble_on") : String(val(linkState) || (connected ? t("deviceTemplates.blanket_ble_off") : "—"))} tone={link ? "ok" : "warn"} testid="blanket-ble" />
         <StatusCell label={t("deviceTemplates.blanket_detection")} value={String(val(detection) ?? "—")} tone={link ? "ok" : "idle"} />
         <StatusCell label={t("deviceTemplates.blanket_address")} value={String(val(address) ?? "—")} mono />
+        <StatusCell label={t("deviceTemplates.blanket_signal")} value={radio.rssi != null ? `${radio.rssi} dBm` : "—"} tone={radio.rssi == null ? "idle" : radio.weak ? "warn" : "ok"} testid="blanket-rssi" />
         <StatusCell label={t("deviceTemplates.blanket_error")} value={inError ? t("deviceTemplates.blanket_error_code", { code: code ?? "?" }) : t("deviceTemplates.blanket_error_none")} tone={inError ? "bad" : "ok"} testid="blanket-error" />
         <StatusCell label={t("deviceTemplates.blanket_safety")} value={safetyText || "—"} tone={cut ? "bad" : pending ? "warn" : safetyText ? "ok" : "idle"} testid="blanket-safety" />
         {!link && connected ? (
           <div class="flex min-w-0 flex-col gap-2 rounded-xl border border-warning/40 p-3 min-[420px]:col-span-2 lg:col-span-3" data-testid="blanket-link-help">
             {linkOff ? <p class="text-sm font-semibold">{t("deviceTemplates.blanket_link_off")}</p> : null}
+            {radio.weak ? (
+              <p class="text-sm font-semibold" data-testid="blanket-weak-signal">
+                {t("deviceTemplates.blanket_weak_signal", { rssi: radio.rssi ?? "?" })}
+              </p>
+            ) : null}
+            {errCode ? (
+              <p class="text-sm text-base-content/75" data-testid="blanket-ble-error">
+                {t("deviceTemplates.blanket_last_ble_error", { text: t(errKey, { code: errCode }) })}
+              </p>
+            ) : null}
             <p class="text-sm text-base-content/75">{t("deviceTemplates.blanket_one_client")}</p>
             {linkOff && bleLink ? (
               <button type="button" class="btn btn-primary min-h-11 w-full rounded-2xl sm:w-fit" disabled={actions.busy} data-testid="blanket-link-on" onClick={() => void actions.run(bleLink.key, true)}>

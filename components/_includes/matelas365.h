@@ -37,3 +37,20 @@ inline uint8_t cmd_left_power(const std::vector<uint8_t> &s) { return s[1] - 1; 
 inline uint8_t cmd_left_set(const std::vector<uint8_t> &s) { return s[1] - 2; }    // 0x02 / 0x12
 
 }  // namespace mat365
+
+// Puissance d'émission BLE à +9 dBm (défaut ESP-IDF : +3 dBm) pour la demande de connexion et le lien.
+// Aucune trame envoyée au matelas. Hors ESP-IDF (tests hôte) : sans effet.
+#if defined(ESP_PLATFORM) && __has_include(<esp_bt.h>)
+#include <esp_bt.h>
+namespace mat365 {
+inline bool ble_tx_power_p9() {
+  bool ok = esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, ESP_PWR_LVL_P9) == ESP_OK;
+  esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_SCAN, ESP_PWR_LVL_P9);
+  return ok;
+}
+}  // namespace mat365
+#else
+namespace mat365 {
+inline bool ble_tx_power_p9() { return false; }
+}  // namespace mat365
+#endif

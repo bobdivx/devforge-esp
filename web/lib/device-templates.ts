@@ -84,6 +84,8 @@ export type BlanketRole =
   | "forget"
   | "ble_link"
   | "link_state"
+  | "rssi"
+  | "ble_error"
   | "other";
 
 export function blanketRole(e: TemplateEntity): BlanketRole {
@@ -100,6 +102,7 @@ export function blanketRole(e: TemplateEntity): BlanketRole {
     case "sensor":
       if (/\b(code erreur|error code)\b/.test(s)) return "error_code";
       if (/\b(coupure|cut ?off|safety)\b/.test(s)) return "safety_timer";
+      if (/\b(signal bluetooth du matelas|mattress bluetooth signal|signal du matelas|mattress signal)\b/.test(s)) return "rssi";
       if (/\b(octet|byte|signal|rssi)\b/.test(s)) return "other";
       if (!set && /\b(niveau actuel|current level|actual level|niveau reel|real level)\b/.test(s)) return "level_real";
       if (!set && /\b(duree|duration)\b/.test(s)) return "duration_real";
@@ -109,6 +112,7 @@ export function blanketRole(e: TemplateEntity): BlanketRole {
       if (/\b(connecte|connected|connection|connexion)\b/.test(s)) return "connected";
       return "other";
     case "text_sensor":
+      if (/\b(erreur bluetooth|bluetooth error)\b/.test(s)) return "ble_error";
       if (/\b(lien|link)\b/.test(s)) return "link_state";
       if (/\b(securite|safety)\b/.test(s)) return "safety";
       if (/\b(adresse|address)\b/.test(s) && !/\b(ip)\b/.test(s)) return "address";
@@ -335,4 +339,44 @@ export function firmwareMismatch(entities: TemplateEntity[], expectedNames: stri
     if (found / expected.length < 0.5) return "outdated";
   }
   return null;
+}
+
+/** Seuil sous lequel le signal du matelas est trop faible pour établir une connexion fiable (dBm). */
+export const BLANKET_WEAK_RSSI = -85;
+
+export interface BlanketRadio {
+  /** Dernier RSSI connu du matelas (dBm), null si inconnu. */
+  rssi: number | null;
+  /** Dernière raison HCI de déconnexion/échec (ex. « 0x3e »), null si aucune. */
+  reason: string | null;
+  /** Dernier statut GATT d'ouverture en échec (ex. 133), null si aucun. */
+  status: number | null;
+  weak: boolean;
+}
+
+/**
+ * Diagnostic radio du matelas : capteurs du firmware récent (« Signal Bluetooth du matelas »,
+ * « Erreur Bluetooth ») sinon lecture des journaux (anciens firmwares : « RSSI -94 », « rsn 0x3e »,
+ * « reason 0x3e », « status=133 »). Les journaux les plus récents l'emportent.
+ */
+export function blanketRadio(input: { rssi?: unknown; error?: unknown; logs?: { message: string }[] }): BlanketRadio {
+  let rssi = typeof input.rssi === "number" && Number.isFinite(input.rssi) && input.rssi < 0 ? input.rssi : null;
+  let reason: string | null = null;
+  let status: number | null = null;
+  const err = String(input.error ?? "");
+  const er = err.match(/\b(?:rsn|reason)\s*(0x[0-9a-f]{2})/i);
+  const es = err.match(/\bstatus[ =]*(\d+)/i);
+  if (er && er[1].toLowerCase() !== "0x00") reason = er[1].toLowerCase();
+  if (es) status = Number(es[1]);
+  const fromSensor = rssi != null;
+  for (const l of input.logs || []) {
+    const m = String(l.message || "");
+    const r = m.match(/RSSI[ =]*(-\d{2,3})\b/);
+    if (r && !fromSensor && /(iBlanket|Matelas365|Found device)/i.test(m)) rssi = Number(r[1]);
+    const x = m.match(/\b(?:rsn|reason)\s*(0x[0-9a-f]{2})/i);
+    if (x && !er && x[1].toLowerCase() !== "0x00") reason = x[1].toLowerCase();
+    const y = m.match(/open error, status=(\d+)/i);
+    if (y && !es) status = Number(y[1]);
+  }
+  return { rssi, reason, status, weak: rssi != null && rssi < BLANKET_WEAK_RSSI };
 }

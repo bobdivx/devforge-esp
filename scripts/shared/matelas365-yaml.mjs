@@ -117,6 +117,30 @@ esphome:
           // Connexion BLE active d'office : la carte se connecte seule au matelas (aucune commande de chauffe envoyée).
           id(matelas).set_enabled(true);
           id(connexion_ble).publish_state(true);
+          // Veille des échecs de connexion : raison HCI (0x3e…) et statut GATT (133…), puis attente
+          // croissante avant le prochain essai (5, 10, 20, 40, 60 s) au lieu de réessayer à chaque annonce.
+          struct VeilleBle : public ble_client::BLEClientNode {
+            void gattc_event_handler(esp_gattc_cb_event_t ev, esp_gatt_if_t, esp_ble_gattc_cb_param_t *p) override {
+              if (ev == ESP_GATTC_DISCONNECT_EVT) {
+                id(ble_raison) = p->disconnect.reason;
+              } else if (ev == ESP_GATTC_OPEN_EVT && p->open.status != ESP_GATT_OK && p->open.status != ESP_GATT_ALREADY_OPEN) {
+                id(ble_statut) = p->open.status;
+                const int n = ++id(ble_echecs);
+                const uint32_t att = std::min<uint32_t>(60000, 5000u << std::min(n - 1, 4));
+                id(ble_reessai_ms) = (millis() + att) | 1;
+                // Pause : sans adresse, le client ignore les annonces ; la surveillance la redonne à l'échéance.
+                id(matelas).set_address(0);
+                ESP_LOGW("mat365", "Connexion au matelas échouée (%d d'affilée, raison 0x%02x, statut %d, RSSI %d dBm) : nouvel essai dans %u s",
+                         n, id(ble_raison), p->open.status, id(ble_rssi), (unsigned) (att / 1000));
+              } else if (ev == ESP_GATTC_SEARCH_CMPL_EVT) {
+                id(ble_echecs) = 0;
+                id(ble_reessai_ms) = 0;
+                this->node_state = esp32_ble_tracker::ClientState::ESTABLISHED;
+              }
+            }
+          };
+          static VeilleBle veille;
+          id(matelas).register_ble_node(&veille);
           if (id(matelas).get_address() != 0) {
             id(mac_manuelle) = true;
             id(mac_cible) = id(matelas).get_address();
@@ -206,6 +230,26 @@ globals:
   - id: cible_vue_ms
     type: uint32_t
     initial_value: "0"
+  # Radio : dernier RSSI annoncé par le matelas (dBm, 0 = inconnu), échecs de connexion d'affilée,
+  # prochain essai autorisé (attente croissante 5→60 s), dernière raison HCI et dernier statut GATT.
+  - id: ble_rssi
+    type: int
+    initial_value: "0"
+  - id: ble_rssi_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: ble_echecs
+    type: int
+    initial_value: "0"
+  - id: ble_reessai_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: ble_raison
+    type: int
+    initial_value: "-1"
+  - id: ble_statut
+    type: int
+    initial_value: "-1"
 
 esp32_ble_tracker:
   scan_parameters:
@@ -213,7 +257,11 @@ esp32_ble_tracker:
   on_ble_advertise:
     - then:
         - lambda: |-
-            if (id(mac_cible) != 0 && x.address_uint64() == id(mac_cible)) id(cible_vue_ms) = millis() | 1;
+            if (id(mac_cible) != 0 && x.address_uint64() == id(mac_cible)) {
+              id(cible_vue_ms) = millis() | 1;
+              id(ble_rssi) = x.get_rssi();
+              id(ble_rssi_ms) = millis() | 1;
+            }
             if (x.get_name().find("iBlanket") == std::string::npos) return;
             char addr[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
             x.address_str_to(addr);
@@ -223,6 +271,7 @@ esp32_ble_tracker:
               return;
             }
             ESP_LOGI("mat365", "Matelas365 trouvé : %s (nom '%s', RSSI %d)", addr, x.get_name().c_str(), x.get_rssi());
+            if (id(mac_cible) == 0) { id(ble_rssi) = x.get_rssi(); id(ble_rssi_ms) = millis() | 1; }
             if (id(mac_manuelle) || id(mac_memorisee) != 0) return;
             uint64_t a = x.address_uint64();
             auto &c = id(candidats);
@@ -423,10 +472,30 @@ interval:
           const uint64_t cible = id(mac_cible);
           const CS st = cl->state();
           // L'adresse a été effacée par la pile BLE (échec de connexion…) : on la redonne, la connexion repart seule.
-          if (cible != 0 && cl->enabled && cl->get_address() == 0 && st == CS::IDLE) {
+          // Puissance d'émission BLE à +9 dBm (défaut +3) : le matelas entend mieux la demande de connexion.
+          static bool puissance = false;
+          if (!puissance) {
+            puissance = mat365::ble_tx_power_p9();
+            if (puissance) ESP_LOGI("mat365", "Puissance d'émission Bluetooth : +9 dBm");
+          }
+          const bool attente = id(ble_reessai_ms) != 0 && (int32_t) (millis() - id(ble_reessai_ms)) < 0;
+          if (cible != 0 && cl->enabled && cl->get_address() == 0 && st == CS::IDLE && !attente) {
             cl->set_address(cible);
             ESP_LOGI("mat365", "Adresse du matelas redonnée au client BLE : reconnexion automatique");
           }
+          // Signal (annonces du matelas ; connecté, il n'en émet plus : valeur du lien) et dernière erreur.
+          const bool rssi_frais = id(ble_rssi_ms) != 0 && millis() - id(ble_rssi_ms) < 60000;
+          if (st == CS::ESTABLISHED && !std::isnan(id(rssi_lien).state)) id(rssi_matelas).publish_state(id(rssi_lien).state);
+          else if (rssi_frais) id(rssi_matelas).publish_state(id(ble_rssi));
+          else if (!std::isnan(id(rssi_matelas).state)) id(rssi_matelas).publish_state(NAN);
+          std::string err = "aucune";
+          if (id(ble_echecs) > 0) {
+            char e[96];
+            snprintf(e, sizeof(e), "rsn 0x%02x status %d (%d échecs d'affilée)", id(ble_raison) < 0 ? 0 : id(ble_raison), id(ble_statut), id(ble_echecs));
+            err = e;
+          }
+          if (id(erreur_ble).state != err) id(erreur_ble).publish_state(err);
+          const bool faible = rssi_frais && id(ble_rssi) < -85;
           std::string txt;
           const bool vu = id(cible_vue_ms) != 0 && millis() - id(cible_vue_ms) < 15000;
           if (!cl->enabled) txt = "Connexion BLE coupée (interrupteur) : rallumez-la pour connecter le matelas";
@@ -436,6 +505,9 @@ interval:
           else if (st == CS::DISCOVERED || st == CS::CONNECTING) txt = "Connexion au matelas…";
           else if (st == CS::DISCONNECTING) txt = "Déconnexion…";
           else if (st == CS::INIT) txt = "Bluetooth en démarrage…";
+          else if (faible) txt = "Signal trop faible (" + to_string(id(ble_rssi)) + " dBm) : rapprochez la carte du matelas (moins de 2 m)";
+          else if (attente) txt = "Connexion échouée (" + to_string(id(ble_echecs)) + " fois) : nouvel essai dans " +
+                                  to_string((id(ble_reessai_ms) - millis()) / 1000 + 1) + " s";
           else if (vu) txt = "Matelas visible : connexion automatique en cours";
           else if (millis() < 30000) txt = "Recherche du matelas…";
           else txt = "Matelas introuvable : il n'émet pas. Fermez l'app Android (un seul appareil à la fois), vérifiez qu'il est sous tension et à portée";
@@ -611,12 +683,21 @@ sensor:
     entity_category: diagnostic
     accuracy_decimals: 0
   # Mesures
+  # Signal du matelas : annonces (même non connecté) ou RSSI du lien une fois connecté.
+  - platform: template
+    id: rssi_matelas
+    name: "Signal Bluetooth du matelas"
+    unit_of_measurement: dBm
+    device_class: signal_strength
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
   - platform: ble_client
     type: rssi
+    id: rssi_lien
     ble_client_id: matelas
-    name: "Signal Bluetooth du matelas"
-    entity_category: diagnostic
-    update_interval: 60s
+    internal: true
+    update_interval: 30s
   - platform: wifi_signal
     name: "Signal Wi-Fi"
     entity_category: diagnostic
@@ -647,6 +728,11 @@ text_sensor:
     id: lien_ble
     name: "Lien Bluetooth du matelas"
     icon: mdi:bluetooth-connect
+  - platform: template
+    id: erreur_ble
+    name: "Erreur Bluetooth"
+    icon: mdi:bluetooth-off
+    entity_category: diagnostic
   - platform: template
     id: etat_securite
     name: "Sécurité"
@@ -797,6 +883,8 @@ button:
           }
           id(mac_memorisee) = 0;
           id(mac_cible) = 0;
+          id(ble_echecs) = 0;
+          id(ble_reessai_ms) = 0;
           id(candidats).clear();
           id(premier_vu_ms) = 0;
           id(candidats_signales) = 0;
@@ -819,3 +907,37 @@ button:
           id: mat_off
           zone: 2
 `;
+/** Réglages de sécurité repris tels quels d'un YAML matelas existant lors d'une mise à jour du modèle. */
+const KEPT_SUBSTITUTIONS = ["duree_max_h", "marge_minuterie_min", "coupure_sans_ha_min"];
+/** YAML généré par le modèle « Matelas chauffant 365 (BLE) » ? */
+export function isMatelas365Yaml(yaml) {
+    return /Matelas chauffant 365 \(BLE\)/.test(String(yaml)) && /^\s+-\s*matelas365\.h\s*$/m.test(String(yaml));
+}
+/**
+ * Régénère un YAML matelas avec la dernière version du modèle, en gardant nom, nom ESPHome, puce,
+ * adresse du matelas, mode Wi-Fi et réglages de sécurité. null si ce n'est pas un YAML matelas.
+ * Identique à l'entrée (au texte près) quand le modèle n'a pas changé.
+ */
+export function refreshMatelas365Yaml(yaml) {
+    const src = String(yaml ?? "");
+    if (!isMatelas365Yaml(src))
+        return null;
+    const unq = (v) => (v ?? "").trim().replace(/\s+#.*$/, "").replace(/^["']|["']$/g, "");
+    const esphomeName = unq(src.match(/^esphome:\s*\n(?:[ ]+.*\n)*?[ ]+name:\s*(.+)$/m)?.[1]);
+    const name = unq(src.match(/^esphome:\s*\n(?:[ ]+.*\n)*?[ ]+friendly_name:\s*(.+)$/m)?.[1]) || esphomeName;
+    if (!esphomeName)
+        return null;
+    let next = generateMatelas365Yaml({
+        name,
+        esphomeName,
+        chip: matelasChipOfYaml(src),
+        mac: matelasMacOfYaml(src),
+        wifiMode: /^\s+ssid:\s*!secret\s+wifi_ssid/m.test(src) ? "secret" : "portal",
+    });
+    for (const key of KEPT_SUBSTITUTIONS) {
+        const old = src.match(new RegExp(`^(\\s+${key}:\\s*)"(\\d+)"`, "m"))?.[2];
+        if (old != null)
+            next = next.replace(new RegExp(`^(\\s+${key}:\\s*)"\\d+"`, "m"), `$1"${old}"`);
+    }
+    return next;
+}

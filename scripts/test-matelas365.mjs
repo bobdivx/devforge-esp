@@ -99,7 +99,7 @@ assert.match(y, /^debug:\n  update_interval: 600s/m, "santé : cause du redémar
 assert.equal((y.match(/id\(etat_securite\)\.publish_state\(/g) || []).length, 6, "sécurité : surveillance, durée, HA, erreur, attente, envoi");
 // Connexion BLE automatique : active d'office au démarrage, adresse redonnée si effacée, état du lien publié
 assert.match(y, /on_boot:[\s\S]*id\(matelas\)\.set_enabled\(true\);\n\s+id\(connexion_ble\)\.publish_state\(true\);/);
-assert.match(y, /if \(cible != 0 && cl->enabled && cl->get_address\(\) == 0 && st == CS::IDLE\) \{\n\s+cl->set_address\(cible\);/);
+assert.match(y, /if \(cible != 0 && cl->enabled && cl->get_address\(\) == 0 && st == CS::IDLE && !attente\) \{\n\s+cl->set_address\(cible\);/);
 assert.match(y, /name: "Lien Bluetooth du matelas"/);
 assert.match(y, /Fermez l'app Android/);
 assert.doesNotMatch(y.split("on_connect:")[1].split("on_disconnect:")[0], /mat_|script\.execute|ble_write/, "la connexion n'envoie rien au matelas");
@@ -184,6 +184,7 @@ const roles = Object.fromEntries(
     ["text_sensor", "Détection du matelas"],
     ["text_sensor", "Sécurité"],
     ["text_sensor", "Lien Bluetooth du matelas"],
+    ["text_sensor", "Erreur Bluetooth"],
     ["button", "Tout éteindre"],
     ["button", "Assainissement (5 h)"],
     ["button", "Oublier le matelas"],
@@ -200,7 +201,6 @@ assert.deepEqual(roles, {
   "Coupure de sécurité gauche dans": "safety_timer",
   "Octet 4 brut (sens non confirmé)": "other",
   "Code erreur": "error_code",
-  "Signal Bluetooth du matelas": "other",
   "Matelas connecté": "connected",
   "Matelas en erreur": "error_flag",
   "Adresse du matelas": "address",
@@ -208,6 +208,8 @@ assert.deepEqual(roles, {
   "Détection du matelas": "detection",
   "Sécurité": "safety",
   "Lien Bluetooth du matelas": "link_state",
+  "Signal Bluetooth du matelas": "rssi",
+  "Erreur Bluetooth": "ble_error",
   "Tout éteindre": "off_all",
   "Assainissement (5 h)": "sanitize",
   "Oublier le matelas": "forget",
@@ -218,6 +220,45 @@ assert.equal(blanketMismatch(3, 2, false), false, "zone éteinte : pas d'écart"
 assert.equal(blanketMismatch(3, null, true), false, "réel inconnu : pas d'écart affiché");
 // Sans ble_client : aucun effet sur les autres appareils
 assert.ok(!planDevice([ent("switch", "Relais")], ["gpio"]).sections.some((s) => s.template.id === "heated_blanket"));
+
+// Échecs de connexion : attente croissante (5→60 s), adresse retirée pendant l'attente, aucune trame envoyée
+{
+  const yy = gen({});
+  const veille = yy.match(/struct VeilleBle[\s\S]*?\n\s+\};\n/)?.[0] || "";
+  assert.ok(veille, "nœud de veille des événements GATT");
+  assert.match(veille, /std::min<uint32_t>\(60000, 5000u << std::min\(n - 1, 4\)\)/, "attente 5, 10, 20, 40, 60 s");
+  assert.match(veille, /id\(matelas\)\.set_address\(0\);/, "pause : plus de tentative avant l'échéance");
+  assert.ok(!/ble_write|mat_heat|mat_write|script\.execute|\.execute\(/.test(veille), "la veille n'envoie rien au matelas");
+  assert.match(yy, /id\(matelas\)\.register_ble_node\(&veille\);/);
+  assert.match(yy, /mat365::ble_tx_power_p9\(\)/, "puissance d'émission +9 dBm");
+  assert.match(yy, /Signal trop faible \(" \+ to_string\(id\(ble_rssi\)\) \+ " dBm\) : rapprochez la carte du matelas \(moins de 2 m\)/);
+  assert.match(yy, /id\(ble_rssi\) < -85/);
+  assert.match(yy, /name: "Erreur Bluetooth"/);
+  assert.match(yy, /id: rssi_matelas\n\s+name: "Signal Bluetooth du matelas"/);
+}
+// Diagnostic radio de la fiche (capteurs récents, sinon journaux des anciens firmwares)
+{
+  const { blanketRadio } = await loadWebLib("device-templates");
+  const logs = [
+    { message: "Matelas365 trouvé : E3:FB:94:08:38:BE (nom 'iBlanket', RSSI -94)" },
+    { message: "W (2802913) BT_HCI: hcif disc complete: hdl 0x0, rsn 0x3e dev_find 1" },
+    { message: "[0] [E3:FB:94:08:38:BE] Connection open error, status=133" },
+  ];
+  assert.deepEqual(blanketRadio({ logs }), { rssi: -94, reason: "0x3e", status: 133, weak: true });
+  assert.deepEqual(blanketRadio({ rssi: -70, error: "aucune", logs }), { rssi: -70, reason: "0x3e", status: 133, weak: false });
+  assert.deepEqual(blanketRadio({ rssi: -88, error: "rsn 0x08 status -1 (1 échecs d'affilée)" }), { rssi: -88, reason: "0x08", status: null, weak: true });
+  assert.deepEqual(blanketRadio({}), { rssi: null, reason: null, status: null, weak: false });
+}
+// Mise à jour du modèle avant OTA : nom, puce, adresse, Wi-Fi et sécurité conservés
+{
+  const { generateMatelas365Yaml, refreshMatelas365Yaml } = await loadWebLib("matelas365-yaml");
+  const cur = generateMatelas365Yaml({ name: "Matelas365", esphomeName: "matelas365", chip: "esp32c3", mac: "E3:FB:94:08:38:BE" }).replace('duree_max_h: "12"', 'duree_max_h: "8"');
+  assert.equal(refreshMatelas365Yaml(cur), cur, "modèle à jour : rien à changer");
+  const old = cur.replace(/\n\s+- id: ble_rssi[\s\S]*?(?=\n\s+- id: ble_statut)/, "");
+  assert.notEqual(old, cur);
+  assert.equal(refreshMatelas365Yaml(old), cur, "ancien YAML → dernier modèle, réglages gardés");
+  assert.equal(refreshMatelas365Yaml("esphome:\n  name: x\n"), null, "autre appareil : jamais régénéré");
+}
 
 // Optionnel : validation ESPHome réelle
 const esphome = process.env.DFESP_TEST_ESPHOME;

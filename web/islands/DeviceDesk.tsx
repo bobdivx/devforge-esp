@@ -22,6 +22,7 @@ import { LiveTile } from "../components/LiveTile";
 import { deviceWiring, wiredComponents, WIRING_SOURCE_LABEL } from "../lib/device-wiring";
 import { chartSeries } from "../lib/device-chart";
 import { YamlUpdateBanner } from "./YamlUpdateBanner";
+import { EsphomeOtaTile } from "./EsphomeOtaTile";
 import { Troubleshoot } from "./Troubleshoot";
 import { HomeAssistantPanel } from "./HomeAssistantPanel";
 import { t, intlLocale } from "../i18n";
@@ -306,7 +307,7 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
 
   const series = useMemo(() => chartSeries(desk?.items || []), [desk?.items]);
   const isEsphome = desk?.transport === "esphome";
-  const native = useEsphomeStream(desk?.id || "", Boolean(desk && isEsphome && ["live", "donnees", "logs", "reglages"].includes(tab)));
+  const native = useEsphomeStream(desk?.id || "", Boolean(desk && isEsphome && ["live", "donnees", "logs", "reglages", "flash"].includes(tab)));
   const wiring = useMemo(
     () =>
       desk
@@ -845,6 +846,15 @@ export function DeviceDesk({ deviceId }: { deviceId: string }) {
             {t("deviceDesk.board_stayed_home_made_firmware")}
           </button>
         </p>
+      ) : null}
+      {desk && tab === "flash" && isEsphome && desk.esphomeYaml ? (
+        <EsphomeOtaTile
+          device={{ id: desk.id, chip: desk.chip, ip: desk.ip || native.state.ip || "", wifiId: desk.wifiId }}
+          yaml={desk.esphomeYaml}
+          online={native.state.status === "prêt"}
+          boardVersion={native.state.info?.esphomeVersion || null}
+          onSaved={() => load().catch(() => undefined)}
+        />
       ) : null}
       {desk && tab === "flash" ? (
         <div class="tile-grid">
