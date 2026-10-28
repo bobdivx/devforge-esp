@@ -25,7 +25,7 @@ import {
   suggestedGpio,
   componentById,
 } from "../lib/esp-components";
-import { ESP_PURPOSES } from "../lib/esp-purposes";
+import { ESP_PURPOSES, ESP_USAGES, defaultModelFor, modelsForUsage, usageOfPurpose } from "../lib/esp-purposes";
 import { ConfigurationCards } from "./ConfigurationCards";
 import { NEW_DEVICE_SETUP, busNote, peripheralIds, syncBuses } from "../lib/setup-cards";
 import { detectHostOs, osLabel, probeSerialPort, serialSupported } from "../lib/esp-drivers";
@@ -68,12 +68,13 @@ interface LastJob {
   oldVersion?: boolean;
 }
 
-type StepId = "name" | "board" | "purpose" | "hardware" | "wiring" | "network" | "yaml" | "flash" | "done";
+type StepId = "name" | "board" | "purpose" | "model" | "hardware" | "wiring" | "network" | "yaml" | "flash" | "done";
 
 const STEPS: { id: StepId; title: string }[] = [
   { id: "name", title: t("common.name") },
   { id: "board", title: t("common.board") },
   { id: "purpose", title: t("espCreateWizard.use") },
+  { id: "model", title: t("espCreateWizard.model") },
   { id: "hardware", title: t("espCreateWizard.hardware") },
   { id: "wiring", title: t("common.wiring_2") },
   { id: "network", title: "Wi‑Fi" },
@@ -133,9 +134,9 @@ function purposeIcon(id: string) {
     ? Zap
     : id === "generic"
       ? Wifi
-      : id === "radar2450" || id === "radar"
+      : id === "presence" || id === "radar2450" || id === "radar" || id === "radar2412"
         ? Activity
-        : id === "climate"
+        : id === "climate" || id === "climate_aht20"
           ? CloudRain
           : id === "air"
             ? Wind
@@ -163,6 +164,9 @@ export function EspCreateWizard() {
   // Nouvel appareil : rien de présélectionné (ni carte, ni usage, ni composant, ni MQTT).
   const [boardChosen, setBoardChosen] = useState(false);
   const [purposeId, setPurposeId] = useState<string>(NEW_DEVICE_SETUP.purposeId);
+  // Usage (étape « Usage ») puis modèle (étape « Modèle ») : purposeId = modèle choisi.
+  const [usageId, setUsageId] = useState<string>(usageOfPurpose(NEW_DEVICE_SETUP.purposeId));
+  const usageModels = useMemo(() => modelsForUsage(usageId), [usageId]);
   const [componentIds, setComponentIds] = useState<string[]>([...NEW_DEVICE_SETUP.componentIds]);
   const [gpio, setGpio] = useState<number>(ESP32_DEFAULTS.gpio);
   const [pins, setPins] = useState<Record<string, number>>({});
@@ -302,6 +306,7 @@ export function EspCreateWizard() {
           }
         }
         setPurposeId(restored.purposeId);
+        setUsageId(usageOfPurpose(restored.purposeId));
         setComponentIds(restored.componentIds);
         setProfile((found.profile as DeviceProfile) || restored.profile);
         if (restored.gpio != null) setGpio(restored.gpio);
@@ -357,6 +362,23 @@ export function EspCreateWizard() {
     setComponentIds(syncBuses(purpose.componentIds));
     const g = suggestedGpio(purpose.componentIds, board);
     if (g != null) setGpio(g);
+  }
+
+  /** Usage choisi : modèle effacé (sauf modèle unique, déjà sélectionné) — pas de modèle d'office. */
+  function applyUsage(id: string) {
+    if (id === usageId && (purposeId || !modelsForUsage(id).length)) return;
+    setUsageId(id);
+    if (id === "custom") {
+      applyPurpose("custom");
+      return;
+    }
+    const only = defaultModelFor(id);
+    if (only) applyPurpose(only);
+    else {
+      setPurposeId("");
+      setProfile("generic");
+      setComponentIds([...NEW_DEVICE_SETUP.componentIds]);
+    }
   }
 
   function applyComponents(next: string[]) {
@@ -760,6 +782,8 @@ export function EspCreateWizard() {
                 <button
                   key={kind}
                   type="button"
+                  data-board={kind}
+                  aria-pressed={active}
                   class={`flex min-h-28 flex-col items-start gap-2 rounded-2xl border p-4 text-left transition ${
                     active ? "border-primary bg-teal-soft/50 ring-2 ring-primary/25" : "border-base-300 hover:border-primary/40"
                   }`}
@@ -810,8 +834,8 @@ export function EspCreateWizard() {
           <h2 class="font-display text-2xl font-bold sm:text-3xl">{t("espCreateWizard.what_will_esp_do")}</h2>
           <p class="mt-2 text-sm text-base-content/65">{t("espCreateWizard.pick_use_we_ll_prepare")}</p>
           <div class="mt-4 tile-grid">
-            {ESP_PURPOSES.map((purpose) => {
-              const active = purposeId === purpose.id;
+            {ESP_USAGES.map((purpose) => {
+              const active = usageId === purpose.id;
               const Icon = purposeIcon(purpose.id);
               // Pont Bluetooth : ESP32 uniquement (l'ESP8266 n'a pas de BLE).
               const blocked = purpose.id === "matelas365" && board === "ESP8266";
@@ -822,8 +846,8 @@ export function EspCreateWizard() {
                   class={`record-tile text-left ${active ? "is-warn" : ""} ${blocked ? "opacity-60" : ""}`}
                   disabled={blocked}
                   title={blocked ? t("matelas365.needs_esp32") : undefined}
-                  onClick={() => applyPurpose(purpose.id)}
-                  data-purpose={purpose.id}
+                  onClick={() => applyUsage(purpose.id)}
+                  data-usage={purpose.id}
                 >
                   <div class="record-tile-body">
                     <div class="record-tile-head">
@@ -852,8 +876,68 @@ export function EspCreateWizard() {
             <button
               class="btn btn-primary min-h-12 rounded-2xl px-6"
               type="button"
-              disabled={!purposeId || (isMatelas && board === "ESP8266")}
-              onClick={() => go(purposeId === "custom" ? "hardware" : "wiring")}
+              disabled={!usageId || (usageId === "matelas365" && board === "ESP8266")}
+              onClick={() => go(usageId === "custom" ? "hardware" : "model")}
+            >
+              {t("common.continue")}
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {step === "model" ? (
+        <section class="wizard-panel surface p-5 sm:p-6" key="model">
+          <p class="page-kicker">{t("espCreateWizard.step", { p0: stepNumber("model") })} {TOTAL_STEPS}</p>
+          <h2 class="font-display text-2xl font-bold sm:text-3xl">{t("espCreateWizard.which_model")}</h2>
+          <p class="mt-2 text-sm text-base-content/65">
+            {usageModels.length === 1 ? t("espCreateWizard.single_model_hint") : t("espCreateWizard.pick_model_hint")}
+          </p>
+          <div class="mt-4 tile-grid">
+            {usageModels.map((model) => {
+              const active = purposeId === model.id;
+              const Icon = purposeIcon(model.id);
+              const blocked = model.id === "matelas365" && board === "ESP8266";
+              return (
+                <button
+                  key={model.id}
+                  type="button"
+                  class={`record-tile text-left ${active ? "is-warn" : ""} ${blocked ? "opacity-60" : ""}`}
+                  disabled={blocked}
+                  aria-pressed={active}
+                  onClick={() => applyPurpose(model.id)}
+                  data-model={model.id}
+                >
+                  <div class="record-tile-body">
+                    <div class="record-tile-head">
+                      <span class="record-tile-icon">
+                        <Icon size={18} aria-hidden="true" />
+                      </span>
+                      <div class="record-tile-meta">
+                        <span class="record-tile-title">{model.hint}</span>
+                        <span class="record-tile-hint">{model.title}</span>
+                      </div>
+                    </div>
+                    <p class="text-sm text-base-content/70">{blocked ? t("matelas365.needs_esp32") : model.detail}</p>
+                  </div>
+                  <span class={`quick-btn ${active ? "quick-btn-primary" : "quick-btn-ghost"}`}>
+                    {active ? t("common.selected") : t("espCreateWizard.choose")}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {!purposeId ? <p class="mt-3 text-sm text-base-content/60" data-model-missing>{t("espCreateWizard.pick_model_first")}</p> : null}
+          <div class="mt-5 flex flex-wrap gap-2">
+            <button class="btn btn-ghost min-h-12 rounded-2xl" type="button" onClick={() => go("purpose")}>
+              <ChevronLeft size={18} aria-hidden="true" />
+              {t("common.back")}
+            </button>
+            <button
+              class="btn btn-primary min-h-12 rounded-2xl px-6"
+              type="button"
+              disabled={!purposeId || !usageModels.some((m) => m.id === purposeId) || (isMatelas && board === "ESP8266")}
+              onClick={() => go("wiring")}
             >
               {t("common.continue")}
               <ChevronRight size={18} aria-hidden="true" />
@@ -940,7 +1024,7 @@ export function EspCreateWizard() {
             <button
               class="btn btn-ghost min-h-12 rounded-2xl"
               type="button"
-              onClick={() => go(purposeId === "custom" ? "hardware" : "purpose")}
+              onClick={() => go(purposeId === "custom" ? "hardware" : usageModels.length ? "model" : "purpose")}
             >
               <ChevronLeft size={18} aria-hidden="true" />
               {t("common.back")}

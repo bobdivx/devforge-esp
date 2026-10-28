@@ -200,6 +200,36 @@ await test("HLK-LD2412 : catalogue, broches UART 256000, YAML ld2412 officiel, c
   assert.equal(w.pins["hlk_ld2412.tx"], 26);
 });
 
+await test("Usage puis modèle : modèles par usage, aucun modèle d'office sauf modèle unique", () => {
+  const ids = (u) => purposes.modelsForUsage(u).map((m) => m.id);
+  assert.deepEqual(ids("presence"), ["radar2450", "radar", "radar2412"]);
+  assert.deepEqual(ids("climate"), ["climate", "climate_aht20"]);
+  assert.equal(purposes.defaultModelFor("presence"), "", "radar : pas de présélection");
+  assert.equal(purposes.defaultModelFor("climate"), "");
+  assert.equal(purposes.defaultModelFor("temperature"), "temperature", "modèle unique sélectionné");
+  assert.deepEqual(ids("custom"), [], "catalogue libre : étape Matériel");
+  // Chaque modèle appartient à un seul usage ; chaque usage connu a ses textes.
+  const seen = new Set();
+  for (const u of purposes.ESP_USAGES) {
+    assert.ok(u.title && u.detail && !u.title.startsWith("espPurposes."), u.id);
+    for (const m of u.models) {
+      assert.ok(!seen.has(m), `modèle ${m} dans deux usages`);
+      seen.add(m);
+      assert.ok(purposes.ESP_PURPOSES.some((p) => p.id === m), m);
+    }
+  }
+  for (const p of purposes.ESP_PURPOSES) if (p.id !== "custom") assert.ok(seen.has(p.id), `modèle ${p.id} sans usage`);
+  // Appareils existants : purposeId = modèle → usage retrouvé.
+  assert.equal(purposes.usageOfPurpose("radar2450"), "presence");
+  assert.equal(purposes.usageOfPurpose("radar"), "presence");
+  assert.equal(purposes.usageOfPurpose("matelas365"), "matelas365");
+  assert.equal(purposes.usageOfPurpose("custom"), "custom");
+  assert.equal(purposes.usageOfPurpose(""), "");
+  const ld2412 = purposes.ESP_PURPOSES.find((p) => p.id === "radar2412");
+  assert.ok(ld2412.componentIds.includes("hlk_ld2412"));
+  assert.equal(setup.restoreSetup({ profile: "custom", meta: { purposeId: "radar2412", componentIds: ld2412.componentIds } }).purposeId, "radar2412");
+});
+
 await test("Restauration exacte depuis les métadonnées (purposeId, composants, GPIO)", () => {
   const restored = setup.restoreSetup({
     profile: "custom",

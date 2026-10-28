@@ -67,6 +67,41 @@ function findOverflow() {
   return [...new Set(out)].slice(0, 10);
 }
 
+/** Assistant de flash : Usage → Modèle (aucun modèle d'office ; modèle unique déjà sélectionné). */
+async function wizardFlow(page, shoot) {
+  const bad = [];
+  const primary = () => page.locator(".wizard-panel .btn-primary").last();
+  const expect = (ok, msg) => { if (!ok) bad.push(msg); };
+  await page.goto(h.url + "/appareils/flash/", { waitUntil: "networkidle", timeout: 30000 }).catch(() => {});
+  await page.locator(".wizard-panel").first().waitFor({ timeout: 15000 }).catch(() => bad.push("assistant absent"));
+  expect((await page.locator(".flash-wizard__step-dot").count()) === 10, "indicateur : 10 étapes attendues (dont « Modèle »)");
+  await primary().click();
+  await page.locator('[data-board="ESP32"]').click();
+  await primary().click();
+  expect((await page.locator("[data-usage]").count()) === 8, "8 usages attendus");
+  expect(await primary().isDisabled(), "usage : Continuer actif sans choix");
+  await page.locator('[data-usage="presence"]').click();
+  await primary().click();
+  expect((await page.locator("[data-model]").count()) === 3, "radar : 3 modèles attendus");
+  expect((await page.locator('[data-model][aria-pressed="true"]').count()) === 0, "radar : un modèle est présélectionné");
+  expect(await primary().isDisabled(), "modèle : Continuer actif sans modèle");
+  expect(/4/.test((await page.locator(".wizard-panel .page-kicker").textContent()) || ""), "modèle = étape 4");
+  bad.push(...(await page.evaluate(findOverflow)));
+  if (shoot) await shoot("assistant-modele");
+  await page.locator('[data-model="radar2412"]').click();
+  expect((await page.locator('[data-model="radar2412"][aria-pressed="true"]').count()) === 1, "LD2412 non sélectionné après clic");
+  expect(!(await primary().isDisabled()), "modèle choisi : Continuer reste désactivé");
+  await page.locator(".wizard-panel .btn-ghost").first().click();
+  await page.locator('[data-usage="temperature"]').click();
+  await primary().click();
+  expect((await page.locator("[data-model]").count()) === 1, "température : 1 modèle attendu");
+  expect((await page.locator('[data-model][aria-pressed="true"]').count()) === 1, "modèle unique non sélectionné");
+  expect(!(await primary().isDisabled()), "modèle unique : Continuer désactivé");
+  bad.push(...(await page.evaluate(findOverflow)));
+  if (shoot) await shoot("assistant-modele-unique");
+  return [...new Set(bad)];
+}
+
 const browser = await pw.chromium.launch({ executablePath: chrome, args: ["--no-sandbox"] });
 const widths = shotsDir ? [375, 414] : [375];
 const locales = ["fr", "en"];
@@ -107,6 +142,16 @@ try {
           mkdirSync(shotsDir, { recursive: true });
           await page.screenshot({ path: join(shotsDir, `${p.name}-${width}-${locale}.png`), fullPage: true });
         }
+      }
+      {
+        const shoot = shotsDir ? (name) => page.screenshot({ path: join(shotsDir, `${name}-${width}-${locale}.png`), fullPage: true }) : null;
+        if (shotsDir) mkdirSync(shotsDir, { recursive: true });
+        const bad = await wizardFlow(page, shoot).catch((err) => [`parcours : ${err.message.split("\n")[0]}`]);
+        checked++;
+        if (bad.length) {
+          failures++;
+          console.log(`❌ assistant usage → modèle @${width}px ${locale} :\n   - ${bad.join("\n   - ")}`);
+        } else if (!shotsDir) console.log(`✅ assistant usage → modèle @${width}px ${locale}`);
       }
       await ctx.close();
     }

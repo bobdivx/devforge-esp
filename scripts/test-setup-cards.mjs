@@ -29,6 +29,16 @@ await test("Nouvel appareil = aucun composant, aucun usage, pas de MQTT", () => 
   assert.match(src, /boardChosen \?/, "la carte n'est affichée qu'une fois choisie");
 });
 
+await test("Assistant : étape « Modèle » après l'usage, Continuer bloqué sans modèle", () => {
+  const src = readFileSync(new URL("../web/islands/EspCreateWizard.tsx", import.meta.url), "utf8");
+  const order = [...src.matchAll(/\{ id: "(\w+)", title:/g)].map((m) => m[1]);
+  assert.deepEqual(order, ["name", "board", "purpose", "model", "hardware", "wiring", "network", "yaml", "flash", "done"]);
+  assert.match(src, /go\(usageId === "custom" \? "hardware" : "model"\)/, "usage → modèle (catalogue libre → matériel)");
+  assert.match(src, /disabled=\{!purposeId \|\| !usageModels\.some/, "Continuer désactivé sans modèle");
+  assert.match(src, /defaultModelFor\(id\)/, "modèle unique déjà sélectionné");
+  assert.doesNotMatch(src, /go\(purposeId === "custom" \? "hardware" : "wiring"\)/, "plus de saut usage → câblage");
+});
+
 await test("Bus générés depuis les composants, MQTT retiré", () => {
   assert.deepEqual(cards.syncBuses(["wifi", "mqtt", "ds18b20"]), ["wifi", "ds18b20", "onewire_bus"]);
   assert.deepEqual(cards.syncBuses(["wifi", "mqtt", "bme280", "i2c_bus"]), ["wifi", "bme280", "i2c_bus"]);
