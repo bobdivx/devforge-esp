@@ -286,6 +286,7 @@ export function getComponentShape(component: EspComponent): ComponentShape | nul
     relay: relayShape,
     hlk_ld2451: ld2451Shape,
     hlk_ld2450: ld2451Shape,
+    hlk_ld2412: ld2451Shape,
     ssd1306: oledShape,
     led: ledShape,
   };

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 const N = await import("./shared/device-naming.mjs");
 assert.equal(N.baseNameFor({ componentIds: ["wifi", "hlk_ld2450", "uart_bus"] }), "Radar LD2450");
+assert.equal(N.baseNameFor({ componentIds: ["wifi", "hlk_ld2412"] }), "Radar LD2412");
 assert.equal(N.baseNameFor({ componentIds: ["ld2450"], profile: "custom" }), "Radar LD2450");
 assert.equal(N.baseNameFor({ profile: "radar2450" }), "Radar LD2450");
 assert.equal(N.baseNameFor({ board: "ESP8266" }), "ESP8266");

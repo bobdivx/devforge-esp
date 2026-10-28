@@ -26,7 +26,7 @@ export interface DeviceWiring {
 
 const BASE = new Set(["wifi", "mqtt"]);
 const BUS_ONLY = new Set(["uart_bus", "i2c_bus", "onewire_bus"]);
-const UART_IDS = new Set(["hlk_ld2450", "hlk_ld2451", "mhz19", "pms5003", "uart_bus"]);
+const UART_IDS = new Set(["hlk_ld2450", "hlk_ld2451", "hlk_ld2412", "mhz19", "pms5003", "uart_bus"]);
 const I2C_IDS = new Set(["bme280", "aht20", "sht3x", "bmp280", "bh1750", "scd40", "ssd1306", "i2c_bus"]);
 const ONEWIRE_IDS = new Set(["ds18b20", "onewire_bus"]);
 
@@ -58,6 +58,7 @@ export function wiringFromYaml(yaml: string): DeviceWiring | null {
     ids.add(/ld2451/i.test(yaml) ? "hlk_ld2451" : "hlk_ld2450");
   }
   if (/^ld2451:/m.test(yaml)) ids.add("hlk_ld2451");
+  if (/^ld2412:/m.test(yaml) || platform("ld2412")) ids.add("hlk_ld2412");
   if (platform("dallas_temp") || /^dallas:/m.test(yaml)) ids.add("ds18b20");
   if (platform("bme280_i2c") || platform("bme280")) ids.add("bme280");
   if (platform("bmp280_i2c") || platform("bmp280")) ids.add("bmp280");

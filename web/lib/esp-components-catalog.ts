@@ -226,6 +226,36 @@ sensor:
   },
   
   {
+    id: "hlk-ld2412",
+    name: "HI-LINK LD2412",
+    category: "sensor",
+    description: t("espComponents.ld2412_summary"),
+    icon: "📡",
+    pins: { type: "uart", count: 2 },
+    protocol: "uart",
+    voltage: "both",
+    currentMa: 200,
+    capabilities: ["presence", "motion", "distance"],
+    boards: ["esp32", "esp32-s2", "esp32-s3", "esp32-c3"],
+    yamlTemplate: `
+uart:
+  tx_pin: GPIO17
+  rx_pin: GPIO16
+  baud_rate: 256000
+
+ld2412:
+
+binary_sensor:
+  - platform: ld2412
+    has_target:
+      name: "Présence"
+    has_still_target:
+      name: "Présence immobile"
+`,
+    arduinoLibrary: "ESPHome ld2412",
+  },
+
+  {
     id: "pir-hc-sr501",
     name: "PIR HC-SR501",
     category: "sensor",
@@ -409,8 +439,8 @@ export const CAPABILITIES_MAP: Record<string, string[]> = {
   "mesurer_temperature": ["dht22", "ds18b20", "bme280", "scd40"],
   "mesurer_humidite": ["dht22", "bme280", "scd40"],
   "mesurer_co2": ["scd40"],
-  "detecter_presence": ["hlk-ld2451", "hlk-ld2450", "pir-hc-sr501"],
-  "detecter_mouvement": ["pir-hc-sr501", "hlk-ld2451"],
+  "detecter_presence": ["hlk-ld2451", "hlk-ld2450", "hlk-ld2412", "pir-hc-sr501"],
+  "detecter_mouvement": ["pir-hc-sr501", "hlk-ld2451", "hlk-ld2412"],
   "tracker_position": ["hlk-ld2451"],
   "piloter_relais": ["relay-1ch"],
   "controler_lumiere": ["relay-1ch", "led-ws2812"],

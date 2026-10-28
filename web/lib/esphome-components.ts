@@ -86,6 +86,7 @@ export const OVERLAY_BY_PLATFORM: Record<string, string> = {
   scd4x: "scd40",
   ld2450: "hlk_ld2450",
   ld2451: "hlk_ld2451",
+  ld2412: "hlk_ld2412",
   mhz19: "mhz19",
   pmsx003: "pms5003",
   hx711: "hx711",
@@ -368,10 +369,10 @@ export function insertComponent(text: string, choice: RefChoice, label?: string)
     uartId = uniqueId(model, `uart_${slug(c.name)}`);
     const rx = take("uart_rx", "rx_pin");
     const tx = take("uart_tx", "tx_pin");
-    const baud = c.name === "ld2451" ? 115200 : c.name === "ld2450" ? 256000 : 9600;
+    const baud = c.name === "ld2451" ? 115200 : c.name === "ld2450" || c.name === "ld2412" ? 256000 : 9600;
     const uartLines = [`  - id: ${uartId}`, `    rx_pin: ${gpioText(model, rx ?? 16)}`, `    tx_pin: ${gpioText(model, tx ?? 17)}`, `    baud_rate: ${baud}`];
     // LD2451 : tampon large (la boucle peut être occupée ~2 s par une requête HTTPS).
-    if (c.name === "ld2451") uartLines.push("    rx_buffer_size: 1024");
+    if (c.name === "ld2451" || c.name === "ld2412") uartLines.push("    rx_buffer_size: 1024");
     yaml = appendListItem(yaml, "uart", uartLines);
     notes.push(t("esphomeComponents.uart_check_baud_rate_baud", { uartId, baud }));
   }

@@ -51,6 +51,17 @@ const noRadar = planDevice([ent("binary_sensor", "Mouvement", { deviceClass: "mo
 assert.deepEqual(noRadar.sections.map((s) => s.template.id), ["binary"]);
 // Radar déclaré dans le YAML mais pas encore de mesure : le héros est quand même là.
 assert.equal(planDevice([], ["ld2451"]).sections[0]?.template.id, "radar");
+// LD2412 (composant officiel) : présence, mouvement, immobile, distances et énergie dans le héros radar.
+const ld2412 = planDevice([
+  ent("binary_sensor", "Présence LD2412", { deviceClass: "occupancy" }),
+  ent("binary_sensor", "Mouvement LD2412", { deviceClass: "motion" }),
+  ent("binary_sensor", "Présence immobile LD2412", { deviceClass: "occupancy" }),
+  ent("sensor", "Distance en mouvement LD2412", { unit: "cm", deviceClass: "distance" }),
+  ent("sensor", "Énergie immobile LD2412", { unit: "%" }),
+  ent("number", "Porte max LD2412", { category: "config" }),
+], ["ld2412"]);
+assert.equal(ld2412.sections[0].template.id, "radar");
+assert.deepEqual(ld2412.sections[0].entities.map((e) => e.name), ["Présence LD2412", "Mouvement LD2412", "Présence immobile LD2412", "Distance en mouvement LD2412", "Énergie immobile LD2412"]);
 // Chaque entrée du registre a un titre traduit.
 const fr = (await import("../web/i18n/fr.ts").catch(() => null))?.fr;
 for (const t of TEMPLATES) assert.ok(!fr || fr[t.titleKey], t.titleKey);

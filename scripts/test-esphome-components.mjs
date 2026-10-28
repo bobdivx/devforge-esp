@@ -92,6 +92,17 @@ await test("Insertion : DHT (broche libre), BME280 + bus I²C partagé, retrait 
   assert.match(after, /^# Généré par DevForgeESP/m);
 });
 
+await test("Insertion : LD2412 officiel (UART 256000 + hub ld2412)", () => {
+  const r = refLib.insertComponent(base, pick("ld2412/binary_sensor"));
+  const m = model.parseEsphomeYaml(r.yaml);
+  assert.deepEqual(m.errors, []);
+  assert.equal(m.buses.find((b) => b.kind === "uart").baud, 256000);
+  assert.match(r.yaml, /baud_rate: 256000\n    rx_buffer_size: 1024/);
+  const hub = m.components.find((c) => c.domain === "component" && c.platform === "ld2412");
+  assert.equal(hub?.bus?.kind, "uart");
+  assert.ok(!m.externalComponents.length, "pas de composant externe");
+});
+
 await test("Insertion : LD2450 (UART + hub), LD2451 externe, DS18B20 (bus 1-Wire)", () => {
   let r = refLib.insertComponent(base, pick("ld2450/sensor"));
   let m = model.parseEsphomeYaml(r.yaml);

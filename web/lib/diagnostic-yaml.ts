@@ -30,6 +30,7 @@ export const EXPECTED_BAUD: Record<string, number> = {
   ld2451: 115200,
   ld2450: 256000,
   ld2410: 256000,
+  ld2412: 256000,
   ld2420: 115200,
   mhz19: 9600,
   pmsx003: 9600,
@@ -44,6 +45,7 @@ export const EXPECTED_BAUD: Record<string, number> = {
 export const FRAME_HEADERS: Record<string, string[]> = {
   ld2451: ["F4F3F2F1", "FDFCFBFA"],
   ld2410: ["F4F3F2F1", "FDFCFBFA"],
+  ld2412: ["F4F3F2F1", "FDFCFBFA"],
   ld2420: ["F4F3F2F1", "FDFCFBFA"],
   ld2450: ["AAFF0300", "FDFCFBFA"],
   pmsx003: ["424D"],
@@ -52,7 +54,7 @@ export const FRAME_HEADERS: Record<string, string[]> = {
   gps: ["2447"],
 };
 /** Modules qui émettent seuls (sans requête) : l'écoute seule + rotation des débits a un sens. */
-export const STREAMING = new Set(["ld2451", "ld2410", "ld2420", "ld2450", "pmsx003", "sds011", "gps"]);
+export const STREAMING = new Set(["ld2451", "ld2410", "ld2412", "ld2420", "ld2450", "pmsx003", "sds011", "gps"]);
 const ALL_HEADERS = ["F4F3F2F1", "FDFCFBFA", "AAFF0300", "424D", "AAC0"];
 
 export interface UartProbe {

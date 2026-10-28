@@ -174,6 +174,32 @@ await test("Chaque radar a son propre profil", () => {
   assert.equal(components.profileFromComponents(["hlk_ld2450"]), "radar2450");
 });
 
+await test("HLK-LD2412 : catalogue, broches UART 256000, YAML ld2412 officiel, câblage relu", () => {
+  const c = components.componentById("hlk_ld2412");
+  assert.ok(c, "présent dans le catalogue");
+  assert.equal(c.category, "binary");
+  assert.deepEqual(c.buses, ["uart"]);
+  assert.ok(c.summary && !c.summary.startsWith("espComponents."), "texte traduit");
+  assert.deepEqual(c.wires.map((w) => w.role), ["vcc", "gnd", "tx", "rx"]);
+  assert.equal(components.profileFromComponents(["hlk_ld2412"]), "custom");
+  const slots = yaml.pinSlots(["wifi", "hlk_ld2412"], "ESP32");
+  assert.deepEqual(slots.map((s) => [s.key, s.defaultGpio]), [["hlk_ld2412.rx", 16], ["hlk_ld2412.tx", 17]]);
+  assert.equal(yaml.defaultBaud("hlk_ld2412"), 256000);
+  assert.deepEqual(yaml.RADAR_BAUDS.hlk_ld2412, [256000, 115200]);
+  const out = yaml.generateEsphomeYaml({ name: "Radar LD2412", deviceKey: "dfesp-ld2412", board: "ESP32", componentIds: ["wifi", "hlk_ld2412"], pins: { "hlk_ld2412.rx": 25, "hlk_ld2412.tx": 26 } });
+  assert.match(out, /- id: uart_hlk_ld2412\n    rx_pin: GPIO25\n    tx_pin: GPIO26\n    baud_rate: 256000/);
+  assert.match(out, /^ld2412:\n  - id: radar_hlk_ld2412\n    uart_id: uart_hlk_ld2412/m);
+  for (const key of ["has_target", "has_moving_target", "has_still_target", "moving_distance", "still_distance", "detection_distance", "moving_energy", "still_energy", "timeout", "max_distance_gate", "distance_resolution", "query_params"]) {
+    assert.ok(out.includes(`    ${key}:`), key);
+  }
+  assert.ok(!/^ld2450:|platform: ld2450/m.test(out), "pas de bloc LD2450");
+  assert.ok(!/external_components/.test(out), "composant officiel, pas de composant externe");
+  const w = wiring.wiringFromYaml(out);
+  assert.ok(w.componentIds.includes("hlk_ld2412"));
+  assert.equal(w.pins["hlk_ld2412.rx"], 25);
+  assert.equal(w.pins["hlk_ld2412.tx"], 26);
+});
+
 await test("Restauration exacte depuis les métadonnées (purposeId, composants, GPIO)", () => {
   const restored = setup.restoreSetup({
     profile: "custom",
@@ -318,6 +344,7 @@ if (esphomeBin) {
     const cases = [
       { board: "ESP32", componentIds: LD2451 },
       { board: "ESP32", componentIds: ["wifi", "hlk_ld2450", "uart_bus"] },
+      { board: "ESP32", componentIds: ["wifi", "hlk_ld2412"] },
       { board: "ESP32", componentIds: ["wifi", "ds18b20", "onewire_bus", "bme280", "i2c_bus", "relay"] },
       { board: "ESP8266", componentIds: ["wifi", "ds18b20", "onewire_bus", "relay"], pins: { "onewire.data": 2 } },
     ];

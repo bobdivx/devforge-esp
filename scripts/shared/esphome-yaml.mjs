@@ -41,6 +41,8 @@ export const SERVER_SECRETS = ["wifi_ssid", "wifi_password", "api_encryption_key
 /** UART : composants qui ouvrent un port série, avec leur débit par défaut. */
 const UART_DEFAULTS = {
     hlk_ld2450: 256000,
+    // LD2412 : 115200 en sortie d'usine ; 256000 demandé par défaut, 115200 proposé dans l'assistant.
+    hlk_ld2412: 256000,
     // Débit vérifié sur le radar de Mathieu avec le firmware maison (et esphome-test-configs/esp32-ld2451.yaml).
     // 256000 reste proposé dans l'assistant (RADAR_BAUDS).
     hlk_ld2451: 115200,
@@ -81,6 +83,7 @@ export function uartBaudKey(componentId) {
 export const RADAR_BAUDS = {
     hlk_ld2451: [115200, 256000],
     hlk_ld2450: [256000, 115200],
+    hlk_ld2412: [256000, 115200],
 };
 export function defaultBaud(componentId) {
     return UART_DEFAULTS[componentId] ?? 9600;
@@ -227,7 +230,7 @@ export function generateEsphomeYaml(input) {
             push(`  - id: uart_${id}`, `    rx_pin: ${gpio(pins[`${id}.rx`])}`, `    tx_pin: ${gpio(pins[`${id}.tx`])}`, `    baud_rate: ${pins[uartBaudKey(id)]}`, "    parity: NONE", "    stop_bits: 1", 
             // Tampon assez grand pour ne rien perdre quand la boucle est occupée (requête HTTPS ~2 s).
             // LD2450 : ~300 o/s en continu, le tampon par défaut (256 o) déborde pendant le heartbeat HTTPS.
-            ...(id === "hlk_ld2451" || id === "hlk_ld2450" ? ["    rx_buffer_size: 1024"] : []));
+            ...(id === "hlk_ld2451" || id === "hlk_ld2450" || id === "hlk_ld2412" ? ["    rx_buffer_size: 1024"] : []));
         }
         push("");
     }
@@ -273,6 +276,19 @@ export function generateEsphomeYaml(input) {
                 `        name: ${q(`Cible ${n} distance ${label}`)}`,
             ]));
         }
+    }
+    // LD2412 : composant officiel ESPHome (présence, mouvement, immobile, distances, énergie, réglages).
+    if (uarts.includes("hlk_ld2412")) {
+        const hub = "radar_hlk_ld2412";
+        const ref = `    ld2412_id: ${hub}`;
+        push("ld2412:", `  - id: ${hub}`, "    uart_id: uart_hlk_ld2412", "");
+        binarySensors.push("  - platform: ld2412", ref, "    has_target:", `      name: ${q("Présence LD2412")}`, "    has_moving_target:", `      name: ${q("Mouvement LD2412")}`, "    has_still_target:", `      name: ${q("Présence immobile LD2412")}`);
+        sensors.push("  - platform: ld2412", ref, "    detection_distance:", `      name: ${q("Distance de détection LD2412")}`, "    moving_distance:", `      name: ${q("Distance en mouvement LD2412")}`, "    still_distance:", `      name: ${q("Distance immobile LD2412")}`, "    moving_energy:", `      name: ${q("Énergie mouvement LD2412")}`, "    still_energy:", `      name: ${q("Énergie immobile LD2412")}`);
+        textSensors.push("  - platform: ld2412", ref, "    version:", `      name: ${q("Firmware LD2412")}`);
+        numbers.push("  - platform: ld2412", ref, "    timeout:", `      name: ${q("Délai avant absence LD2412")}`, "    min_distance_gate:", `      name: ${q("Porte min LD2412")}`, "    max_distance_gate:", `      name: ${q("Porte max LD2412")}`);
+        selects.push("  - platform: ld2412", ref, "    distance_resolution:", `      name: ${q("Résolution distance LD2412")}`);
+        switches.push("  - platform: ld2412", ref, "    engineering_mode:", `      name: ${q("Mode ingénieur LD2412")}`);
+        buttons.push("  - platform: ld2412", ref, "    query_params:", `      name: ${q("Relire réglages LD2412")}`, "    restart:", `      name: ${q("Redémarrer LD2412")}`);
     }
     if (uarts.includes("mhz19")) {
         sensors.push("  - platform: mhz19", "    uart_id: uart_mhz19", "    co2:", `      name: ${q("CO₂ MH-Z19")}`, "    temperature:", `      name: ${q("Température MH-Z19")}`, "    update_interval: 60s");
