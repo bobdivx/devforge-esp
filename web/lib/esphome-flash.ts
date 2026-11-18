@@ -34,38 +34,85 @@ export function sameChipFamily(chip: string, family: string): boolean {
   return c === f || (f === "ESP32" && /^ESP32(D0WD|D2WD|PICO|U4WDH|S0WD)?/.test(c) && !/^ESP32(C|S|H|P)\d/.test(c));
 }
 
-/** Flash USB depuis le manifest du job (mêmes fichiers et offsets que esp-web-tools). */
-export async function flashUsbFromJob(jobId: string, report: Report, options: { eraseAll?: boolean } = {}): Promise<{ chip: string }> {
-  const nav = navigator as Navigator & { serial?: { requestPort(o: unknown): Promise<SerialPortLike> } };
-  if (!nav.serial) throw new Error(t("esphomeFlash.usb_flashing_works_chrome_edge"));
-  report({ phase: "connect", phaseProgress: null, detail: t("esphomeFlash.choose_board_usb_port") });
-  const port = await nav.serial.requestPort({ filters: SERIAL_FILTERS });
+/** Grok Puck : seule une puce réellement identifiée comme ESP32-S3 est acceptée. */
+export function isEsp32S3(chip: string): boolean {
+  return sameChipFamily(chip, "ESP32-S3");
+}
 
-  report({ phase: "connect", phaseProgress: 0.3, detail: t("esphomeFlash.reading_built_firmware") });
-  const manifest = (await (await fetch(manifestUrl(jobId), { credentials: "include" })).json()) as {
-    builds?: { chipFamily: string; parts: { path: string; offset: number }[] }[];
+/**
+ * Résout `parts[].path` par rapport au manifeste (chemin relatif à côté du JSON,
+ * chemin absolu du même site, ou URL déjà absolue).
+ */
+export function resolveManifestAsset(manifestUrl: string, assetPath: string, pageHref = "http://localhost/"): string {
+  const raw = String(assetPath || "").trim();
+  if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) return raw;
+  const page = new URL(pageHref);
+  const manifest = new URL(manifestUrl, page);
+  const asset = new URL(raw, raw.startsWith("/") ? manifest.origin : manifest);
+  if (asset.origin === page.origin) return `${asset.pathname}${asset.search}`;
+  return asset.toString();
+}
+
+export interface FlashManifestFile {
+  name: string;
+  version: string;
+  newInstallPromptErase: boolean;
+  chipFamily: string;
+  parts: { path: string; offset: number }[];
+}
+
+/** Manifeste esp-web-tools. Refuse toute famille autre que ESP32-S3. */
+export function parseFlashManifest(body: unknown, manifestUrl: string, pageHref?: string): FlashManifestFile {
+  const raw = (body && typeof body === "object" ? body : {}) as {
+    name?: unknown;
+    version?: unknown;
+    new_install_prompt_erase?: unknown;
+    builds?: { chipFamily?: unknown; parts?: { path?: unknown; offset?: unknown }[] }[];
   };
-  const build = manifest.builds?.[0];
-  if (!build?.parts?.length) throw new Error(t("esphomeFlash.empty_flash_manifest_rebuild"));
-  const fileArray: { data: Uint8Array; address: number }[] = [];
-  for (const part of build.parts) {
-    const response = await fetch(part.path, { credentials: "include" });
-    if (!response.ok) throw new Error(t("esphomeFlash.firmware_not_found_server"));
-    fileArray.push({ data: new Uint8Array(await response.arrayBuffer()), address: part.offset });
+  const build = raw.builds?.[0];
+  const parts = build?.parts;
+  if (!Array.isArray(parts) || parts.length === 0) throw new Error(t("grokPuck.manifest_empty"));
+  const chipFamily = String(build?.chipFamily || "");
+  if (!isEsp32S3(chipFamily)) {
+    throw new Error(t("grokPuck.manifest_chip", { chipFamily: chipFamily || "?" }));
   }
+  const href = pageHref || (typeof location !== "undefined" ? location.href : "http://localhost/");
+  const normalized = parts.map((part) => {
+    const path = String(part?.path || "").trim();
+    const offset = Number(part?.offset);
+    if (!path || !Number.isInteger(offset) || offset < 0) throw new Error(t("grokPuck.manifest_invalid"));
+    return { path: resolveManifestAsset(manifestUrl, path, href), offset };
+  });
+  return {
+    name: String(raw.name || "Grok Puck"),
+    version: String(raw.version || ""),
+    newInstallPromptErase: raw.new_install_prompt_erase === true,
+    chipFamily,
+    parts: normalized,
+  };
+}
 
+interface LoadedPart {
+  data: Uint8Array;
+  address: number;
+}
+
+/** Écrit une image déjà chargée. `identify` valide la puce lue et renvoie le nom affiché. */
+async function flashLoadedImage(
+  port: SerialPortLike,
+  fileArray: LoadedPart[],
+  report: Report,
+  options: { eraseAll?: boolean; identify: (detected: string) => string },
+): Promise<{ chip: string }> {
   const { ESPLoader, Transport } = await import("esptool-js");
   const transport = new Transport(port as never, false);
   const loader = new ESPLoader({ transport, baudrate: 115200, romBaudrate: 115200, terminal: quietTerminal } as never);
   try {
     report({ phase: "connect", phaseProgress: 0.6, detail: t("esphomeFlash.connecting_chip_hold_boot_if") });
     await loader.main("default_reset");
-    const chip = String(loader.chip?.CHIP_NAME || build.chipFamily);
+    const detected = String(loader.chip?.CHIP_NAME || "");
+    const chip = options.identify(detected);
     const family = /8266/.test(chip) ? "ESP8266" : "ESP32";
-    // Variante exacte (ESP32 ≠ ESP32-C3 ≠ ESP32-S3) : un firmware d'une autre puce ne démarrerait pas.
-    if (!sameChipFamily(chip, build.chipFamily)) {
-      throw new Error(t("esphomeFlash.board_plugged_firmware_built", { chip, chipFamily: build.chipFamily }));
-    }
     report({ phase: "connect", phaseProgress: 1, detail: t("esphomeFlash.board_detected", { chip }) });
 
     if (options.eraseAll) {
@@ -87,7 +134,7 @@ export async function flashUsbFromJob(jobId: string, report: Report, options: { 
       calculateMD5Hash: (image: Uint8Array) => md5Hex(image),
       reportProgress(fileIndex: number, written: number, total: number) {
         const before = fileArray.slice(0, fileIndex).reduce((s, f) => s + f.data.length, 0);
-        const ratio = Math.min(1, (before + (total > 0 ? (written / total) * fileArray[fileIndex].data.length : 0)) / totalBytes);
+        const ratio = Math.min(1, (before + (total > 0 ? (written / total) * fileArray[fileIndex].data.length : 0)) / Math.max(1, totalBytes));
         if (ratio >= 1 && fileIndex === fileArray.length - 1) {
           verifying = true;
           report({ phase: "verify", phaseProgress: null, detail: t("esphomeFlash.flash_md5_check") });
@@ -103,6 +150,90 @@ export async function flashUsbFromJob(jobId: string, report: Report, options: { 
   } finally {
     await transport.disconnect().catch(() => undefined);
   }
+}
+
+type SerialNav = Navigator & { serial?: { requestPort(o: unknown): Promise<SerialPortLike> } };
+
+/** Flash USB depuis le manifest du job (mêmes fichiers et offsets que esp-web-tools). */
+export async function flashUsbFromJob(jobId: string, report: Report, options: { eraseAll?: boolean } = {}): Promise<{ chip: string }> {
+  const nav = navigator as SerialNav;
+  if (!nav.serial) throw new Error(t("esphomeFlash.usb_flashing_works_chrome_edge"));
+  report({ phase: "connect", phaseProgress: null, detail: t("esphomeFlash.choose_board_usb_port") });
+  const port = await nav.serial.requestPort({ filters: SERIAL_FILTERS });
+
+  report({ phase: "connect", phaseProgress: 0.3, detail: t("esphomeFlash.reading_built_firmware") });
+  const manifest = (await (await fetch(manifestUrl(jobId), { credentials: "include" })).json()) as {
+    builds?: { chipFamily: string; parts: { path: string; offset: number }[] }[];
+  };
+  const build = manifest.builds?.[0];
+  if (!build?.parts?.length) throw new Error(t("esphomeFlash.empty_flash_manifest_rebuild"));
+  const fileArray: LoadedPart[] = [];
+  for (const part of build.parts) {
+    const response = await fetch(part.path, { credentials: "include" });
+    if (!response.ok) throw new Error(t("esphomeFlash.firmware_not_found_server"));
+    fileArray.push({ data: new Uint8Array(await response.arrayBuffer()), address: part.offset });
+  }
+
+  return flashLoadedImage(port, fileArray, report, {
+    eraseAll: options.eraseAll,
+    identify(detected) {
+      const chip = detected || build.chipFamily;
+      // Variante exacte (ESP32 ≠ ESP32-C3 ≠ ESP32-S3) : un firmware d'une autre puce ne démarrerait pas.
+      if (!sameChipFamily(chip, build.chipFamily)) {
+        throw new Error(t("esphomeFlash.board_plugged_firmware_built", { chip, chipFamily: build.chipFamily }));
+      }
+      return chip;
+    },
+  });
+}
+
+export interface FlashUsbManifestOptions {
+  /** Effacement complet avant l'écriture (première installation). */
+  eraseAll?: boolean;
+  report?: Report;
+  /** Défaut : cookies seulement vers le même site. */
+  credentials?: RequestCredentials;
+}
+
+/**
+ * Flash USB d'une image esp-web-tools (Grok Puck : firmware.factory.bin à l'offset 0).
+ * La puce détectée doit être un ESP32-S3, sinon on s'arrête avant d'écrire.
+ */
+export async function flashUsbFromManifest(manifestUrl: string, opts: FlashUsbManifestOptions = {}): Promise<{ chip: string; version: string }> {
+  const report: Report = opts.report ?? (() => undefined);
+  const nav = navigator as SerialNav;
+  if (!nav.serial) throw new Error(t("grokPuck.no_serial"));
+  const credentials = opts.credentials ?? "same-origin";
+
+  report({ phase: "connect", phaseProgress: 0.2, detail: t("grokPuck.reading") });
+  const response = await fetch(manifestUrl, { credentials });
+  if (!response.ok) throw new Error(t("grokPuck.manifest_missing", { url: manifestUrl }));
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new Error(t("grokPuck.manifest_invalid"));
+  }
+  const manifest = parseFlashManifest(body, manifestUrl);
+  const fileArray: LoadedPart[] = [];
+  for (const part of manifest.parts) {
+    const partResponse = await fetch(part.path, { credentials });
+    if (!partResponse.ok) throw new Error(t("grokPuck.not_found", { path: part.path }));
+    fileArray.push({ data: new Uint8Array(await partResponse.arrayBuffer()), address: part.offset });
+  }
+
+  report({ phase: "connect", phaseProgress: null, detail: t("esphomeFlash.choose_board_usb_port") });
+  const port = await nav.serial.requestPort({ filters: SERIAL_FILTERS });
+  const flashed = await flashLoadedImage(port, fileArray, report, {
+    eraseAll: opts.eraseAll,
+    identify(detected) {
+      if (!detected || !isEsp32S3(detected)) {
+        throw new Error(detected ? t("grokPuck.chip_refused", { chip: detected }) : t("grokPuck.chip_unknown"));
+      }
+      return detected;
+    },
+  });
+  return { chip: flashed.chip, version: manifest.version };
 }
 
 /** OTA via le serveur, traduit en phases. */

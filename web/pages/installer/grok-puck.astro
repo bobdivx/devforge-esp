@@ -1,0 +1,16 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { GrokPuckInstall } from "../../islands/GrokPuckInstall";
+import { grokPuckManifestUrl } from "../../lib/grok-puck";
+
+const manifestUrl = grokPuckManifestUrl();
+---
+
+<BaseLayout
+  titleKey="pages.grokPuck.title"
+  kickerKey="pages.grokPuck.kicker"
+  ledeKey="pages.grokPuck.lede"
+  descriptionKey="pages.grokPuck.description"
+>
+  <GrokPuckInstall client:load manifestUrl={manifestUrl} />
+</BaseLayout>

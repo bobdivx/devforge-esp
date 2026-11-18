@@ -1,5 +1,5 @@
 /** @jsxImportSource preact */
-import { Home, Cpu, Box, FlaskConical, Factory, Settings, Menu, X } from "lucide-preact";
+import { Home, Cpu, Box, FlaskConical, Factory, Settings, Menu, X, Disc } from "lucide-preact";
 import { useState, useEffect } from "preact/hooks";
 import { MAIN_NAV, navActive, type MainNavItem } from "../lib/spaces";
 import { t } from "../i18n";
@@ -10,6 +10,7 @@ const ICONS: Record<string, typeof Home> = {
   "/prod": Factory,
   "/lab": FlaskConical,
   "/appareils": Cpu,
+  "/installer/grok-puck": Disc,
   "/catalogue": Box,
   "/admin": Settings,
 };
@@ -117,7 +118,7 @@ export function MobileBottomNav() {
 
   return (
     <nav class="fixed bottom-0 left-0 right-0 z-30 border-t border-base-300 bg-base-100/95 backdrop-blur-sm md:hidden safe-area-bottom">
-      <div class="grid grid-cols-6 gap-0.5 px-1 py-2">
+      <div class="flex gap-0.5 overflow-x-hidden px-1 py-2">
         {mainItems.map((item) => {
           const Icon = item.icon;
           const active = navActive(item, path);
@@ -125,14 +126,14 @@ export function MobileBottomNav() {
             <a
               key={item.href}
               href={item.href}
-              class={`flex min-w-0 flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[0.68rem] transition-colors ${
+              class={`flex min-w-0 flex-1 flex-col items-center gap-1 rounded-lg px-0.5 py-1.5 text-[0.68rem] transition-colors ${
                 active
                   ? "text-teal font-semibold"
                   : "text-base-content/60"
               }`}
             >
-              <Icon size={20} strokeWidth={active ? 2.5 : 2} />
-              <span class="truncate">{item.label}</span>
+              <Icon size={18} strokeWidth={active ? 2.5 : 2} />
+              <span class="block w-full min-w-0 truncate text-center">{item.label}</span>
             </a>
           );
         })}

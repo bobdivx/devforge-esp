@@ -23,7 +23,7 @@ const h = await startMobileHarness();
 const TABS = ["live", "donnees", "logs", "reglages", "schema", "yaml", "flash", "depannage"];
 const fiche = (tab) => `/appareils/fiche/?id=${encodeURIComponent(h.deviceId)}&onglet=${tab}`;
 const blanketPage = (tab) => `/appareils/fiche/?id=${encodeURIComponent(h.blanketId)}&onglet=${tab}`;
-const PAGES = [...TABS.map((tab) => ({ name: `fiche-${tab}`, path: fiche(tab) })), { name: "matelas-live", path: blanketPage("live"), expect: ["blanket-status", "blanket-side-left", "blanket-side-right", "blanket-mismatch", "blanket-actions", "blanket-diagnostic"] }, { name: "matelas-reglages", path: blanketPage("reglages"), expect: ["blanket-settings-hint"] }, { name: "accueil", path: "/accueil" }, { name: "lab", path: "/lab" }, { name: "appareils", path: "/appareils" }, { name: "assistant", path: "/appareils/nouveau" }, { name: "admin", path: "/admin" }, { name: "vitrine", path: "/vitrine" }];
+const PAGES = [...TABS.map((tab) => ({ name: `fiche-${tab}`, path: fiche(tab) })), { name: "matelas-live", path: blanketPage("live"), expect: ["blanket-status", "blanket-side-left", "blanket-side-right", "blanket-mismatch", "blanket-actions", "blanket-diagnostic"] }, { name: "matelas-reglages", path: blanketPage("reglages"), expect: ["blanket-settings-hint"] }, { name: "accueil", path: "/accueil" }, { name: "lab", path: "/lab" }, { name: "appareils", path: "/appareils" }, { name: "grok-puck", path: "/installer/grok-puck", expect: ["grok-puck", "grok-board-amoled", "grok-board-large"] }, { name: "assistant", path: "/appareils/nouveau" }, { name: "admin", path: "/admin" }, { name: "vitrine", path: "/vitrine" }];
 
 /** Dans la page : éléments qui sortent de l'écran ou dont le texte déborde de sa carte. */
 function findOverflow() {
