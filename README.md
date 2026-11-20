@@ -96,7 +96,7 @@ idf.py -C firmware set-target esp32s3 build
 bash firmware/scripts/export-flash-manifest.sh
 ```
 
-Sur la page `/installer/grok-puck`, on choisit l’orientation de l’écran (0, 90, 180 ou 270°, **270° par défaut**) avant le flash. Un seul binaire : les réglages partent ensuite par le port série (protocole `PUCK SET rotation=…`) et sont lus en NVS au démarrage. Le bouton « Appliquer les réglages » permet de les changer plus tard sans reflasher. Aucune clé xAI ne passe par là.
+Sur la page `/installer/grok-puck`, le manifeste affiche le numéro de version du firmware (par exemple « Firmware 0.3.0 »), le sha court et la date de publication. On choisit l’orientation de l’écran (0, 90, 180 ou 270°, **0° par défaut**, confirmé sur le boîtier v2.2) avant le flash. Un seul binaire : les réglages partent ensuite par le port série (protocole `PUCK SET rotation=…`) et sont lus en NVS au démarrage. Le bouton « Appliquer les réglages » permet de les changer plus tard sans reflasher. Aucune clé xAI ne passe par là.
 
 ## Docker / DevForge
 

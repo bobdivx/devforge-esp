@@ -57,6 +57,8 @@ export function resolveManifestAsset(manifestUrl: string, assetPath: string, pag
 export interface FlashManifestFile {
   name: string;
   version: string;
+  git: string;
+  publishedAt: string;
   newInstallPromptErase: boolean;
   chipFamily: string;
   parts: { path: string; offset: number }[];
@@ -67,6 +69,8 @@ export function parseFlashManifest(body: unknown, manifestUrl: string, pageHref?
   const raw = (body && typeof body === "object" ? body : {}) as {
     name?: unknown;
     version?: unknown;
+    git?: unknown;
+    published_at?: unknown;
     new_install_prompt_erase?: unknown;
     builds?: { chipFamily?: unknown; parts?: { path?: unknown; offset?: unknown }[] }[];
   };
@@ -87,6 +91,8 @@ export function parseFlashManifest(body: unknown, manifestUrl: string, pageHref?
   return {
     name: String(raw.name || "Grok Puck"),
     version: String(raw.version || ""),
+    git: String(raw.git || "").trim(),
+    publishedAt: String(raw.published_at || "").trim(),
     newInstallPromptErase: raw.new_install_prompt_erase === true,
     chipFamily,
     parts: normalized,

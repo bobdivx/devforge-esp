@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { loadWebLib } from "./test-lib/load-web-lib.mjs";
 
 const { isEsp32S3, parseFlashManifest, resolveManifestAsset } = await loadWebLib("esphome-flash");
-const { grokPuckManifestUrl, DEFAULT_GROK_PUCK_MANIFEST } = await loadWebLib("grok-puck");
+const { grokPuckManifestUrl, DEFAULT_GROK_PUCK_MANIFEST, formatGrokPuckFirmwareLabel, shortGitSha } = await loadWebLib("grok-puck");
 const {
   PUCK_ROTATION_DEFAULT,
   isPuckRotation,
@@ -46,7 +46,9 @@ assert.equal(
 const parsed = parseFlashManifest(
   {
     name: "Grok Puck",
-    version: "3b97014",
+    version: "0.3.0",
+    git: "fcb39bdffd96",
+    published_at: "2026-11-20T15:52:59Z",
     new_install_prompt_erase: true,
     builds: [{ chipFamily: "ESP32-S3", parts: [{ path: "firmware.factory.bin", offset: 0 }] }],
   },
@@ -54,7 +56,9 @@ const parsed = parseFlashManifest(
   page,
 );
 assert.equal(parsed.name, "Grok Puck");
-assert.equal(parsed.version, "3b97014");
+assert.equal(parsed.version, "0.3.0");
+assert.equal(parsed.git, "fcb39bdffd96");
+assert.equal(parsed.publishedAt, "2026-11-20T15:52:59Z");
 assert.equal(parsed.newInstallPromptErase, true);
 assert.equal(parsed.chipFamily, "ESP32-S3");
 assert.deepEqual(parsed.parts, [{ path: "/firmware/grok-puck/amoled-1.75/firmware.factory.bin", offset: 0 }]);
@@ -78,9 +82,10 @@ assert.equal(grokPuckManifestUrl(), DEFAULT_GROK_PUCK_MANIFEST);
 assert.equal(grokPuckManifestUrl("  https://exemple.tld/manifest.json  "), "https://exemple.tld/manifest.json");
 assert.equal(DEFAULT_GROK_PUCK_MANIFEST, "/firmware/grok-puck/amoled-1.75/manifest.json");
 
-assert.equal(PUCK_ROTATION_DEFAULT, 270);
-assert.equal(puckRotationOrDefault(undefined), 270);
-assert.equal(puckRotationOrDefault(45), 270);
+assert.equal(PUCK_ROTATION_DEFAULT, 0);
+assert.equal(puckRotationOrDefault(undefined), 0);
+assert.equal(puckRotationOrDefault(45), 0);
+assert.equal(puckRotationOrDefault(270), 270);
 assert.equal(puckRotationOrDefault(0), 0);
 assert.equal(isPuckRotation(90), true);
 assert.equal(isPuckRotation(45), false);
@@ -94,4 +99,10 @@ assert.deepEqual(parsePuckReply("PUCK PONG"), { type: "pong" });
 assert.deepEqual(parsePuckReply("PUCK ERR forbidden"), { type: "err", code: "forbidden" });
 assert.deepEqual(parsePuckReply("PUCK ERR invalid_rotation"), { type: "err", code: "invalid_rotation" });
 
-console.log("Grok Puck : manifeste ESP32-S3, URL des fichiers et protocole PUCK (défaut 270°) OK.");
+assert.equal(shortGitSha("fcb39bdffd96242132cadd5e76de7795f21bf5a3"), "fcb39bd");
+assert.equal(shortGitSha("FCBO"), "FCBO");
+assert.equal(formatGrokPuckFirmwareLabel({ version: "0.3.0", git: "fcb39bdffd96" }), "Firmware 0.3.0 (fcb39bd)");
+assert.equal(formatGrokPuckFirmwareLabel({ version: "0.3.0" }), "Firmware 0.3.0");
+assert.equal(formatGrokPuckFirmwareLabel({ version: "b809e95" }), "Firmware b809e95");
+
+console.log("Grok Puck : manifeste ESP32-S3, numéro de version, URL des fichiers et protocole PUCK (défaut 0°) OK.");

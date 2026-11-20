@@ -4,14 +4,14 @@
  */
 export const PUCK_ROTATIONS = [0, 90, 180, 270] as const;
 export type PuckRotation = (typeof PUCK_ROTATIONS)[number];
-export const PUCK_ROTATION_DEFAULT: PuckRotation = 270;
+export const PUCK_ROTATION_DEFAULT: PuckRotation = 0;
 
 export function isPuckRotation(value: unknown): value is PuckRotation {
   const n = typeof value === "number" ? value : Number(value);
   return n === 0 || n === 90 || n === 180 || n === 270;
 }
 
-/** Sans réglage, ou valeur illisible : 270° (boîtier v2). */
+/** Sans réglage, ou valeur illisible : 0° (boîtier v2.2, confirmé sur la carte). */
 export function puckRotationOrDefault(value: unknown): PuckRotation {
   return isPuckRotation(value) ? value : PUCK_ROTATION_DEFAULT;
 }

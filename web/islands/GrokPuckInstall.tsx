@@ -2,7 +2,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { FLASH_PHASES, weightedProgress } from "../lib/build-progress";
 import { SERIAL_FILTERS } from "../lib/esp-drivers";
-import { DEFAULT_GROK_PUCK_MANIFEST } from "../lib/grok-puck";
+import { DEFAULT_GROK_PUCK_MANIFEST, shortGitSha } from "../lib/grok-puck";
 import { flashUsbFromManifest, parseFlashManifest, type FlashPhaseId, type FlashStep } from "../lib/esphome-flash";
 import {
   PUCK_ROTATION_DEFAULT,
@@ -11,7 +11,7 @@ import {
   puckRotationOrDefault,
   type PuckRotation,
 } from "../lib/puck-settings";
-import { t } from "../i18n";
+import { formatDate, t } from "../i18n";
 
 const AP_EXAMPLE = "GrokPuck-XXXX";
 const PORTAL_URL = "http://192.168.4.1/";
@@ -27,7 +27,7 @@ const FLASH_BAR = FLASH_PHASES.filter((phase) => phase.id !== "online");
 
 type ManifestView =
   | { status: "loading" }
-  | { status: "ready"; name: string; version: string; promptErase: boolean }
+  | { status: "ready"; name: string; version: string; git: string; publishedAt: string; promptErase: boolean }
   | { status: "error"; message: string };
 
 type RunState =
@@ -37,6 +37,23 @@ type RunState =
   | { status: "error"; message: string };
 
 type ApplyState = { status: "idle" } | { status: "running" } | { status: "success" } | { status: "error"; message: string };
+
+function firmwareLabel(version: string, git = ""): string {
+  const sha = shortGitSha(git);
+  if (version && sha && !version.toLowerCase().includes(sha.toLowerCase())) {
+    return t("grokPuck.firmware", { version, git: sha });
+  }
+  if (version) return t("grokPuck.firmware_plain", { version });
+  if (sha) return t("grokPuck.firmware_plain", { version: sha });
+  return "";
+}
+
+function publishedLabel(iso: string): string {
+  if (!iso) return "";
+  const date = formatDate(iso, { dateStyle: "long", timeZone: "Europe/Paris" });
+  if (!date) return "";
+  return t("grokPuck.published_on", { date });
+}
 
 const ROTATION_KEYS: Record<PuckRotation, "grokPuck.rotation_0" | "grokPuck.rotation_90" | "grokPuck.rotation_180" | "grokPuck.rotation_270"> = {
   0: "grokPuck.rotation_0",
@@ -84,7 +101,7 @@ export function GrokPuckInstall({ manifestUrl = DEFAULT_GROK_PUCK_MANIFEST }: { 
         }
         const parsed = parseFlashManifest(body, url);
         if (!ctrl.signal.aborted) {
-          setManifest({ status: "ready", name: parsed.name, version: parsed.version, promptErase: parsed.newInstallPromptErase });
+          setManifest({ status: "ready", name: parsed.name, version: parsed.version, git: parsed.git, publishedAt: parsed.publishedAt, promptErase: parsed.newInstallPromptErase });
         }
       } catch (err) {
         if (ctrl.signal.aborted) return;
@@ -208,9 +225,16 @@ export function GrokPuckInstall({ manifestUrl = DEFAULT_GROK_PUCK_MANIFEST }: { 
             <span class="mt-1 block text-sm text-base-content/50">{t("grokPuck.board_large_hint")}</span>
           </button>
         </div>
-        {manifest.status === "ready" && manifest.version ? (
+        {manifest.status === "ready" && (manifest.version || manifest.git) ? (
           <p class="text-sm text-base-content/70" data-testid="grok-version">
-            {manifest.name} · {t("grokPuck.version", { version: manifest.version })}
+            <span>
+              {manifest.name} · {firmwareLabel(manifest.version, manifest.git)}
+            </span>
+            {publishedLabel(manifest.publishedAt) ? (
+              <span class="mt-1 block" data-testid="grok-published">
+                {publishedLabel(manifest.publishedAt)}
+              </span>
+            ) : null}
           </p>
         ) : null}
         {manifest.status === "error" ? (
@@ -333,7 +357,7 @@ export function GrokPuckInstall({ manifestUrl = DEFAULT_GROK_PUCK_MANIFEST }: { 
           <h2 class="font-display text-xl">{t("grokPuck.done_title")}</h2>
           <p class="text-sm text-base-content/80">
             {t("grokPuck.done_chip", { chip: run.chip })}
-            {run.version ? ` · ${t("grokPuck.version", { version: run.version })}` : ""}
+            {run.version ? ` · ${firmwareLabel(run.version, manifest.status === "ready" ? manifest.git : "")}` : ""}
           </p>
           {run.settingsApplied ? (
             <p class="text-sm text-base-content/80" data-testid="grok-settings-done">
