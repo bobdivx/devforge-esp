@@ -74,12 +74,18 @@ Le navigateur charge un manifeste esp-web-tools et écrit `firmware.factory.bin`
 (image fusionnée, offset `0`) via Web Serial. La puce détectée doit être un
 ESP32-S3, sinon le flash s’arrête avant d’écrire.
 
-Déposer les deux fichiers produits par `firmware/scripts/export-flash-manifest.sh` :
+Déposer les fichiers produits par `firmware/scripts/export-flash-manifest.sh` :
 
 ```
 public/firmware/grok-puck/amoled-1.75/manifest.json
-public/firmware/grok-puck/amoled-1.75/firmware.factory.bin
+public/firmware/grok-puck/amoled-1.75/grok-puck-<version>-<sha git>-<sha256 court>.factory.bin
+public/firmware/grok-puck/amoled-1.75/firmware.factory.bin   (même image, nom fixe)
 ```
+
+Le manifeste pointe vers l’image **versionnée** et donne son `sha256` : chaque publication
+a une URL neuve, et le navigateur vérifie l’empreinte avant d’écrire. `scripts/serve.mjs`
+sert le manifeste et les noms fixes en `no-store` (navigateur et Cloudflare), les images
+versionnées en `immutable`. Supprimer l’image versionnée précédente à chaque publication.
 
 URL par défaut : `/firmware/grok-puck/amoled-1.75/manifest.json`.
 Les `parts[].path` relatifs sont résolus à côté du manifeste.
@@ -96,7 +102,7 @@ idf.py -C firmware set-target esp32s3 build
 bash firmware/scripts/export-flash-manifest.sh
 ```
 
-Sur la page `/installer/grok-puck`, le manifeste affiche le numéro de version du firmware (par exemple « Firmware 0.3.1 »), le sha court et la date de publication. On choisit l’orientation de l’écran (0, 90, 180 ou 270°, **0° par défaut**, confirmé sur le boîtier v2.2) avant le flash. Un seul binaire : les réglages partent ensuite par le port série (protocole `PUCK SET rotation=…`) et sont lus en NVS au démarrage. Le bouton « Appliquer les réglages » permet de les changer plus tard sans reflasher. Aucune clé xAI ne passe par là.
+Sur la page `/installer/grok-puck`, le manifeste affiche le numéro de version du firmware (par exemple « Firmware 0.3.2 »), le sha court et la date de publication. On choisit l’orientation de l’écran (0, 90, 180 ou 270°, **0° par défaut**, confirmé sur le boîtier v2.2) avant le flash. Un seul binaire : les réglages partent ensuite par le port série (protocole `PUCK SET rotation=…`) et sont lus en NVS au démarrage. Le bouton « Appliquer les réglages » permet de les changer plus tard sans reflasher. Aucune clé xAI ne passe par là.
 
 ## Docker / DevForge
 
