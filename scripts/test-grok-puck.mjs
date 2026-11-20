@@ -73,6 +73,21 @@ assert.throws(
   /ESP32-S3/,
 );
 assert.throws(() => parseFlashManifest({ builds: [] }, "/m.json", page), /Manifeste/);
+
+// Image versionnée + sha256 (0.3.2) : chemin et empreinte conservés, empreinte malformée refusée.
+const sha = "a".repeat(64);
+const versioned = parseFlashManifest(
+  { version: "0.3.2", builds: [{ chipFamily: "ESP32-S3", parts: [{ path: "grok-puck-0.3.2-abcdef1-aaaaaaaa.factory.bin", offset: 0, sha256: sha.toUpperCase() }] }] },
+  "/firmware/grok-puck/amoled-1.75/manifest.json",
+  page,
+);
+assert.deepEqual(versioned.parts, [
+  { path: "/firmware/grok-puck/amoled-1.75/grok-puck-0.3.2-abcdef1-aaaaaaaa.factory.bin", offset: 0, sha256: sha },
+]);
+assert.throws(
+  () => parseFlashManifest({ builds: [{ chipFamily: "ESP32-S3", parts: [{ path: "a.bin", offset: 0, sha256: "zz" }] }] }, "/m.json", page),
+  /Manifeste/,
+);
 assert.throws(
   () => parseFlashManifest({ builds: [{ chipFamily: "ESP32-S3", parts: [{ path: "", offset: 0 }] }] }, "/m.json", page),
   /Manifeste/,

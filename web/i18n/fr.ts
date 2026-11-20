@@ -1120,6 +1120,7 @@ export const fr = {
   "grokPuck.no_serial": "Ce navigateur n’ouvre pas le port USB. Le flash se fait dans Chrome ou Edge, sur un ordinateur.",
   "grokPuck.no_serial_title": "USB indisponible",
   "grokPuck.not_found": "Fichier de firmware introuvable ({path}).",
+  "grokPuck.sha_mismatch": "Image reçue différente de celle annoncée ({path}). Rechargez la page puis relancez.",
   "grokPuck.port_cancelled": "Aucun port USB choisi.",
   "grokPuck.progress_line": "{percent} % · {detail}",
   "grokPuck.reading": "Lecture de l’image Grok Puck",

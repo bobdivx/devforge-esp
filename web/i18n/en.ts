@@ -1122,6 +1122,7 @@ export const en: Record<keyof typeof fr, string> = {
   "grokPuck.no_serial": "This browser cannot open the USB port. Flash from Chrome or Edge, on a computer.",
   "grokPuck.no_serial_title": "USB unavailable",
   "grokPuck.not_found": "Firmware file not found ({path}).",
+  "grokPuck.sha_mismatch": "Downloaded image differs from the announced one ({path}). Reload the page and try again.",
   "grokPuck.port_cancelled": "No USB port selected.",
   "grokPuck.progress_line": "{percent}% · {detail}",
   "grokPuck.reading": "Reading the Grok Puck image",
