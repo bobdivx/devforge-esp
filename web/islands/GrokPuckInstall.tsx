@@ -1,8 +1,16 @@
 /** @jsxImportSource preact */
 import { useEffect, useState } from "preact/hooks";
 import { FLASH_PHASES, weightedProgress } from "../lib/build-progress";
+import { SERIAL_FILTERS } from "../lib/esp-drivers";
 import { DEFAULT_GROK_PUCK_MANIFEST } from "../lib/grok-puck";
 import { flashUsbFromManifest, parseFlashManifest, type FlashPhaseId, type FlashStep } from "../lib/esphome-flash";
+import {
+  PUCK_ROTATION_DEFAULT,
+  PUCK_ROTATIONS,
+  applyPuckSettingsOnPort,
+  puckRotationOrDefault,
+  type PuckRotation,
+} from "../lib/puck-settings";
 import { t } from "../i18n";
 
 const AP_EXAMPLE = "GrokPuck-XXXX";
@@ -25,8 +33,19 @@ type ManifestView =
 type RunState =
   | { status: "idle" }
   | { status: "running"; phase: FlashPhaseId; detail: string; percent: number }
-  | { status: "success"; chip: string; version: string }
+  | { status: "success"; chip: string; version: string; settingsApplied?: boolean; settingsError?: string }
   | { status: "error"; message: string };
+
+type ApplyState = { status: "idle" } | { status: "running" } | { status: "success" } | { status: "error"; message: string };
+
+const ROTATION_KEYS: Record<PuckRotation, "grokPuck.rotation_0" | "grokPuck.rotation_90" | "grokPuck.rotation_180" | "grokPuck.rotation_270"> = {
+  0: "grokPuck.rotation_0",
+  90: "grokPuck.rotation_90",
+  180: "grokPuck.rotation_180",
+  270: "grokPuck.rotation_270",
+};
+
+type SerialNav = Navigator & { serial?: { requestPort(o: unknown): Promise<{ open: (o: { baudRate: number }) => Promise<void>; close: () => Promise<void> }> } };
 
 function stepIndex(run: RunState): number {
   if (run.status === "success") return 3;
@@ -42,7 +61,9 @@ export function GrokPuckInstall({ manifestUrl = DEFAULT_GROK_PUCK_MANIFEST }: { 
   const [manifest, setManifest] = useState<ManifestView>({ status: "loading" });
   const [eraseAll, setEraseAll] = useState(true);
   const [eraseTouched, setEraseTouched] = useState(false);
+  const [rotation, setRotation] = useState<PuckRotation>(PUCK_ROTATION_DEFAULT);
   const [run, setRun] = useState<RunState>({ status: "idle" });
+  const [apply, setApply] = useState<ApplyState>({ status: "idle" });
 
   useEffect(() => {
     setSerialOk(typeof navigator !== "undefined" && "serial" in navigator);
@@ -99,8 +120,14 @@ export function GrokPuckInstall({ manifestUrl = DEFAULT_GROK_PUCK_MANIFEST }: { 
       setRun({ status: "running", phase: step.phase, detail: step.detail, percent });
     };
     try {
-      const result = await flashUsbFromManifest(url, { eraseAll, report });
-      setRun({ status: "success", chip: result.chip, version: result.version });
+      const result = await flashUsbFromManifest(url, { eraseAll, report, settings: { rotation } });
+      setRun({
+        status: "success",
+        chip: result.chip,
+        version: result.version,
+        settingsApplied: result.settingsApplied,
+        settingsError: result.settingsError,
+      });
     } catch (err) {
       const message =
         err instanceof DOMException && err.name === "NotFoundError"
@@ -112,8 +139,29 @@ export function GrokPuckInstall({ manifestUrl = DEFAULT_GROK_PUCK_MANIFEST }: { 
     }
   }
 
+  async function applyOnly() {
+    if (apply.status === "running" || run.status === "running" || serialOk !== true) return;
+    setApply({ status: "running" });
+    try {
+      const nav = navigator as SerialNav;
+      if (!nav.serial) throw new Error(t("grokPuck.no_serial"));
+      const port = await nav.serial.requestPort({ filters: SERIAL_FILTERS });
+      await applyPuckSettingsOnPort(port, { rotation: puckRotationOrDefault(rotation) });
+      setApply({ status: "success" });
+    } catch (err) {
+      const message =
+        err instanceof DOMException && err.name === "NotFoundError"
+          ? t("grokPuck.port_cancelled")
+          : err instanceof Error
+            ? err.message
+            : t("grokPuck.settings_apply_failed");
+      setApply({ status: "error", message });
+    }
+  }
+
   const current = stepIndex(run);
   const running = run.status === "running";
+  const applying = apply.status === "running";
   const ready = manifest.status === "ready" && serialOk === true;
 
   return (
@@ -172,6 +220,57 @@ export function GrokPuckInstall({ manifestUrl = DEFAULT_GROK_PUCK_MANIFEST }: { 
         ) : null}
       </section>
 
+      <section class="surface rounded-box grid gap-4 border p-4 sm:p-5" data-testid="grok-settings">
+        <h2 class="font-display text-lg">{t("grokPuck.settings_heading")}</h2>
+        <p class="text-sm text-base-content/75">{t("grokPuck.rotation_label")}</p>
+        <div class="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label={t("grokPuck.rotation_label")}>
+          {PUCK_ROTATIONS.map((value) => (
+            <button
+              type="button"
+              role="radio"
+              key={value}
+              aria-checked={rotation === value}
+              data-testid={`grok-rotation-${value}`}
+              disabled={running || applying}
+              class={`rounded-2xl border p-3 text-center font-display ${
+                rotation === value ? "border-teal bg-teal-soft" : "border-base-300 bg-base-100/40"
+              }`}
+              onClick={() => {
+                setRotation(value);
+                setApply({ status: "idle" });
+              }}
+            >
+              {t(ROTATION_KEYS[value])}
+            </button>
+          ))}
+        </div>
+        <p class="text-sm text-base-content/60">{t("grokPuck.rotation_hint")}</p>
+        <p class="text-sm text-base-content/60">{t("grokPuck.settings_future")}</p>
+        <p class="text-sm text-base-content/60">{t("grokPuck.settings_no_secrets")}</p>
+        {serialOk === true ? (
+          <button
+            type="button"
+            class="btn btn-outline rounded-xl justify-self-start disabled:cursor-not-allowed disabled:opacity-40"
+            data-testid="grok-apply-settings"
+            disabled={running || applying}
+            onClick={() => void applyOnly()}
+          >
+            {applying ? <span class="loading loading-spinner loading-xs" /> : null}
+            {applying ? t("grokPuck.settings_applying") : t("grokPuck.apply_settings")}
+          </button>
+        ) : null}
+        {apply.status === "success" ? (
+          <p class="text-sm text-success" data-testid="grok-apply-ok" role="status">
+            {t("grokPuck.settings_applied_restart")}
+          </p>
+        ) : null}
+        {apply.status === "error" ? (
+          <p class="break-words text-sm text-error" role="alert" data-testid="grok-apply-error">
+            {apply.message}
+          </p>
+        ) : null}
+      </section>
+
       <section class="surface rounded-box grid gap-4 border p-4 sm:p-5">
         <h2 class="font-display text-lg">{t("grokPuck.step_connect")}</h2>
         <p class="text-sm text-base-content/75 sm:text-base">{t("grokPuck.connect_body")}</p>
@@ -180,7 +279,7 @@ export function GrokPuckInstall({ manifestUrl = DEFAULT_GROK_PUCK_MANIFEST }: { 
             type="checkbox"
             class="checkbox checkbox-primary mt-0.5"
             checked={eraseAll}
-            disabled={running}
+            disabled={running || applying}
             data-testid="grok-erase"
             onChange={(event) => {
               setEraseTouched(true);
@@ -205,7 +304,7 @@ export function GrokPuckInstall({ manifestUrl = DEFAULT_GROK_PUCK_MANIFEST }: { 
             type="button"
             class="btn btn-primary rounded-xl disabled:cursor-not-allowed disabled:opacity-40"
             data-testid="grok-flash"
-            disabled={!ready || running}
+            disabled={!ready || running || applying}
             onClick={() => void start()}
           >
             {running ? <span class="loading loading-spinner loading-xs" /> : null}
@@ -236,12 +335,21 @@ export function GrokPuckInstall({ manifestUrl = DEFAULT_GROK_PUCK_MANIFEST }: { 
             {t("grokPuck.done_chip", { chip: run.chip })}
             {run.version ? ` · ${t("grokPuck.version", { version: run.version })}` : ""}
           </p>
+          {run.settingsApplied ? (
+            <p class="text-sm text-base-content/80" data-testid="grok-settings-done">
+              {t("grokPuck.settings_applied_restart")}
+            </p>
+          ) : run.settingsError ? (
+            <p class="text-sm text-warning" role="status" data-testid="grok-settings-warn">
+              {t("grokPuck.settings_apply_failed")}
+            </p>
+          ) : null}
           <ol class="grid list-decimal gap-2 pl-5 text-sm sm:text-base">
             <li>{t("grokPuck.after_ap", { ap: AP_EXAMPLE })}</li>
             <li>{t("grokPuck.after_portal", { url: PORTAL_URL })}</li>
             <li>{t("grokPuck.after_code")}</li>
           </ol>
-          <button type="button" class="btn btn-ghost rounded-xl justify-self-start" onClick={() => setRun({ status: "idle" })}>
+          <button type="button" class="btn btn-ghost rounded-xl justify-self-start" onClick={() => { setRun({ status: "idle" }); setApply({ status: "idle" }); }}>
             {t("grokPuck.flash_again")}
           </button>
         </section>

@@ -6,6 +6,7 @@ import { SERIAL_FILTERS } from "./esp-drivers";
 import { md5Hex } from "./md5";
 import { manifestUrl, runEsphomeOta } from "./use-esphome-build";
 import { t, formatFixed } from "../i18n";
+import { applyPuckSettingsOnPort, type PuckRotation } from "./puck-settings";
 
 export type FlashPhaseId = "connect" | "erase" | "write" | "verify" | "reboot" | "online" | "done";
 
@@ -193,13 +194,22 @@ export interface FlashUsbManifestOptions {
   report?: Report;
   /** Défaut : cookies seulement vers le même site. */
   credentials?: RequestCredentials;
+  /** Réglages non secrets envoyés après le flash, via le protocole PUCK. */
+  settings?: { rotation: PuckRotation };
+}
+
+export interface FlashUsbManifestResult {
+  chip: string;
+  version: string;
+  settingsApplied?: boolean;
+  settingsError?: string;
 }
 
 /**
  * Flash USB d'une image esp-web-tools (Grok Puck : firmware.factory.bin à l'offset 0).
  * La puce détectée doit être un ESP32-S3, sinon on s'arrête avant d'écrire.
  */
-export async function flashUsbFromManifest(manifestUrl: string, opts: FlashUsbManifestOptions = {}): Promise<{ chip: string; version: string }> {
+export async function flashUsbFromManifest(manifestUrl: string, opts: FlashUsbManifestOptions = {}): Promise<FlashUsbManifestResult> {
   const report: Report = opts.report ?? (() => undefined);
   const nav = navigator as SerialNav;
   if (!nav.serial) throw new Error(t("grokPuck.no_serial"));
@@ -233,7 +243,24 @@ export async function flashUsbFromManifest(manifestUrl: string, opts: FlashUsbMa
       return detected;
     },
   });
-  return { chip: flashed.chip, version: manifest.version };
+  const result: FlashUsbManifestResult = { chip: flashed.chip, version: manifest.version };
+  if (opts.settings) {
+    report({ phase: "reboot", phaseProgress: 0.45, detail: t("grokPuck.sending_settings") });
+    try {
+      const applied = await applyPuckSettingsOnPort(port, opts.settings);
+      result.settingsApplied = true;
+      report({
+        phase: "reboot",
+        phaseProgress: 1,
+        detail: applied.restart ? t("grokPuck.settings_applied_restart") : t("grokPuck.settings_applied"),
+      });
+    } catch (err) {
+      result.settingsApplied = false;
+      result.settingsError = err instanceof Error ? err.message : t("grokPuck.settings_apply_failed");
+      report({ phase: "reboot", phaseProgress: 1, detail: t("grokPuck.settings_apply_failed") });
+    }
+  }
+  return result;
 }
 
 /** OTA via le serveur, traduit en phases. */
