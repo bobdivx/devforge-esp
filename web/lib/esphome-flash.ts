@@ -61,7 +61,8 @@ export interface FlashManifestFile {
   publishedAt: string;
   newInstallPromptErase: boolean;
   chipFamily: string;
-  parts: { path: string; offset: number }[];
+  /** sha256 hexadécimal optionnel par partie : vérifié avant d'écrire. */
+  parts: { path: string; offset: number; sha256?: string }[];
 }
 
 /** Manifeste esp-web-tools. Refuse toute famille autre que ESP32-S3. */
@@ -72,7 +73,7 @@ export function parseFlashManifest(body: unknown, manifestUrl: string, pageHref?
     git?: unknown;
     published_at?: unknown;
     new_install_prompt_erase?: unknown;
-    builds?: { chipFamily?: unknown; parts?: { path?: unknown; offset?: unknown }[] }[];
+    builds?: { chipFamily?: unknown; parts?: { path?: unknown; offset?: unknown; sha256?: unknown }[] }[];
   };
   const build = raw.builds?.[0];
   const parts = build?.parts;
@@ -86,7 +87,11 @@ export function parseFlashManifest(body: unknown, manifestUrl: string, pageHref?
     const path = String(part?.path || "").trim();
     const offset = Number(part?.offset);
     if (!path || !Number.isInteger(offset) || offset < 0) throw new Error(t("grokPuck.manifest_invalid"));
-    return { path: resolveManifestAsset(manifestUrl, path, href), offset };
+    const sha = String(part?.sha256 ?? "").trim().toLowerCase();
+    if (sha && !/^[0-9a-f]{64}$/.test(sha)) throw new Error(t("grokPuck.manifest_invalid"));
+    return sha
+      ? { path: resolveManifestAsset(manifestUrl, path, href), offset, sha256: sha }
+      : { path: resolveManifestAsset(manifestUrl, path, href), offset };
   });
   return {
     name: String(raw.name || "Grok Puck"),
@@ -211,6 +216,13 @@ export interface FlashUsbManifestResult {
   settingsError?: string;
 }
 
+/** sha256 hexadécimal (Web Crypto). */
+export async function sha256Hex(data: Uint8Array): Promise<string> {
+  const bytes = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /**
  * Flash USB d'une image esp-web-tools (Grok Puck : firmware.factory.bin à l'offset 0).
  * La puce détectée doit être un ESP32-S3, sinon on s'arrête avant d'écrire.
@@ -222,7 +234,8 @@ export async function flashUsbFromManifest(manifestUrl: string, opts: FlashUsbMa
   const credentials = opts.credentials ?? "same-origin";
 
   report({ phase: "connect", phaseProgress: 0.2, detail: t("grokPuck.reading") });
-  const response = await fetch(manifestUrl, { credentials });
+  // no-store : jamais le manifeste ou l'image d'une publication précédente depuis le cache.
+  const response = await fetch(manifestUrl, { credentials, cache: "no-store" });
   if (!response.ok) throw new Error(t("grokPuck.manifest_missing", { url: manifestUrl }));
   let body: unknown;
   try {
@@ -233,9 +246,14 @@ export async function flashUsbFromManifest(manifestUrl: string, opts: FlashUsbMa
   const manifest = parseFlashManifest(body, manifestUrl);
   const fileArray: LoadedPart[] = [];
   for (const part of manifest.parts) {
-    const partResponse = await fetch(part.path, { credentials });
+    const partResponse = await fetch(part.path, { credentials, cache: "no-store" });
     if (!partResponse.ok) throw new Error(t("grokPuck.not_found", { path: part.path }));
-    fileArray.push({ data: new Uint8Array(await partResponse.arrayBuffer()), address: part.offset });
+    const data = new Uint8Array(await partResponse.arrayBuffer());
+    if (part.sha256 && typeof crypto !== "undefined" && crypto.subtle) {
+      const got = await sha256Hex(data);
+      if (got !== part.sha256) throw new Error(t("grokPuck.sha_mismatch", { path: part.path }));
+    }
+    fileArray.push({ data, address: part.offset });
   }
 
   report({ phase: "connect", phaseProgress: null, detail: t("esphomeFlash.choose_board_usb_port") });

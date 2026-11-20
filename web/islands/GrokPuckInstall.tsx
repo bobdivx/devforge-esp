@@ -91,7 +91,7 @@ export function GrokPuckInstall({ manifestUrl = DEFAULT_GROK_PUCK_MANIFEST }: { 
     setManifest({ status: "loading" });
     (async () => {
       try {
-        const response = await fetch(url, { credentials: "same-origin", signal: ctrl.signal });
+        const response = await fetch(url, { credentials: "same-origin", cache: "no-store", signal: ctrl.signal });
         if (!response.ok) throw new Error(t("grokPuck.manifest_missing", { url }));
         let body: unknown;
         try {

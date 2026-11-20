@@ -132,8 +132,18 @@ function proxy(req, res) {
       if (path.match(/\/_astro\/[^/]+\.[a-f0-9]{8,}\.(js|css|woff2?)$/i)) {
         cacheHeaders["cache-control"] = "public, max-age=31536000, immutable";
       } else if (path.startsWith("/firmware/")) {
-        cacheHeaders["cache-control"] = "public, max-age=60, must-revalidate";
-        cacheHeaders["etag"] = `"dfesp-${incoming.headers["content-length"] || "unknown"}"`;
+        const bare = path.split("?")[0];
+        if (/\/[^/]+-[0-9a-f]{7,}-[0-9a-f]{8}\.factory\.bin$/i.test(bare)) {
+          // Image versionnée (version-sha-sha256) : son contenu ne change jamais.
+          cacheHeaders["cache-control"] = "public, max-age=31536000, immutable";
+        } else {
+          // Manifeste et noms fixes (firmware.factory.bin) : toujours revalider, jamais en cache
+          // navigateur ni CDN. Pas d'ETag fabriqué sur la taille (deux images de même taille
+          // seraient confondues) : celui du serveur interne est conservé.
+          cacheHeaders["cache-control"] = "no-store, no-cache, must-revalidate, max-age=0";
+          cacheHeaders["cdn-cache-control"] = "no-store";
+          cacheHeaders["cloudflare-cdn-cache-control"] = "no-store";
+        }
       } else if (path.match(/\.(html?|json)$/i) || path === "/" || !path.includes(".")) {
         cacheHeaders["cache-control"] = "no-cache";
       }
