@@ -1,6 +1,6 @@
 {
   "name": "Grok Puck",
-  "version": "b809e95",
+  "version": "0.3.0",
   "new_install_prompt_erase": true,
   "builds": [
     {
@@ -12,5 +12,7 @@
         }
       ]
     }
-  ]
+  ],
+  "git": "4f970454bc0c",
+  "published_at": "2026-11-20T16:22:38Z"
 }
