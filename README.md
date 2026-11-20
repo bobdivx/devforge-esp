@@ -64,6 +64,40 @@ npm run firmware:build   # Utilise arduino-cli
 
 **Version actuelle :** `1.4.0-ld2451`
 
+### Grok Puck (ESP32-S3 AMOLED 1.75)
+
+Page : `/installer/grok-puck` (prod : https://devforge-esp.jeser.app/installer/grok-puck).
+
+Ce firmware est de l’ESP-IDF 5.5 pour la Waveshare ESP32-S3-Touch-AMOLED-1.75
+(dépôt `briseteia/grok-puck`), pas de l’ESPHome. **DevForge ESP ne le compile pas.**
+Le navigateur charge un manifeste esp-web-tools et écrit `firmware.factory.bin`
+(image fusionnée, offset `0`) via Web Serial. La puce détectée doit être un
+ESP32-S3, sinon le flash s’arrête avant d’écrire.
+
+Déposer les deux fichiers produits par `firmware/scripts/export-flash-manifest.sh` :
+
+```
+public/firmware/grok-puck/amoled-1.75/manifest.json
+public/firmware/grok-puck/amoled-1.75/firmware.factory.bin
+```
+
+URL par défaut : `/firmware/grok-puck/amoled-1.75/manifest.json`.
+Les `parts[].path` relatifs sont résolus à côté du manifeste.
+Pour pointer vers un artefact CI ou un autre hôte, au build :
+
+```
+PUBLIC_GROK_PUCK_MANIFEST=https://exemple.tld/amoled-1.75/manifest.json
+```
+
+Compilation, dans le dépôt Grok Puck (image `espressif/idf:v5.5.5`, pas dans DevForge) :
+
+```bash
+idf.py -C firmware set-target esp32s3 build
+bash firmware/scripts/export-flash-manifest.sh
+```
+
+Sur la page `/installer/grok-puck`, on choisit l’orientation de l’écran (0, 90, 180 ou 270°, **270° par défaut**) avant le flash. Un seul binaire : les réglages partent ensuite par le port série (protocole `PUCK SET rotation=…`) et sont lus en NVS au démarrage. Le bouton « Appliquer les réglages » permet de les changer plus tard sans reflasher. Aucune clé xAI ne passe par là.
+
 ## Docker / DevForge
 
 ```bash

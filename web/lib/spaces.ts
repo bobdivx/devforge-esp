@@ -87,6 +87,7 @@ export const MAIN_NAV: MainNavItem[] = (
   { href: "/prod", labelKey: "nav.prod", match: ["/prod"] },
   { href: "/lab", labelKey: "nav.lab", match: ["/lab"] },
   { href: "/appareils", labelKey: "nav.devices", match: ["/appareils"] },
+  { href: "/installer/grok-puck", labelKey: "nav.puck", match: ["/installer"] },
   { href: "/catalogue", labelKey: "nav.catalog", match: ["/catalogue"] },
   { href: "/admin", labelKey: "nav.admin", match: ["/admin"] },
   ] satisfies Omit<MainNavItem, "label">[]
