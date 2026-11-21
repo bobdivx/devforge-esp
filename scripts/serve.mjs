@@ -133,7 +133,7 @@ function proxy(req, res) {
         cacheHeaders["cache-control"] = "public, max-age=31536000, immutable";
       } else if (path.startsWith("/firmware/")) {
         const bare = path.split("?")[0];
-        if (/\/[^/]+-[0-9a-f]{7,}-[0-9a-f]{8}\.factory\.bin$/i.test(bare)) {
+        if (/\/[^/]+-[0-9a-f]{7,}-[0-9a-f]{8}\.(factory|app)\.bin$/i.test(bare)) {
           // Image versionnée (version-sha-sha256) : son contenu ne change jamais.
           cacheHeaders["cache-control"] = "public, max-age=31536000, immutable";
         } else {
