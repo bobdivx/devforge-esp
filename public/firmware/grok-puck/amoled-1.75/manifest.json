@@ -1,24 +1,24 @@
 {
   "name": "Grok Puck",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "grok-puck-0.4.1-0c66e60-85dfd6c4.factory.bin",
+          "path": "grok-puck-0.4.2-306e872-98677502.factory.bin",
           "offset": 0,
-          "sha256": "85dfd6c439bff542510440f56cdb33595dc60279e9d5f5df97269a11f90aa336"
+          "sha256": "9867750253e91dbc61162ead1687db271540f300f2de3240733b3409ad451c18"
         }
       ]
     }
   ],
   "ota": {
-    "path": "grok-puck-0.4.1-0c66e60-4362ce5c.app.bin",
-    "sha256": "4362ce5c0dad09ecf753e451a5c37b04f7ae6fdde3691aedc7d8b05a319d69c6",
-    "size": 1754384
+    "path": "grok-puck-0.4.2-306e872-2882f7cc.app.bin",
+    "sha256": "2882f7cc2570dfaf8faad01bd2f5d13196dc0c06baef81ce195c14c181814d68",
+    "size": 1754720
   },
-  "git": "0c66e6036444",
-  "published_at": "2026-11-21T18:01:19Z"
+  "git": "306e872f39b0",
+  "published_at": "2026-11-21T18:27:02Z"
 }
