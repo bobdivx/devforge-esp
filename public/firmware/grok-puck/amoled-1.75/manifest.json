@@ -7,18 +7,18 @@
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "grok-puck-0.5.0-9a38c18-a3341c1d.factory.bin",
+          "path": "grok-puck-0.5.0-a8639c3-3755cbcb.factory.bin",
           "offset": 0,
-          "sha256": "a3341c1d0408be273804fc14a22ab92450e1300d13fd5963acb037a145683ef6"
+          "sha256": "3755cbcb15f6be19802febd0719cc4ba648ac47d15e1c47f4bf4cc9c2eb7bbdc"
         }
       ]
     }
   ],
   "ota": {
-    "path": "grok-puck-0.5.0-9a38c18-f1844fcf.app.bin",
-    "sha256": "f1844fcf6cd270a44ef3f2c0ecdfddc30eefe28082b81d68d1630483521b57f6",
+    "path": "grok-puck-0.5.0-a8639c3-bd374e85.app.bin",
+    "sha256": "bd374e85cd3293a8196c35919c583b26bca37319287f853478f53fc994244da2",
     "size": 1766992
   },
-  "git": "9a38c181345b",
-  "published_at": "2026-11-22T08:34:01Z"
+  "git": "a8639c307a5b",
+  "published_at": "2026-11-22T09:10:07Z"
 }
