@@ -42,18 +42,20 @@ DevForge ESP est une console web auto-hébergée pour **flasher, configurer et p
 
 ## Génération ESPHome YAML
 
-### Wizard en 7 étapes
+### Wizard en 10 étapes
 
-Le parcours utilisateur pour créer un appareil ESPHome (`web/islands/EsphomeWizard.tsx`) :
+Le parcours utilisateur pour créer un appareil ESPHome (`web/islands/EspCreateWizard.tsx`) :
 
 1. **Nom** : choix du nom de l'appareil (slug ESPHome : minuscules, tirets, chiffres)
 2. **Carte** : sélection de la puce (ESP32, ESP32-C3, ESP32-S3, ESP8266)
-3. **Usage** : fonction métier (radar, température, générique, matelas chauffant BLE)
-4. **Modèle** : choix du modèle depuis le catalogue ESPHome (786+ appareils) ou configuration manuelle
-5. **Câblage** : configuration GPIO pour les composants (radars LD2451/LD2450/LD2410/LD2412, capteurs Dallas DS18B20)
-6. **Wi-Fi** : SSID et mot de passe (secrets `!secret wifi_ssid` / `!secret wifi_password`)
-7. **YAML** : prévisualisation et édition du YAML généré
-8. **Flash** : compilation ESPHome → flash USB (Web Serial) ou OTA
+3. **Usage** : fonction métier (radar, température, générique, matelas chauffant BLE, climat, air)
+4. **Modèle** : choix du modèle radar (LD2450, LD2451, LD2412) ou climat (BME280, AHT20), aucun modèle d'office, modèle unique présélectionné
+5. **Matériel (Câblage)** : configuration GPIO pour les composants (radars LD2451/LD2450/LD2412, capteurs Dallas DS18B20)
+6. **Câblage** : schéma de connexion (TX/RX, alimentation)
+7. **Wi-Fi** : SSID et mot de passe (secrets `!secret wifi_ssid` / `!secret wifi_password`)
+8. **YAML** : prévisualisation et édition du YAML généré
+9. **Flash** : compilation ESPHome → flash USB (Web Serial) ou OTA
+10. **Prêt** : confirmation et accès à l'appareil
 
 ### Catalogue de périphériques
 
@@ -67,8 +69,9 @@ Le parcours utilisateur pour créer un appareil ESPHome (`web/islands/EsphomeWiz
 
 DevForge ESP embarque des **composants ESPHome locaux** (dossier `components/`, copié en `/app/esphome-components` dans Docker) :
 
-#### Radar LD2451 (HLK-LD2451, 24 GHz véhicules)
+#### Radars HLK (LD2451, LD2450, LD2412)
 
+**LD2451** (composant local, 24 GHz véhicules)
 - **Fichiers :** `components/ld2451/{__init__.py, ld2451.h, ld2451.cpp, sensor.py, binary_sensor.py, text_sensor.py}`
 - **Protocole :** UART 115200 bauds 8N1, trame F4 F3 F2 F1 (V1.03)
 - **Configuration :**
@@ -89,6 +92,16 @@ DevForge ESP embarque des **composants ESPHome locaux** (dossier `components/`, 
   ```
 - **Réglages dynamiques :** `id(radar).set_max_distance()`, `set_direction()`, `set_min_speed()`, `update_profile()`
 
+**LD2450** (composant ESPHome officiel)
+- **Protocole :** UART 256000 bauds (défaut wizard)
+- **Détection :** 3 cibles simultanées, position X/Y, trajectoires
+
+**LD2412** (composant ESPHome officiel, ajouté commit afc01ae)
+- **Protocole :** UART 256000 bauds par défaut wizard, **115200 bauds en sortie d'usine** (si rien n'arrive, choisir 115200)
+- **Détection :** Présence, mouvement, immobile (personne assise/endormie), distances, énergie
+- **Portée :** Jusqu'à 9 m, angle ±60°
+- **Entités :** Présence LD2412, Mouvement LD2412, Présence immobile LD2412, Distance de détection, Distance en mouvement, Distance immobile, Énergie mouvement, Énergie immobile, Firmware, réglages (Délai avant absence, Porte min/max, Résolution distance), Mode ingénieur, boutons Relire réglages et Redémarrer
+
 #### Matelas chauffant 365 (BLE)
 
 - **Fichiers :** `components/_includes/matelas365.h` (C++ header, include YAML)
@@ -96,6 +109,7 @@ DevForge ESP embarque des **composants ESPHome locaux** (dossier `components/`, 
 - **Protocole :** BLE GATT (UUID 6E400002-B5A3-F393-E0A9-E50E24DCCA9E), scan `iBlanket`
 - **Sécurité obligatoire :**
   - **Aucune connexion BLE ne doit allumer le chauffage** (jamais de commande au boot)
+  - **Rien n'est envoyé au matelas au boot** (pas d'envoi de commande au démarrage)
   - **Chauffage coupé si Home Assistant absent pendant 30 min**
   - **Wi-Fi power_save LIGHT** (obligatoire pour BLE stable)
   - **Démarrage protégé :** 2 redémarrages anormaux d'affilée → Bluetooth désactivé (évite l'enclenchement sauvage)
@@ -104,7 +118,7 @@ DevForge ESP embarque des **composants ESPHome locaux** (dossier `components/`, 
 
 #### Autres composants
 
-DevForge ESP supporte aussi les radars HLK-LD2450, LD2410, LD2412 (composants ESPHome officiels).
+DevForge ESP supporte aussi le radar HLK-LD2410 (composant ESPHome officiel).
 
 ### Génération du YAML
 
@@ -131,9 +145,10 @@ generateEsphomeYaml({
 ### Service de compilation
 
 - **Compilateur :** `scripts/esphome-compiler.mjs`
-- **Image Docker :** `esphome/esphome:2024.12.2` (officiel)
+- **Image Docker :** `esphome/esphome:2026.10.0` (officiel, version fixée dans le Dockerfile)
 - **Accès Docker :** montage du socket Docker de l'hôte (`/var/run/docker.sock`)
 - **Binaire ESPHome :** `/opt/esphome-venv/bin/esphome` (venv Python dans l'image)
+- **Version runtime :** Les appareils déployés tournent ESPHome 2026.10.0 (corrige notamment l'abonnement BLE utilisé par matelas365)
 
 ### Cache et volumes persistants
 
@@ -428,13 +443,15 @@ Quand tu travailles sur **devforge-esp** :
 
 1. **Frontend :** toujours Astro + **Preact uniquement** (jamais React)
 2. **i18n :** tous les textes UI en FR et EN (clés `espace.libellé`, clairs et concrets)
-3. **ESPHome :** génération YAML via `generateEsphomeYaml()`, compilation via `esphome-compiler.mjs`
+3. **ESPHome :** génération YAML via `generateEsphomeYaml()`, compilation via `esphome-compiler.mjs`, **version 2026.10.0**
 4. **Composants locaux :** `components/` embarqués (ld2451, matelas365), jamais de dépendance GitHub externe
-5. **Tests :** `npm test` avant chaque commit, `test:mobile` pour responsive
-6. **Sécurité matelas365 :** règles strictes (pas de chauffage au boot, coupure 30min, power_save LIGHT)
-7. **Appareils live :** ne jamais toucher porte, volet, radar51, Radar LD2450
-8. **Auto-hébergé :** tout doit fonctionner en Docker DevForge, sans accès réseau externe
-9. **Deploy :** `main` auto-deploy en prod, merge direct après checks OK
-10. **UI :** dark premium glass, grilles Admin-style, pas de colonnes étroites, auto-détection des valeurs techniques
+5. **Radars supportés :** LD2450, LD2451, **LD2412** (officiel ESPHome, 115200 bauds usine / 256000 wizard)
+6. **Tests :** `npm test` avant chaque commit, `test:mobile` pour responsive
+7. **Sécurité matelas365 :** règles strictes (rien envoyé au boot, pas de chauffage au boot, coupure 30min, power_save LIGHT)
+8. **Appareils live :** ne jamais toucher porte, volet, radar51, Radar LD2450
+9. **Auto-hébergé :** tout doit fonctionner en Docker DevForge, sans accès réseau externe
+10. **Deploy :** `main` auto-deploy en prod, merge direct après checks OK
+11. **UI :** dark premium glass, grilles Admin-style, pas de colonnes étroites, auto-détection des valeurs techniques
+12. **Wizard :** 10 étapes (Nom > Carte > Usage > Modèle > Matériel > Câblage > Wi-Fi > YAML > Flash > Prêt)
 
 Utilise le catalogue ESPHome (GPL-3.0, attribution obligatoire), les composants maison ld2451 et matelas365, et teste avant de merger.
