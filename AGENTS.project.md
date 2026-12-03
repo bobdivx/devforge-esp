@@ -27,3 +27,20 @@
 ## Compte seed
 
 `admin@devforge.local` / `Admin123!` (créé si DB vide)
+
+## Documentation projet
+
+Pour comprendre l'architecture complète, les workflows ESPHome, les règles de projet et les bonnes pratiques, lire :
+
+**`.cursor/skills/devforge-esp/SKILL.md`**
+
+Cette compétence documente :
+- Architecture (Astro + Preact + Turso)
+- Génération YAML ESPHome (wizard, composants locaux ld2451/matelas365)
+- Compilation (Docker ESPHome, cache, préchauffage)
+- Flash USB et OTA (Web Serial, API native port 6053)
+- Modèles d'affichage (device templates)
+- i18n FR/EN (règles de style)
+- Tests et checks obligatoires
+- Déploiement auto sur main
+- Règles de sécurité (appareils live, matelas365)
